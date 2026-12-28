@@ -57,6 +57,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,7 +81,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,6 +103,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -598,9 +599,18 @@ internal fun attachmentLabel(name: String): String {
   return name.take(start) + "…\n" + name.substring(end)
 }
 
+// Leave room for a photo, two padded prints and the strip's outer insets.
+internal fun attachmentWidths(available: Dp): Pair<Dp, Dp> {
+  val space = available - Space.S * 4 - Space.XS * 2
+  val photo = (space - 178.dp).coerceIn(60.dp, 76.dp)
+  return photo to (space - photo).coerceIn(148.dp, 178.dp)
+}
+
 @Composable
 private fun AttachmentPrint(
   file: PendingAttachment,
+  photoWidth: Dp,
+  tagWidth: Dp,
   remove: () -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -612,18 +622,18 @@ private fun AttachmentPrint(
         file.fileName,
         Modifier
           .rotate(-3f)
-          .size(76.dp, 86.dp)
+          .size(photoWidth, 86.dp)
           .letterPaper()
           .padding(Space.XS),
         contentScale = ContentScale.Crop,
       )
     } else {
-      Column(Modifier.width(178.dp).parcelTag().padding(start = 32.dp, end = Space.L, top = Space.M, bottom = Space.M)) {
-        Text(attachmentLabel(file.fileName), color = colors.ink, fontFamily = songti, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Column(Modifier.width(tagWidth).parcelTag().padding(start = 32.dp, end = Space.L, top = Space.M, bottom = Space.M)) {
+        Text(attachmentLabel(file.fileName), color = colors.ink, fontFamily = songti, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(Formatter.formatShortFileSize(LocalContext.current, file.byteCount().toLong()), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
       }
     }
-    IconButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd).offset(x = Space.M, y = -Space.M).size(36.dp)) {
+    IconButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd).offset(x = Space.S, y = -Space.S).size(36.dp)) {
       Icon(PocketGlyph.Close, "移除 " + file.fileName, Modifier.size(22.dp).background(colors.primary, CircleShape).padding(Space.XS), tint = colors.onPrimary)
     }
   }
@@ -900,12 +910,21 @@ private fun Composer(
       }
     }
     if (attachments.isNotEmpty()) {
-      val prints = attachments.toList()
-      val strip = rememberLazyListState()
-      // A collapsed toolbar can leave the new tag's remove button beyond the viewport.
-      LaunchedEffect(prints.last().id) { strip.scrollToItem(prints.lastIndex) }
-      LazyRow(Modifier.fillMaxWidth(), state = strip, contentPadding = PaddingValues(horizontal = Space.S)) {
-        items(prints, key = { it.id }) { file -> AttachmentPrint(file) { draft.remove(file) } }
+      // Keep the newest print at the trailing edge even as a photo decodes or the
+      // dock changes width. Reversing both preserves the original reading order.
+      val prints = attachments.toList().asReversed()
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val (photoWidth, tagWidth) = attachmentWidths(maxWidth)
+        key(prints.first().id) {
+          LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            reverseLayout = true,
+            horizontalArrangement = Arrangement.Start,
+            contentPadding = PaddingValues(horizontal = Space.XS),
+          ) {
+            items(prints, key = { it.id }) { file -> AttachmentPrint(file, photoWidth, tagWidth) { draft.remove(file) } }
+          }
+        }
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {

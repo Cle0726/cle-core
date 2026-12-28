@@ -30,6 +30,17 @@ class LetterPagesTest {
   }
 
   @Test
+  fun documentAndPhotoFitBesideTheCollapsedDockAt360dp() {
+    assertEquals(60.dp to 162.dp, attachmentWidths(262.dp))
+    for (width in 248..360) {
+      val (photo, tag) = attachmentWidths(width.dp)
+      assertTrue(photo + tag + Space.S * 4 + Space.XS * 2 <= width.dp)
+    }
+    assertEquals(60.dp to 148.dp, attachmentWidths(180.dp))
+    assertEquals(76.dp to 178.dp, attachmentWidths(420.dp))
+  }
+
+  @Test
   fun aLongTagKeepsTheFileExtensionAndDoesNotSplitAnEmoji() {
     assertEquals("清单.pdf", attachmentLabel("清单.pdf"))
     assertEquals("12345🎈…\nxyz.txt", attachmentLabel("12345🎈_long_name_xyz.txt"))
