@@ -1699,14 +1699,11 @@ class ChatController internal constructor(
         val wasTimedOut = runId != null && timedOutRunIds.remove(runId)
         if (runId != null && runId == lastHandledTerminalRunId) return
         if (runId != null && !isOwned && !wasTimedOut) {
-          val hasLocalRun =
-            synchronized(pendingRuns) { pendingRuns.isNotEmpty() } || unresolvedRepliesByRunId.isNotEmpty()
-          if (!hasLocalRun) {
-            // Another client or chat.inject can finish the open session. Refresh
-            // idle history without allowing its terminal state to own local UI.
-            lastHandledTerminalRunId = runId
-            refreshCurrentHistoryBestEffort(updateSessionInfo = true)
-          }
+          // Another client, chat.inject or an answered card can finish a turn in the open
+          // session. Always refresh history, even while a local send is still waiting to be
+          // matched, without allowing its terminal state to own local UI.
+          lastHandledTerminalRunId = runId
+          refreshCurrentHistoryBestEffort(updateSessionInfo = true)
           return
         }
         if (runId != null) lastHandledTerminalRunId = runId

@@ -471,6 +471,43 @@ class ChatControllerStreamReplayTest {
 
   @Test
   @OptIn(ExperimentalCoroutinesApi::class)
+  fun unknownTerminalRefreshesWhileALocalSendIsStillUnmatched() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondChatSend(status = "started")
+      gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+      val controller = newController(gateway)
+      controller.handleGatewayEvent("health", null)
+      controller.load("main")
+      runCurrent()
+
+      assertTrue(controller.sendMessageAwaitAcceptance("pick for me", "off", emptyList()))
+      val runId = requireNotNull(gateway.lastRunId)
+      // The stored user row carries no key, so the local send cannot be matched to it.
+      val asked =
+        listOf(
+          ReplayHistoryMessage("user", "pick for me", 1_000),
+          ReplayHistoryMessage("assistant", "which one?", 2_000),
+        )
+      gateway.respondWith("chat.history", historyResponse("session-1", asked))
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 1, assistantText = "which one?"))
+      runCurrent()
+
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", asked + ReplayHistoryMessage("assistant", "video first", 3_000)),
+      )
+      controller.handleGatewayEvent(
+        "chat",
+        chatTerminalPayload("main", "card-answer-run", seq = 1, assistantText = "video first"),
+      )
+      runCurrent()
+
+      assertTrue(transcript(controller).contains("assistant" to "video first"))
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
   fun markdownFixtureStreamsByteIdenticalAndConvergesLosslessly() =
     runTest {
       val fixture =
