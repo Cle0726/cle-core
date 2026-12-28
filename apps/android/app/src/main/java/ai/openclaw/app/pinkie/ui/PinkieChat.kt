@@ -930,7 +930,7 @@ private fun Composer(
   val send: () -> Unit = {
     val last = mergePhonePosts(messages, posts).lastOrNull()
     draft.posts.take(draft, sessionKey, gateway, last?.idempotencyKey ?: last?.id)?.let {
-      flights.launch(it.userKey, attachments = it.files.isNotEmpty())
+      flights.launch(it.userKey, it.files.map { file -> file.fileName.orEmpty() })
       deliver(it)
     }
   }
@@ -976,8 +976,7 @@ private fun Composer(
         )
       }
     }
-    val retained = flights.atRest?.let { source -> posts.firstOrNull { it.userKey == source.id }?.files }
-    val chips = attachments.map { it.fileName }.ifEmpty { retained.orEmpty().map { it.fileName.orEmpty() } }
+    val chips = attachments.map { it.fileName }.ifEmpty { flights.atRest?.fileNames.orEmpty() }
     if (chips.isNotEmpty()) {
       Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         chips.take(3).forEachIndexed { index, name ->

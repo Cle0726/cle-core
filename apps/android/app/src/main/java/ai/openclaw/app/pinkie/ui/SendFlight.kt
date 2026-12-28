@@ -91,10 +91,10 @@ internal class SendFlights {
     id: String,
     event: FlightEvent,
     motion: Boolean = true,
-    attachments: Boolean = false,
+    fileNames: List<String> = emptyList(),
   ) {
     when (event) {
-      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell, layout, attachments)
+      FlightEvent.Send -> if (motion && !field.isEmpty && !shell.isEmpty) active[id] = Flight(id, field, shell, layout, fileNames.toList())
 
       // Failure changes delivery status, never the position of a message already on its way.
       FlightEvent.Fail -> active[id]?.failed = true
@@ -107,12 +107,12 @@ internal class SendFlights {
 
   fun launch(
     id: String,
-    attachments: Boolean = false,
+    fileNames: List<String> = emptyList(),
   ) {
     // Anchor in the insertion measure pass. Keeping the old first visible key
     // until the scroll effect runs puts the new row behind the composer for a frame.
     viewport?.requestScrollToItem(0)
-    update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled(), attachments)
+    update(id, FlightEvent.Send, ValueAnimator.areAnimatorsEnabled(), fileNames)
   }
 }
 
@@ -140,8 +140,10 @@ internal class Flight(
   val field: Rect,
   val shell: Rect,
   val source: TextLayoutResult?,
-  val attachments: Boolean,
+  // The transport may already have removed its pending post while the photo is decoding.
+  val fileNames: List<String>,
 ) {
+  val attachments get() = fileNames.isNotEmpty()
   val t = Animatable(0f)
   var failed by mutableStateOf(false)
   var target by mutableStateOf(Rect.Zero)
@@ -185,7 +187,9 @@ internal fun FlightOverlay(flights: SendFlights) {
     key(flight.id) {
       LaunchedEffect(flight) {
         // A row may be offscreen after switching chats or scrolling away.
-        val placed = withTimeoutOrNull(1500) { snapshotFlow { !flight.target.isEmpty && flight.content != null }.first { it } }
+        // A photo also has to finish asynchronous decoding before its row can be measured.
+        val placementTimeout = if (flight.attachments) 4500L else 1500L
+        val placed = withTimeoutOrNull(placementTimeout) { snapshotFlow { !flight.target.isEmpty && flight.content != null }.first { it } }
         if (placed == true && ValueAnimator.areAnimatorsEnabled()) {
           flight.t.animateTo(1f, tween(340, easing = CubicBezierEasing(0.21f, 0.72f, 0.24f, 1f)))
           flights.update(flight.id, FlightEvent.Land)

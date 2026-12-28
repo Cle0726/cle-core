@@ -83,11 +83,26 @@ class SendFlightTest {
     }
 
   @Test
+  fun sourceChipsSurviveAnAcknowledgementBeforePhotoDecode() =
+    runTest {
+      val flights = SendFlights()
+      flights.field = Rect(20f, 50f, 240f, 80f)
+      flights.shell = Rect(0f, 40f, 280f, 90f)
+      val chips = mutableListOf("notes.txt", "photo.jpg")
+      flights.update("photo", FlightEvent.Send, fileNames = chips)
+      chips.clear()
+      assertEquals(listOf("notes.txt", "photo.jpg"), flights.atRest?.fileNames)
+      flights["photo"]!!.t.snapTo(0.1f)
+      assertNull(flights.atRest)
+      assertTrue(flights.sharing)
+    }
+
+  @Test
   fun onlyTheAttachmentFlightControlsListSpaceUntilItLands() {
     val flights = SendFlights()
     flights.field = Rect(20f, 50f, 240f, 80f)
     flights.shell = Rect(0f, 40f, 280f, 90f)
-    flights.update("photo", FlightEvent.Send, attachments = true)
+    flights.update("photo", FlightEvent.Send, fileNames = listOf("photo.jpg"))
     flights.update("words", FlightEvent.Send)
     assertTrue(flights.sharing)
     flights.update("photo", FlightEvent.Fail)
