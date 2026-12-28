@@ -555,6 +555,13 @@ describe("signature-geometry", () => {
     expect(getPointAtLength).toHaveBeenCalled();
     expect(res.len).toBe(40);
     expect(res.pts).toHaveLength(25);
+
+    // The same stroke is not measured a second time.
+    getPointAtLength.mockClear();
+    const again = computeDomCenterline({ id: "C", d: "M10 20C20 25 30 30 50 40", w: 5 }, svg, 2);
+    expect(again).toEqual(res);
+    expect(getTotalLength).toHaveBeenCalledOnce();
+    expect(getPointAtLength).not.toHaveBeenCalled();
   });
 });
 

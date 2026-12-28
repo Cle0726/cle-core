@@ -328,20 +328,71 @@ function updateTextareaOverflow(el: HTMLTextAreaElement) {
   el.style.overflowY = el.scrollHeight > el.clientHeight ? "auto" : "hidden";
 }
 
+// What each textarea was last measured for. A repaint that changes none of it
+// must not measure again: measuring forces a layout of the whole page, and the
+// chat repaints many times a second while a reply streams in.
+const composerTextareaMeasured = new WeakMap<
+  HTMLTextAreaElement,
+  { key: string; height: string }
+>();
+
+// A late web font changes line height without changing anything below.
+let composerFontEpoch = 0;
+globalThis.document?.fonts?.addEventListener?.("loadingdone", () => {
+  composerFontEpoch += 1;
+});
+
+// Everything that can change the draft's height and is readable without layout.
+// Width is not: the ResizeObserver watches that.
+function textareaMeasureKey(el: HTMLTextAreaElement) {
+  const page = el.ownerDocument;
+  return [
+    el.value,
+    el.placeholder,
+    el.dir,
+    composerFontEpoch,
+    page.body?.className ?? "",
+    ...Array.from(page.documentElement.attributes, (attr) => `${attr.name}=${attr.value}`),
+  ].join("\u0000");
+}
+
 function adjustTextareaHeight(el: HTMLTextAreaElement) {
   // Hide the browser's scrollbar while measuring; restore it only when the
   // final CSS-constrained height actually clips the draft.
   el.style.overflowY = "hidden";
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+  const contentHeight = el.scrollHeight;
+  el.style.height = `${Math.min(contentHeight, 150)}px`;
   updateTextareaOverflow(el);
+  // A hidden composer measures 0. Never remember that, so it is measured again.
+  if (contentHeight > 0) {
+    composerTextareaMeasured.set(el, { key: textareaMeasureKey(el), height: el.style.height });
+  } else {
+    composerTextareaMeasured.delete(el);
+  }
 }
 
 function observeTextareaOverflow(el: HTMLTextAreaElement) {
   if (typeof ResizeObserver !== "function" || composerTextareaResizeObservers.has(el)) {
     return;
   }
-  const observer = new ResizeObserver(() => updateTextareaOverflow(el));
+  let lastWidth: number | undefined;
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries[0];
+    const width = entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width;
+    const rewrapped = width !== undefined && lastWidth !== undefined && width !== lastWidth;
+    lastWidth = width ?? lastWidth;
+    if (rewrapped && width > 0) {
+      // Resizing inside the callback would loop the observer, so wait a frame.
+      requestAnimationFrame(() => {
+        if (el.isConnected) {
+          adjustTextareaHeight(el);
+        }
+      });
+      return;
+    }
+    updateTextareaOverflow(el);
+  });
   observer.observe(el);
   composerTextareaResizeObservers.set(el, observer);
 }
@@ -351,13 +402,28 @@ function disconnectTextareaOverflowObserver(el: HTMLTextAreaElement) {
   composerTextareaResizeObservers.delete(el);
 }
 
+// Lit calls the previous repaint's ref callback with nothing even though the
+// textarea stays put. Drop the observer only once the element has really gone.
+function releaseTextareaOverflowObserver(el: HTMLTextAreaElement) {
+  queueMicrotask(() => {
+    if (!el.isConnected) {
+      disconnectTextareaOverflowObserver(el);
+    }
+  });
+}
+
 function scheduleTextareaHeightAdjustment(el: HTMLTextAreaElement) {
   // Lit invokes ref callbacks before the textarea is connected and before its
   // controlled value is committed, so measure once the render has settled.
   queueMicrotask(() => {
-    if (el.isConnected) {
-      adjustTextareaHeight(el);
+    if (!el.isConnected) {
+      return;
     }
+    const measured = composerTextareaMeasured.get(el);
+    if (measured?.height === el.style.height && measured.key === textareaMeasureKey(el)) {
+      return;
+    }
+    adjustTextareaHeight(el);
   });
 }
 
@@ -2534,7 +2600,7 @@ export function renderChatComposer(props: ChatComposerProps) {
               ${ref((element) => {
                 const nextTextarea = element instanceof HTMLTextAreaElement ? element : null;
                 if (composerTextarea && composerTextarea !== nextTextarea) {
-                  disconnectTextareaOverflowObserver(composerTextarea);
+                  releaseTextareaOverflowObserver(composerTextarea);
                 }
                 composerTextarea = nextTextarea;
                 if (composerTextarea) {

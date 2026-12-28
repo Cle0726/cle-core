@@ -860,8 +860,11 @@ export function createCleStageController(
     active?: boolean;
     state?: { sessionKey?: string; chatMessages?: readonly CleChatMessageLike[] };
   };
+  // Asked many times in one scan. A live collection walks the page once per DOM
+  // change; querySelectorAll walked all of a long chat every single time.
+  const paneElements = doc.getElementsByTagName("openclaw-chat-pane");
   function panes(): StagePane[] {
-    return [...doc.querySelectorAll<StagePane>("openclaw-chat-pane")];
+    return Array.from<Element>(paneElements) as StagePane[];
   }
   function uniquePane(candidates: StagePane[]): StagePane | null {
     if (candidates.length === 1) {
