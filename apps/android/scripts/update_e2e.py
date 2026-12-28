@@ -211,8 +211,16 @@ if label(first) == '跳过':
     tap(first)
 press('^账号或邮箱$')
 sh('input', 'text', 'studio')
-press('^密码$')
-sh('input', 'text', stand_in.PASSWORD)
+wait('^studio$')
+# A tap made while the page is still settling can leave the cursor where it was.
+for attempt in range(3):
+    press('^密码$')
+    sh('input', 'text', stand_in.PASSWORD)
+    time.sleep(1)
+    if any(label(n) == 'studio' for n in nodes()):
+        break
+    print('the password went into the name field, taking it out again', flush=True)
+    sh('input', 'keyevent', *['KEYCODE_DEL'] * len(stand_in.PASSWORD))
 sh('input', 'keyevent', 'KEYCODE_ESCAPE')
 press('^登录$')
 # Out of the way of the conversation: what the reminder covers cannot be read from the page.
