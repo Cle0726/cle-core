@@ -74,7 +74,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -344,9 +343,9 @@ internal fun PocketDeskContent(
           }
           if (shelf != null) {
             StitchLine()
-            readAt?.let { Text("上次读取 · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(it), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
+            readAt?.let { Text("上次读取 · " + taskTime(it.time), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
             turns.firstOrNull()?.takeIf { tab == 0 && (!connected || active == null) }?.let {
-              Text(it.stage, fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+              Text(deskTaskName(it.stage), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
               Text(stepSummary(it.steps, it.failed, it.state == "running"), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
             }
           }
@@ -414,7 +413,7 @@ internal fun PocketDeskContent(
               val count = shelf?.files?.count { it.run == turn.id } ?: 0
               Column(Modifier.padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                  Text(turn.stage.removeSuffix(" · 已结束").ifBlank { "任务" }, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+                  Text(deskTaskName(turn.stage), Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
                   Text(taskTime(turn.since), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -474,6 +473,8 @@ internal fun PocketDeskContent(
     }
   }
 }
+
+internal fun deskTaskName(stage: String): String = stage.trim().removeSuffix(" · 已结束").ifBlank { "任务" }
 
 internal fun stepSummary(
   steps: Int,

@@ -108,6 +108,14 @@ class LetterPagesTest {
   }
 
   @Test
+  fun cachedAndOnlineRowsLeaveTheFinalStateToTheSummary() {
+    assertEquals("对话", deskTaskName("对话 · 已结束"))
+    assertEquals("已结束", stepSummary(0, 0, false))
+    assertEquals("整理 · 记录", deskTaskName("整理 · 记录"))
+    assertEquals("任务", deskTaskName(" "))
+  }
+
+  @Test
   fun workOnlyMentionsFailuresWhenNeeded() {
     assertEquals("已经做了 3 步", stepSummary(3, 0, true))
     assertEquals("有 1 步没成", stepSummary(3, 1, false))
