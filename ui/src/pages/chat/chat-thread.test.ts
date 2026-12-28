@@ -1793,4 +1793,67 @@ describe("pinkie chat timeline", () => {
       messages[1],
     ]);
   });
+
+  describe("which run cards start open", () => {
+    const user = (value: string, at: number) => ({ role: "user", content: value, timestamp: at });
+    const call = (id: string, name: string, at: number) => ({
+      role: "assistant",
+      content: [{ type: "toolCall", id, name, arguments: {} }],
+      stopReason: "toolUse",
+      timestamp: at,
+    });
+    const result = (id: string, name: string, content: string, at: number) => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: name,
+      content,
+      timestamp: at,
+    });
+    const answer = (value: string, at: number) => ({
+      role: "assistant",
+      content: [{ type: "text", text: value }],
+      stopReason: "stop",
+      timestamp: at,
+    });
+    const opened = (sessionKey: string, messages: unknown[]) =>
+      (
+        buildChatTimelineItems(
+          createProps({ sessionKey, messages }),
+        ) as unknown as Array<Record<string, unknown>>
+      )
+        .filter((item) => item.isProcessCard === true)
+        .map((item) => item.processOpen);
+
+    it("folds a finished job and keeps an unanswered one open", () => {
+      const run = [user("go", 1), call("c1", "read", 2), result("c1", "read", "ok", 3)];
+      expect(opened("agent:open:a", run)).toEqual([true]);
+      expect(opened("agent:open:b", [...run, answer("done", 4)])).toEqual([false]);
+    });
+
+    it("folds an interrupted run once the follow-up finished the job", () => {
+      const messages = [
+        user("go", 1),
+        call("c1", "read", 2),
+        result("c1", "read", "ok", 3),
+        user("also this", 4),
+        call("c2", "read", 5),
+        result("c2", "read", "ok", 6),
+      ];
+      expect(opened("agent:open:c", messages)).toEqual([true, true]);
+      expect(opened("agent:open:d", [...messages, answer("done", 7)])).toEqual([false, false]);
+    });
+
+    it("stays open while a picture it started has not come back", () => {
+      const messages = [
+        user("draw", 1),
+        call("c1", "image_generate", 2),
+        result("c1", "image_generate", "Background task started for image generation (t1).", 3),
+        answer("working on it", 4),
+      ];
+      expect(opened("agent:open:e", messages)).toEqual([true]);
+      expect(opened("agent:open:f", [...messages, answer("MEDIA:/tmp/a.png", 5)])).toEqual([
+        false,
+      ]);
+    });
+  });
 });
