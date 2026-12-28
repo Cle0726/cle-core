@@ -22,25 +22,34 @@ final class UpdateFlowTests: XCTestCase {
         self.app.launch()
     }
 
-    private func dismissSavePassword() {
-        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
-        let button = self.app.buttons.matching(later).firstMatch
-        if button.waitForExistence(timeout: 5), button.isHittable { return button.tap() }
-        let outside = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(later).firstMatch
-        if outside.exists { outside.tap() }
+    /// The offer to keep the password and the question about notifications, which would cover the reminder.
+    private func dismissSystemOffers() {
+        let answers = NSPredicate(format: "label == 'Not Now' OR label == '以后' OR label == 'Allow' OR label == '允许'")
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<3 {
+            let inside = self.app.buttons.matching(answers).firstMatch
+            if inside.waitForExistence(timeout: 4), inside.isHittable {
+                inside.tap()
+                continue
+            }
+            let outside = system.buttons.matching(answers).firstMatch
+            if outside.exists { outside.tap() }
+        }
     }
 
-    private func signIn() {
+    /// Signs in when the sign-in page is up; the session outlives restarts and the second run.
+    private func signIn(_ title: XCUIElement) {
         let name = self.app.textFields["账号或邮箱"]
-        guard name.waitForExistence(timeout: 40) else { return }
+        guard name.waitForExistence(timeout: 20) else { return }
         // The name is written by hand when the page opens; wait for it to finish.
         Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(title.exists, "登录页上不该有提醒")
         name.tap()
         name.typeText("studio")
         let password = self.app.secureTextFields["密码"]
         password.tap()
         password.typeText("pinkie-test\n")
-        self.dismissSavePassword()
+        self.dismissSystemOffers()
     }
 
     func testReminderPutOffSwipeAndDownloadPage() {
@@ -49,8 +58,7 @@ final class UpdateFlowTests: XCTestCase {
         let open = self.app.buttons["打开下载页"]
 
         self.launch(reset: true)
-        XCTAssertFalse(title.waitForExistence(timeout: 3), "登录页上不该有提醒")
-        self.signIn()
+        self.signIn(title)
         XCTAssertTrue(title.waitForExistence(timeout: 60), "没有新版本提醒")
         Thread.sleep(forTimeInterval: 1)
         self.shot("1-reminder")
