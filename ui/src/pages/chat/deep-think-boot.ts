@@ -493,10 +493,17 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
     btn?.setAttribute("aria-expanded", "false");
   };
 
+  // A tier rides on the next message sent; the run already going keeps its own.
+  const runGoing = () => doc.querySelector(".agent-chat__input .chat-send-btn--stop") !== null;
+
   const choose = async (tier: DeepThinkTier, item: HTMLButtonElement) => {
     if (getTier() !== tier.id) {
       setTier(tier.id);
-      toast(`${tier.label}已固定，之后发送都会使用`);
+      toast(
+        runGoing()
+          ? `${tier.label}已固定：这一轮照旧，回答完再发的消息起用`
+          : `${tier.label}已固定，之后发送都会使用`,
+      );
       closeMenu();
       return;
     }
@@ -578,9 +585,11 @@ export function startDeepThink(target: DeepThinkTarget): DeepThinkBoot | null {
       item.addEventListener("click", () => void choose(tier, item));
       choices.append(item);
     });
-    const footer = getTier()
-      ? "再次点选当前档位即可取消 · 继承当前模式与项目"
-      : "先选档位，再正常输入和发送";
+    const footer = runGoing()
+      ? "正在回答：这一轮照旧，换档从回答完再发的消息起用"
+      : getTier()
+        ? "再次点选当前档位即可取消 · 继承当前模式与项目"
+        : "先选档位，再正常输入和发送";
     panel.append(head, choices, hint, part("div", "footer", footer));
     menu.append(panel);
     menu.style.visibility = "hidden";
