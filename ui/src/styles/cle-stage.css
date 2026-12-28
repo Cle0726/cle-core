@@ -106,7 +106,7 @@
   )
   .pinkie-process:not([data-live="1"]):not([data-cle-run]):not(:has(.pinkie-process__rows > *)):not(
     :has(.pinkie-thinking)
-  ):not([data-pinkie-has-thinking="1"]):not([data-pinkie-rows]) {
+  ):not([data-pinkie-rows]):not([data-pinkie-has-thinking="1"]) {
   display: none;
 }
 
