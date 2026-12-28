@@ -195,7 +195,7 @@ internal fun DirectChatPane(
     ) {
       val shownError = attachNote ?: state.error?.takeUnless { state.messages.any { it.failed } }
       Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
-      Box(Modifier.onPage(HomeTab.CHAT)) { notice() }
+      notice()
       RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
           input = input,

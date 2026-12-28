@@ -83,7 +83,7 @@ internal fun GlassDrawer(
   var width by remember { mutableFloatStateOf(1f) }
   LaunchedEffect(leaving, place != null, pull != null) {
     if (pull != null) {
-      snapshotFlow { deck?.drawer }.collect { if (it != null) out.snapTo(it) }
+      snapshotFlow { deck.drawer }.collect { if (it != null) out.snapTo(it) }
       return@LaunchedEffect
     }
     if (place == null) return@LaunchedEffect

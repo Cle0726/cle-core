@@ -398,10 +398,6 @@ private fun Messages(
               is ChatTimelineItem.OutboxCommand -> {
                 OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
               }
-
-              else -> {
-                Unit
-              }
             }
           }
         }
