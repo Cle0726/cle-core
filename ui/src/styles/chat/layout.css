@@ -2954,6 +2954,14 @@ openclaw-chat-page {
   overflow: visible;
 }
 
+/* Shown while a run is going: a new level never rewrites the request in flight. */
+.chat-controls__live-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .chat-controls__reasoning-head {
   display: flex;
   align-items: center;
