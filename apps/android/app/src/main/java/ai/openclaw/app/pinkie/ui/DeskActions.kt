@@ -149,13 +149,12 @@ internal fun ClippingDesk(
       if (filter == ClipFilter.FILES) Text("分享时只包含附件名", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
       LazyColumn(
         Modifier
-          .weight(1f)
+          .weight(1f, fill = false)
           .fillMaxWidth()
-          .letterPaper()
-          .padding(horizontal = Space.L),
+          .then(if (matches.isEmpty()) Modifier else Modifier.letterPaper().padding(horizontal = Space.L)),
       ) {
         if (matches.isEmpty()) {
-          item { Text(if (clips.isEmpty()) "聊过之后，就能在这里摘录。" else "没有匹配的消息", color = colors.inkSoft) }
+          item { DeskBlank(if (clips.isEmpty()) "还没有可摘录的对话" else "没有匹配的消息", PocketGlyph.MenuBook) }
         }
         itemsIndexed(matches) { index, clip ->
           if (index > 0) StitchLine()

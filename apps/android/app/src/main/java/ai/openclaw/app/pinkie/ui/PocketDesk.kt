@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -180,6 +181,7 @@ internal fun PocketDeskContent(
   var progress by remember { mutableStateOf(PhoneTaskProgress(session)) }
   var shelf by remember { mutableStateOf<PocketShelf?>(null) }
   var asking by remember { mutableStateOf(false) }
+  var readAt by remember(session) { mutableStateOf<Date?>(null) }
   var run by remember { mutableStateOf<String?>(null) }
   var opened by remember { mutableStateOf<PocketFile?>(null) }
   var query by remember { mutableStateOf("") }
@@ -267,6 +269,7 @@ internal fun PocketDeskContent(
         val next = latest.received(gen, latestPhoneTask(result))
         if (gen == latest.generation) {
           shelf = mergePocketShelf(shelf, result, next.task)
+          readAt = Date()
         }
         progress = next
       } catch (error: CancellationException) {
@@ -301,7 +304,11 @@ internal fun PocketDeskContent(
           }
           if (shelf != null) {
             StitchLine()
-            Text("上次的记录", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            readAt?.let { Text("上次读取 · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(it), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }
+            turns.firstOrNull()?.takeIf { tab == 0 && (!connected || active == null) }?.let {
+              Text(it.stage, fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+              Text(stepSummary(it.steps, it.failed, it.state == "running"), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            }
           }
           if (connected) {
             QuietPill("重试", Modifier.fillMaxWidth(), busy = asking, onClick = retry)
@@ -329,9 +336,19 @@ internal fun PocketDeskContent(
               Text(if (waiting > 0) "等你确认" else "正在做", color = colors.primary, fontFamily = songti, letterSpacing = 2.sp)
               Text(active?.stage?.takeIf { live.control == null && it.isNotBlank() } ?: title, fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
               if (active != null) Text(taskTime(active.since) + " 开始 · " + stepSummary(active.steps, active.failed, true), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
-              StitchLine()
+              val wine = colors.primary
+              Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+                val thread =
+                  Path().apply {
+                    moveTo(0f, center.y)
+                    cubicTo(size.width * 0.28f, size.height * 1.5f, size.width * 0.39f, -center.y, size.width * 0.67f, center.y)
+                    quadraticTo(size.width * 0.88f, size.height, size.width, center.y)
+                  }
+                val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
+                drawPath(thread, wine, style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash))
+              }
               if (waiting > 0) TextButton(onClick = onReturn) { Text("返回处理 $waiting 项确认") }
-              Spacer(Modifier.height(40.dp))
+              if (live.available) Spacer(Modifier.height(Space.XL))
             }
             if (live.available) {
               val mine = live.control?.mine == true
@@ -342,7 +359,7 @@ internal fun PocketDeskContent(
       } else if (connected && !failed && shelf != null && turns.isEmpty()) {
         item { DeskEmpty(onReturn) }
       }
-      val past = if (connected && active != null) turns.drop(1) else turns
+      val past = if (!connected || active != null || failed) turns.drop(1) else turns
       if (past.isNotEmpty()) {
         item {
           RuleHead(if (connected) "做过的" else "任务", colors.ink)
@@ -376,7 +393,9 @@ internal fun PocketDeskContent(
         if (run != null) TextButton(onClick = { run = null }) { Text("仅看本轮 · 显示全部作品") }
         SearchLine(query, "搜索作品名或扩展名") { query = it }
       }
-      if (results.isEmpty() && shelf != null) item { Text(if (query.isEmpty()) "还没有作品" else "没有匹配的文件", color = colors.inkSoft) }
+      if (results.isEmpty() && shelf != null && connected && !failed) {
+        item { DeskBlank(if (query.isEmpty()) "还没有作品" else "没有匹配的文件", PocketGlyph.FolderOpen) }
+      }
       items(results, key = { it.id }) { file ->
         val press = remember { MutableInteractionSource() }
         Row(
@@ -424,6 +443,21 @@ internal fun stepSummary(
   }
 
 private fun taskTime(since: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(since))
+
+@Composable
+internal fun DeskBlank(
+  title: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+) {
+  Column(
+    Modifier.fillMaxWidth().letterPaper().padding(vertical = Space.XL, horizontal = Space.L),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Space.M),
+  ) {
+    androidx.compose.material3.Icon(icon, null, Modifier.size(54.dp).stamp(sheetPaper()).padding(Space.M), tint = stationeryGold())
+    Text(title, color = LocalGlass.current.ink, fontFamily = songti)
+  }
+}
 
 @Composable
 private fun DeskEmpty(onReturn: () -> Unit) {
