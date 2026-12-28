@@ -189,7 +189,7 @@ internal fun UsageNotice(
   behind: HazeState,
   onClick: () -> Unit,
 ) {
-  Arrival(member.usedPercent.takeIf { it >= 80 }, identity = { it >= 100 }) { used ->
+  Arrival(member.usedPercent.takeIf { it >= 80 }, Modifier.onPage(HomeTab.CHAT), identity = { it >= 100 }) { used ->
     Text(
       "${usageText(used)} · 查看档位",
       style = MaterialTheme.typography.labelLarge,

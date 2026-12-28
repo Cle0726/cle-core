@@ -135,12 +135,9 @@ internal fun ChatPane(
   onOpenCard: (PinkieCard) -> Unit,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
   ongoing: Boolean,
   controlLabel: String?,
   onChats: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   activeDesk: Boolean,
   expanded: Boolean,
@@ -164,6 +161,7 @@ internal fun ChatPane(
     Column(
       modifier =
         Modifier
+          .onPage(HomeTab.CHAT)
           .fillMaxSize()
           .statusBarsPadding()
           .padding(top = 68.dp)
@@ -197,16 +195,16 @@ internal fun ChatPane(
     ) {
       // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
-      Arrival((waiting - 1).takeIf { it > 0 }) { more ->
+      Arrival((waiting - 1).takeIf { it > 0 }, Modifier.onPage(HomeTab.CHAT)) { more ->
         Text("还有 $more 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
       }
       // Words that did not go are still in the composer: say so.
       val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
       val problem = draft.refusal ?: unsent ?: "这条没有完成，请重试。".takeIf { !error.isNullOrBlank() }
-      Arrival(problem) { Problem(it) }
+      Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
       val command = approvals.firstOrNull()
       val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
-      Arrival(waitingCard, identity = Waiting::id) { shown ->
+      Arrival(waitingCard, Modifier.onPage(HomeTab.CHAT), identity = Waiting::id) { shown ->
         val asked = shown.command
         val card = shown.card
         if (asked != null) {
@@ -216,7 +214,7 @@ internal fun ChatPane(
         }
       }
       notice()
-      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onTasks, onWorks, onMemory, onSchedule) {
+      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onSchedule) {
         Composer(viewModel, behind)
       }
     }
@@ -290,7 +288,7 @@ private fun Messages(
       state = reader.listState,
       reverseLayout = true,
       // Swiping down on the conversation takes the keyboard with it.
-      modifier = Modifier.fillMaxSize().imeNestedScroll(),
+      modifier = Modifier.fillMaxSize().fadeEdges(bottom).imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
     ) {

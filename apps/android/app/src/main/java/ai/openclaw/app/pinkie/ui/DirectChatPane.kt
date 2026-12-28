@@ -65,9 +65,6 @@ internal fun DirectChatPane(
   timetable: Timetable,
   behind: HazeState,
   notice: @Composable () -> Unit = {},
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   onComputers: () -> Unit,
   schedule: @Composable () -> Unit,
@@ -127,6 +124,7 @@ internal fun DirectChatPane(
     Column(
       modifier =
         Modifier
+          .onPage(HomeTab.CHAT)
           .fillMaxSize()
           .statusBarsPadding()
           .padding(top = 68.dp),
@@ -140,7 +138,7 @@ internal fun DirectChatPane(
           LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.fillMaxSize().imeNestedScroll(),
+            modifier = Modifier.fillMaxSize().fadeEdges(bottomDp).imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottomDp + 12.dp),
           ) {
@@ -184,9 +182,9 @@ internal fun DirectChatPane(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       val shownError = attachNote ?: state.error
-      Arrival(shownError?.takeIf { it.isNotBlank() }) { Problem(it) }
+      Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onTasks, onWorks, onMemory, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
           input = input,
           sending = state.sending,

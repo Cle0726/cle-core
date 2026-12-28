@@ -31,10 +31,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -147,6 +154,7 @@ internal fun <T : Any> PageStack(
 @Composable
 internal fun <T : Any> Arrival(
   value: T?,
+  modifier: Modifier = Modifier,
   identity: (T) -> Any = { it },
   content: @Composable (T) -> Unit,
 ) {
@@ -155,6 +163,7 @@ internal fun <T : Any> Arrival(
   if (value != null) last[0] = value
   AnimatedVisibility(
     visible = value != null,
+    modifier = modifier,
     enter = expandVertically(Motion.travel(), expandFrom = Alignment.Top) + fadeIn(Motion.fade()),
     exit = shrinkVertically(Motion.travel(), shrinkTowards = Alignment.Top) + fadeOut(Motion.fade()),
   ) {
@@ -170,3 +179,24 @@ internal fun <T : Any> Arrival(
     }
   }
 }
+
+/**
+ * Lines scrolled past the top thin out instead of being cut, and none show through the composer
+ * lying [bottom] high over the end of the list.
+ */
+internal fun Modifier.fadeEdges(bottom: Dp): Modifier =
+  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val top = 16.dp.toPx()
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = top), size = Size(size.width, top), blendMode = BlendMode.DstIn)
+    val floor = size.height - bottom.toPx()
+    if (bottom > 0.dp && floor > top) {
+      val from = floor - 18.dp.toPx()
+      drawRect(
+        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = from, endY = floor + 10.dp.toPx()),
+        topLeft = Offset(0f, from),
+        size = Size(size.width, size.height - from),
+        blendMode = BlendMode.DstIn,
+      )
+    }
+  }

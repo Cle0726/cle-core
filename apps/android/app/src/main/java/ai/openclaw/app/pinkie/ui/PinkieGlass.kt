@@ -53,9 +53,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -446,6 +448,9 @@ internal fun GlassField(
   )
 }
 
+/** Set on a page of the home screen: what would be a sheet is laid out as the page, under [LocalSheetPage]'s title. */
+internal val LocalSheetPage = compositionLocalOf<String?> { null }
+
 /**
  * Panel that rises from the bottom; what is behind stays visible through it. It follows the finger
  * down, springs back when let go early, and closes when pulled or flicked far enough.
@@ -458,6 +463,18 @@ internal fun GlassSheet(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
+  val page = LocalSheetPage.current
+  if (page != null) {
+    // The same content as a page of its own: no scrim, nothing to pull down.
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp).glass(behind, Radii.sheet).padding(18.dp)) {
+      if (title != page) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
+        Spacer(Modifier.size(12.dp))
+      }
+      CompositionLocalProvider(LocalSheetPage provides null) { content() }
+    }
+    return
+  }
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val scrimStyle =
     HazeStyle(
