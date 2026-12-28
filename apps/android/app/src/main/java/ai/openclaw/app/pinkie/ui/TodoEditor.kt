@@ -5,23 +5,17 @@ import ai.openclaw.app.pinkie.TodoBook
 import ai.openclaw.app.pinkie.TodoDraft
 import ai.openclaw.app.pinkie.draft
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -34,13 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.chrisbanes.haze.HazeState
@@ -67,22 +54,22 @@ internal fun TodoEditor(
   val action = rememberAction()
   val today = remember { LocalDate.now() }
 
-  GlassSheet(behind = behind, onClose = onClose, title = if (item == null) "记一件" else "修改") {
+  GlassSheet(behind = behind, onClose = onClose, title = if (item == null) "记一件" else "修改", letter = true) {
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       GlassField(value = draft.title, onValueChange = { draft = draft.copy(title = it.take(80)) }, label = "什么事", shape = Radii.cell, singleLine = false)
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val date = draft.date
-        Choice("不定日期", date == null) { draft = draft.copy(date = null, time = null) }
-        Choice("今天", date == today) { draft = draft.copy(date = today) }
-        Choice("明天", date == today.plusDays(1)) { draft = draft.copy(date = today.plusDays(1)) }
+        StampChip("不定日期", date == null) { draft = draft.copy(date = null, time = null) }
+        StampChip("今天", date == today) { draft = draft.copy(date = today) }
+        StampChip("明天", date == today.plusDays(1)) { draft = draft.copy(date = today.plusDays(1)) }
         val other = date != null && date != today && date != today.plusDays(1)
-        Choice(if (other) "${date.monthValue}月${date.dayOfMonth}日" else "选日期", other) { picking = Picking.DAY }
+        StampChip(if (other) "${date.monthValue}月${date.dayOfMonth}日" else "选日期", other) { picking = Picking.DAY }
       }
       if (draft.date != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           val time = draft.time
-          Choice("全天", time == null) { draft = draft.copy(time = null) }
-          Choice(time?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "几点", time != null) { picking = Picking.CLOCK }
+          StampChip("全天", time == null) { draft = draft.copy(time = null) }
+          StampChip(time?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "几点", time != null) { picking = Picking.CLOCK }
         }
         GlassGroup {
           SwitchRow("到点提醒", on = draft.remind, enabled = !action.busy) { draft = draft.copy(remind = it) }
@@ -145,31 +132,5 @@ internal fun TodoEditor(
         }
       }
     }
-  }
-}
-
-/** One of a few answers: the chosen one is lit and pressed level. */
-@Composable
-private fun Choice(
-  words: String,
-  on: Boolean,
-  onClick: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  val press = remember { MutableInteractionSource() }
-  val face = if (on) colors.primary else colors.fill
-  Box(
-    Modifier
-      .jelly(press, down = 0.96f)
-      .keycap(press, CircleShape, edge = if (on) lerp(colors.primary, Color.Black, 0.36f) else paleEdge(), depth = 3.dp)
-      .clip(CircleShape)
-      .background(face)
-      .semantics { selected = on }
-      .clickable(press, null, role = Role.RadioButton, onClick = onClick)
-      .heightIn(min = 42.dp)
-      .padding(horizontal = 18.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(words, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (on) colors.onPrimary else colors.ink)
   }
 }

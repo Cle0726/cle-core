@@ -202,6 +202,9 @@ internal fun Backdrop(
 ) {
   val light = PinkieSkin.light
   val dark = androidx.compose.foundation.isSystemInDarkTheme()
+  // The paper is drawn for a tall screen; on a wide one it is trimmed rather than stretched.
+  val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+  val wide = window.width > window.height * 0.65f
   Box(modifier = modifier.fillMaxSize().background(Brush.verticalGradient(light.stops(dark)))) {
     androidx.compose.animation.Crossfade(targetState = light, modifier = Modifier.matchParentSize(), label = "paper") { theme ->
       Box(Modifier.fillMaxSize()) {
@@ -210,9 +213,9 @@ internal fun Backdrop(
           contentDescription = null,
           modifier = Modifier.fillMaxSize(),
           alpha = if (dark) 0.18f else 1f,
-          contentScale = ContentScale.FillBounds,
+          contentScale = if (wide) ContentScale.Crop else ContentScale.FillBounds,
         )
-        PaperCharm(theme, dark)
+        if (!wide) PaperCharm(theme, dark)
       }
     }
     content()

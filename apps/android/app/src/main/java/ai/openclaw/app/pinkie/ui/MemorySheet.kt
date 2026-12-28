@@ -101,8 +101,7 @@ internal fun MemorySheet(
 
   val colors = LocalGlass.current
   val usable = state == MemoryLoadState.READY
-  val kinds = memoryKinds.filter { (key, _) -> records.any { it.kind == key } }
-  val kind = chosen.takeIf { picked -> kinds.any { it.first == picked } }.orEmpty()
+  val kind = chosen
   val shown = if (kind.isEmpty()) records else records.filter { it.kind == kind }
 
   fun open(next: (GrowFrom) -> MemoryTop): (GrowFrom) -> Unit =
@@ -114,11 +113,9 @@ internal fun MemorySheet(
   Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = Space.L)) {
       SearchLine(query, "找一件记过的事") { query = it }
-      if (kinds.size > 1) {
-        Row(Modifier.padding(top = Space.M).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-          StampChip("全部", kind.isEmpty()) { chosen = "" }
-          for ((key, label) in kinds) StampChip(label, kind == key) { chosen = key }
-        }
+      Row(Modifier.padding(top = Space.M).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        StampChip("全部", kind.isEmpty()) { chosen = "" }
+        for ((key, label) in memoryKinds) StampChip(label, kind == key) { chosen = key }
       }
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -139,6 +136,7 @@ internal fun MemorySheet(
           records.isEmpty() && query.isBlank() ->
             item(key = "empty") { EmptyMemory(!action.busy) { from -> open { MemoryTop.Edit(null, it) }(from) } }
           records.isEmpty() -> item(key = "none") { PlainSlip("没找到") }
+          shown.isEmpty() -> item(key = "bare") { PlainSlip("这一类还没有") }
           else -> {
             items(shown, key = { it.id }) { item ->
               MemorySlip(item, Modifier.animateItem(), tilt = tiltOf(item)) { from ->
