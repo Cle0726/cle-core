@@ -255,6 +255,8 @@ private fun Messages(
     remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
       buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
     }
+  // A side chat starts empty: its name is at the top and the other chats are in its list.
+  val side = LocalRoomLinks.current?.rooms?.any { it.key == sessionKey } == true
   val failure by viewModel.chatError.collectAsState()
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
   var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
@@ -335,7 +337,7 @@ private fun Messages(
           detail = "正在从电脑同步历史消息",
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
-      } else {
+      } else if (!side) {
         Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
           androidx.compose.material3.TextButton(onClick = onChats) {
             Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))

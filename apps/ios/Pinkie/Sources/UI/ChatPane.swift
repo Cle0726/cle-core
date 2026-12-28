@@ -31,6 +31,9 @@ struct ChatPane: View {
     @State private var touch = RibbonDrag()
     @State private var reading = false
     @Environment(\.roomKeeping) private var keeping
+    @Environment(\.roomLinks) private var links
+    /// A side chat starts empty: its name is at the top and the other chats are in its list.
+    private var side: Bool { self.links?.rooms.contains { $0.key == self.chat.sessionKey } == true }
     /// The line to come back to once this conversation has loaded.
     @State private var returning: Double?
     @State private var folded = false
@@ -54,12 +57,16 @@ struct ChatPane: View {
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                Button(action: self.onChats) {
-                    Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
-                        .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                if self.side {
+                    Color.clear
+                } else {
+                    Button(action: self.onChats) {
+                        Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
+                            .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                    }
+                    .buttonStyle(Jelly())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .buttonStyle(Jelly())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 self.thread
             }
