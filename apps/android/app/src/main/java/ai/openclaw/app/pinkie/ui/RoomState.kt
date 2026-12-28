@@ -67,19 +67,30 @@ internal class RoomDrafts(
   }
 }
 
+/** The line at the foot of the screen when a conversation was left: its row then, and when it was said. */
+internal data class RoomPlace(
+  val index: Int,
+  val offset: Int,
+  val saidAt: Long? = null,
+) {
+  /** The row it is on now, newest first in [lines]: new replies push it up. The old row if it is gone. */
+  fun rowIn(lines: List<Long?>): Int = saidAt?.let { at -> lines.indexOf(at).takeIf { it >= 0 } } ?: index
+}
+
 /** Where each conversation was read to; absent means at the newest line. */
 internal class RoomPlaces {
-  private val kept = HashMap<String, Pair<Int, Int>>()
+  private val kept = HashMap<String, RoomPlace>()
 
   fun leave(
     key: String,
     index: Int,
     offset: Int,
+    saidAt: Long? = null,
   ) {
-    if (index <= 0 && offset <= 0) kept.remove(key) else kept[key] = index to offset
+    if (index <= 0 && offset <= 0) kept.remove(key) else kept[key] = RoomPlace(index, offset, saidAt)
   }
 
-  fun of(key: String): Pair<Int, Int>? = kept[key]
+  fun of(key: String): RoomPlace? = kept[key]
 
   fun clear() = kept.clear()
 }

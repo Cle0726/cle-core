@@ -45,9 +45,11 @@ class PinkieRooms(
 
   private val json = Json { ignoreUnknownKeys = true }
 
-  @Serializable private data class Listed(val rooms: List<PinkieRoom> = emptyList())
+  @Serializable
+  private data class Listed(val rooms: List<PinkieRoom> = emptyList())
 
-  @Serializable private data class One(
+  @Serializable
+  private data class One(
     val room: PinkieRoom? = null,
     val existed: Boolean = false,
   )

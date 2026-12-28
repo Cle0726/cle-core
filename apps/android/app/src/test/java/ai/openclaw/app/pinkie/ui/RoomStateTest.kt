@@ -48,10 +48,17 @@ class RoomStateTest {
   }
 
   @Test
+  fun aPlaceFollowsItsLineWhenNewOnesArrive() {
+    val place = RoomPlace(index = 1, offset = 8, saidAt = 200)
+    assertEquals(3, place.rowIn(listOf(400L, 300L, null, 200L, 100L)))
+    assertEquals(1, place.rowIn(listOf(400L, 300L)))
+  }
+
+  @Test
   fun theNewestLineNeedsNoPlace() {
     val places = RoomPlaces()
     places.leave(side, 4, 12)
-    assertEquals(4 to 12, places.of(side))
+    assertEquals(RoomPlace(4, 12), places.of(side))
     places.leave(side, 0, 0)
     assertNull(places.of(side))
   }

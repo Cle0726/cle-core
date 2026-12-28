@@ -274,6 +274,8 @@ private fun Messages(
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
   val places = (LocalContext.current.applicationContext as NodeApp).roomPlaces
+  // When each drawn line was said, so a place is found again by its line and not by its row.
+  val spoken = remember(sessionKey) { HashMap<Any, Long>() }
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -284,12 +286,16 @@ private fun Messages(
       landed = true
       // Left while reading further up: back to that line, not to the newest.
       val place = places.of(sessionKey)
-      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.first, place.second)
+      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.rowIn(timeline.items.map(::saidAt)), place.offset)
     }
   }
   DisposableEffect(sessionKey) {
     val state = reader.listState
-    onDispose { if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
+    onDispose {
+      // Still the last layout of the chat being left.
+      val line = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+      if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
+    }
   }
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -301,6 +307,7 @@ private fun Messages(
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
+        saidAt(item)?.let { spoken[chatTimelineItemKey(item)] = it }
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
         val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
@@ -434,6 +441,8 @@ internal fun automaticNote(text: String): String? {
         .take(40)
   }
 }
+
+private fun saidAt(item: ChatTimelineItem): Long? = (item as? ChatTimelineItem.Message)?.message?.timestampMs
 
 @Composable
 private fun MessageRow(message: ChatMessage) {

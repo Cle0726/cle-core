@@ -20,6 +20,8 @@ final class RoomFront {
     /// Counts up: the user went to a conversation, so the chat page has to be the one showing.
     private(set) var went = 0
     @ObservationIgnored let keeping = RoomKeeping()
+    /// Whose side chats are held: the page coming back must not start them over.
+    @ObservationIgnored var computer: String?
 
     func askMenu() {
         self.isOpen = false
@@ -92,6 +94,8 @@ struct RoomShell<Page: View>: View {
                 .environment(\.roomKeeping, front.keeping)
         }
         .task(id: self.model.computerId) {
+            guard front.computer != self.model.computerId else { return }
+            front.computer = self.model.computerId
             store.reset()
             front.keeping.clear()
             front.isOpen = false

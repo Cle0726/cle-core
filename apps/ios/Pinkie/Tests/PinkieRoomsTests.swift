@@ -5,7 +5,7 @@ import Testing
 /// A computer that answers by the line it was asked.
 private final class RoomComputer: @unchecked Sendable {
     var asked: [String] = []
-    var answer: (String) throws -> String = { _ in "{}" }
+    var answer: @Sendable (String) throws -> String = { _ in "{}" }
 
     var request: PinkieRequest {
         { method, params, _ in
@@ -20,8 +20,8 @@ private final class RoomComputer: @unchecked Sendable {
 struct RoomListTests {
     private let pc = RoomComputer()
 
-    private func listed(_ rows: String...) -> String { #"{"rooms":[\#(rows.joined(separator: ","))]}"# }
-    private func row(_ key: String, _ title: String, _ at: Int = 1, _ extra: String = "") -> String {
+    private nonisolated func listed(_ rows: String...) -> String { #"{"rooms":[\#(rows.joined(separator: ","))]}"# }
+    private nonisolated func row(_ key: String, _ title: String, _ at: Int = 1, _ extra: String = "") -> String {
         #"{"key":"\#(key)","title":"\#(title)","updatedAt":\#(at)\#(extra)}"#
     }
 
