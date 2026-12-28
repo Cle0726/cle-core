@@ -117,7 +117,7 @@ final class RoomFlowTests: XCTestCase {
         self.say("work slowly")
         self.see("正在", 30)
         self.shot("r3-waiting")
-        self.see("做完了", 150)
+        self.see("写初稿", 150)
         self.shot("r4-answered")
         // Let go early: it stays. Then all the way.
         self.pull(to: 0.3)
