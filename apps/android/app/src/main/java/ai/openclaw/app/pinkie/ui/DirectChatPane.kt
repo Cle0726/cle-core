@@ -77,8 +77,12 @@ internal fun DirectChatPane(
   var reading by remember { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
 
-  LaunchedEffect(shared) {
+  LaunchedEffect(shared, state.sending) {
     val arrived = shared ?: return@LaunchedEffect
+    if (arrived.external && arrived.files.isEmpty() && arrived.text.isNotBlank()) {
+      if (!state.sending && app.directChat.send(arrived.text, timetable, shared = true)) app.pinkieShare.consume(arrived)
+      return@LaunchedEffect
+    }
     app.pinkieShare.consume(arrived)
     if (arrived.text.isNotEmpty()) {
       input = if (input.isBlank()) arrived.text else "$input\n${arrived.text}"

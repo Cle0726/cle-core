@@ -29,7 +29,7 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var connected: Bool { self.model.connection == .on }
-    private var directMode: Bool { self.model.computerId == nil || (!self.connected && self.preferPhoneChat) }
+    private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
     private var watching: Bool { self.phase == .active && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
@@ -154,7 +154,7 @@ struct HomeView: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        .onChange(of: self.phase == .active && self.model.chat != nil, initial: true) { _, ready in if ready { self.takeShares() } }
+        .onChange(of: self.phase == .active && !self.model.directChat.sending, initial: true) { _, ready in if ready { self.takeShares() } }
         .task {
             await PinkieReminders.ask()
         }
@@ -169,13 +169,23 @@ struct HomeView: View {
 
     /// What other apps shared goes into the message being written, with whatever covered it out of the way.
     private func takeShares() {
-        guard let chat = self.model.chat, let draft = ShareInbox()?.take(), !draft.isEmpty else { return }
+        guard let inbox = ShareInbox(), !self.model.directChat.sending else { return }
+        let text = inbox.takeText()
+        let draft = text == nil && self.model.chat != nil ? inbox.take() : ShareInbox.Draft()
+        guard text != nil || !draft.isEmpty else { return }
         self.full = false
         self.takeOnOpen = false
         self.plans = false
         self.plansAfterMenu = false
         self.sheet = nil
         self.card = nil
+        if let text {
+            self.preferPhoneChat = true
+            self.model.directChat.send(text, timetable: self.timetable.timetable, shared: true)
+            return
+        }
+        guard let chat = self.model.chat else { return }
+        self.preferPhoneChat = false
         chat.input = joinLines(chat.input, draft.text)
         for (index, picture) in draft.pictures.enumerated() {
             chat.addImageAttachment(data: picture, fileName: "shared-\(index + 1).jpg", mimeType: "image/jpeg")
@@ -220,7 +230,7 @@ struct HomeView: View {
                 onWorks: { self.sheet = .works },
                 onMemory: { self.sheet = .memory },
                 onSchedule: { self.timetable.shown = true },
-                onComputers: self.onComputers)
+                onComputers: { self.preferPhoneChat = false; self.onComputers() })
         } else if let chat = self.model.chat {
             ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
                 .overlay(alignment: .top) {

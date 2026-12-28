@@ -6,6 +6,7 @@ struct DirectChatMessage: Codable, Hashable, Identifiable, Sendable {
     var role: String
     var text: String
     var timestampMs: Int64
+    var shared: Bool? = nil
 }
 
 private struct StoredDirectChat: Codable {
@@ -93,16 +94,16 @@ final class PinkieDirectChat {
 
     /// Sends `rawText` to the official phone model and streams the reply into observed state.
     @discardableResult
-    func send(_ rawText: String, timetable: Timetable) -> Bool {
+    func send(_ rawText: String, timetable: Timetable, shared: Bool = false) -> Bool {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !self.sending else { return false }
         let userMessage = DirectChatMessage(
             id: UUID().uuidString,
             role: "user",
-            text: text,
-            timestampMs: Int64(Date().timeIntervalSince1970 * 1000))
+            text: shared ? "总结分享的内容" : text,
+            timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared)
         self.messages.append(userMessage)
-        let history = Array(self.messages.suffix(Self.maxHistoryTurns))
+        let history = Array(self.messages.filter { $0.shared != true }.suffix(Self.maxHistoryTurns))
         self.streamingText = nil
         self.sending = true
         self.error = nil
@@ -123,7 +124,9 @@ final class PinkieDirectChat {
         self.activeTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let reply = try await runTransport(turns) { [weak self] delta in
+                let input = shared ? try await ShareSummary.turns(text) : turns
+                try Task.checkCancellation()
+                let reply = try await runTransport(input) { [weak self] delta in
                     await MainActor.run {
                         guard let self, self.generation == run else { return }
                         self.partial += delta
@@ -135,13 +138,19 @@ final class PinkieDirectChat {
                 let finalText = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                 let raw = finalText.isEmpty ? self.partial.trimmingCharacters(in: .whitespacesAndNewlines) : finalText
                 @MainActor func settle(_ value: String) -> String { self.todos?.keepFrom(value) ?? PhoneLocal.visible(value) }
-                let settled = PhoneLocal.visible(text) != text ? PhoneLocal.visible(raw, streaming: true) : self.memories?.finish(text, raw, otherwise: settle) ?? settle(raw)
+                let settled: String
+                if shared || PhoneLocal.visible(text) != text {
+                    let safe = PhoneLocal.visible(raw, streaming: true)
+                    settled = safe.isEmpty ? "没能总结分享的内容。" : safe
+                } else {
+                    settled = self.memories?.finish(text, raw, otherwise: settle) ?? settle(raw)
+                }
                 if !settled.isEmpty {
                     self.messages.append(DirectChatMessage(
                         id: UUID().uuidString,
                         role: "assistant",
                         text: settled,
-                        timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
+                        timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared))
                     self.streamingText = nil
                     self.sending = false
                     self.error = nil
@@ -161,7 +170,7 @@ final class PinkieDirectChat {
                         id: UUID().uuidString,
                         role: "assistant",
                         text: kept,
-                        timestampMs: Int64(Date().timeIntervalSince1970 * 1000)))
+                        timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared))
                     self.persist()
                 }
                 self.streamingText = nil
