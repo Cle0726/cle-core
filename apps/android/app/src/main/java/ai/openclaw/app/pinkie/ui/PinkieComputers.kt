@@ -101,7 +101,7 @@ internal fun ComputersScreen(
         }
         if (computers?.isEmpty() == true) {
           Text(
-            "在电脑的 Pinkie 里登录同一个账号后就能联动电脑；不连电脑也可以直接回主页聊天和使用课表。",
+            "在电脑的 Pinkie 登录同一个账号",
             color = LocalGlass.current.inkSoft,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
           )

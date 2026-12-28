@@ -79,9 +79,18 @@ struct MembershipCell: View {
 struct UsageNotice: View {
     let member: PinkieMembership
     let action: () -> Void
+    /// Notices already read while the app has been running.
+    @MainActor private static var said: Set<String> = []
+    @State private var read = ""
+
+    /// Below the limit it is a passing word: said once for each tenth, then out of the way.
+    private var key: String {
+        let step = min(self.member.usedPercent, 100) / 10 * 10
+        return "\(self.member.plan):\(self.member.resetsAt.map { "\($0)" } ?? ""):\(step)"
+    }
 
     var body: some View {
-        if self.member.usedPercent >= 80 {
+        if self.member.usedPercent >= 100 || (self.member.usedPercent >= 80 && self.read != self.key && !Self.said.contains(self.key)) {
             Button(action: self.action) {
                 Text("\(usageText(self.member.usedPercent)) · 查看档位")
                     .font(.footnote.weight(.semibold))
@@ -92,6 +101,13 @@ struct UsageNotice: View {
             }
             .buttonStyle(.plain)
             .glass(.capsule)
+            .task(id: self.key) {
+                guard self.member.usedPercent < 100 else { return }
+                try? await Task.sleep(for: .seconds(6))
+                if Task.isCancelled { return }
+                Self.said.insert(self.key)
+                self.read = self.key
+            }
         }
     }
 }

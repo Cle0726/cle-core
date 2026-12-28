@@ -58,7 +58,6 @@ struct SignInView: View {
             case .signIn:
                 VStack(alignment: .leading, spacing: 6) {
                     Text("欢迎回来").font(.custom("Songti SC", size: 26).weight(.semibold))
-                    Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
                 Divider()
                 self.signInRows
@@ -347,7 +346,7 @@ struct ComputersView: View {
                         if index > 0 { RowDivider() }
                         self.row(computer)
                     }
-                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号后就能联动电脑；不连电脑也可以直接回主页聊天和使用课表。").foregroundStyle(Glass.inkSoft).padding(8) }
+                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 登录同一个账号").foregroundStyle(Glass.inkSoft).padding(8) }
                     if self.model.computers == nil || self.doing.busy {
                         HStack(spacing: 10) {
                             ProgressView()

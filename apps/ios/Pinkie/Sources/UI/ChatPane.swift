@@ -25,7 +25,6 @@ struct ChatPane: View {
     let onOpen: (PinkieCard) -> Void
     let onTasks: () -> Void
     let onWorks: () -> Void
-    let onChats: () -> Void
     let onMemory: () -> Void
     let onSchedule: () -> Void
     var operating = false
@@ -52,12 +51,8 @@ struct ChatPane: View {
     var body: some View {
         Group {
             if isBlank(self.chat) {
-                Button(action: self.onChats) {
-                    Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
-                        .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
-                }
-                .buttonStyle(Jelly())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Nothing said yet: the paper, and the composer below it.
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 self.thread
             }
@@ -192,6 +187,14 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
+        // Lines scrolled past the top of the card thin out instead of being cut through.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                Color.black
+            }
+            .ignoresSafeArea()
+        }
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {

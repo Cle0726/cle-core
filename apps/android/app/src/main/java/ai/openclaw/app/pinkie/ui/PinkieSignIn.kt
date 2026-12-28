@@ -193,8 +193,6 @@ internal fun SignInScreen(app: NodeApp) {
                 Step.SignIn -> {
                   Spacer(Modifier.height(17.dp))
                   Text("欢迎回来", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                  Spacer(Modifier.height(6.dp))
-                  Text("用电脑上的账号登录，自动连接。", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
                   Spacer(Modifier.height(18.dp))
                   GroupLine()
                   FieldRow("账号或邮箱", account, { account = it }, ContentType.Username + ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))

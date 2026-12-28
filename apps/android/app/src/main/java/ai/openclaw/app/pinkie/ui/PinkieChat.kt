@@ -94,7 +94,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -131,7 +135,6 @@ internal fun ChatPane(
   onWorks: () -> Unit,
   ongoing: Boolean,
   controlLabel: String?,
-  onChats: () -> Unit,
   onMemory: () -> Unit,
   onSchedule: () -> Unit,
   activeDesk: Boolean,
@@ -171,7 +174,7 @@ internal fun ChatPane(
       }
       MistTray(behind, activeDesk, expanded, onFold) {
         if (!activeDesk || expanded) schedule()
-        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
+        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, touch = touch, onReading = { reading = it })
       }
     }
     Column(
@@ -214,6 +217,13 @@ internal fun ChatPane(
   }
 }
 
+/** Lines scrolled past the top of the card thin out instead of being cut through. */
+private fun Modifier.fadeTop(): Modifier =
+  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 14.dp.toPx()), blendMode = BlendMode.DstIn)
+  }
+
 /** A new line comes up from below. */
 @Composable
 private fun Modifier.riseIn(fresh: Boolean): Modifier {
@@ -233,7 +243,6 @@ private fun Messages(
   sessionKey: String,
   mainKey: String,
   bottom: Dp,
-  onChats: () -> Unit,
   touch: RibbonDrag,
   onReading: (Boolean) -> Unit,
 ) {
@@ -281,7 +290,7 @@ private fun Messages(
       state = reader.listState,
       reverseLayout = true,
       // Swiping down on the conversation takes the keyboard with it.
-      modifier = Modifier.fillMaxSize().imeNestedScroll(),
+      modifier = Modifier.fillMaxSize().fadeTop().imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
     ) {
@@ -310,13 +319,6 @@ private fun Messages(
           detail = "正在从电脑同步历史消息",
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
-      } else {
-        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
-          androidx.compose.material3.TextButton(onClick = onChats) {
-            Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
-            Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
-          }
-        }
       }
     }
     // A short conversation has nowhere to jump to.
