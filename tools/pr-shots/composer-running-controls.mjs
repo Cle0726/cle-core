@@ -38,7 +38,7 @@ function scenarioFor(sessionKey, activeMode) {
   };
 }
 
-async function startRun(page, gateway, sessionKey) {
+async function startRun(page, gateway, sessionKey, hasToggle) {
   await gateway.patchSession(sessionKey, { thinkingLevels: LEVELS, thinkingLevel: "low" });
   const input = page.locator(".agent-chat__input textarea");
   await input.waitFor({ timeout: 30_000 });
@@ -57,8 +57,14 @@ async function startRun(page, gateway, sessionKey) {
     stream: "lifecycle",
     data: { phase: "start" },
   });
+  // Metre has no follow-up queue by design, so there the stop key marks the run.
   await page
-    .locator(".agent-chat__input .laolao-followup-mode-btn")
+    .locator(
+      hasToggle
+        ? ".agent-chat__input .laolao-followup-mode-btn"
+        : ".agent-chat__input .chat-send-btn--stop",
+    )
+    .first()
     .waitFor({ state: "visible", timeout: 30_000 });
   return input;
 }
@@ -121,9 +127,9 @@ async function measure(page) {
   });
 }
 
-function record(tag, result) {
+function record(tag, result, hasToggle) {
   console.log(`COMPOSER_RECT ${tag} ${JSON.stringify(result)}`);
-  if (!result.rects.followup) {
+  if (hasToggle && !result.rects.followup) {
     failures.push(`${tag}: no follow-up toggle`);
   }
   if (result.overlaps.length || result.blocked.length) {
@@ -131,12 +137,12 @@ function record(tag, result) {
   }
 }
 
-/** Opens the effort slider during the run, moves it and reports what the page says. */
-async function changeEffort(page, gateway, tag) {
+/** Opens the effort slider and says whether it can be moved, with the reason when not. */
+async function openEffort(page) {
   const trigger = page.locator(".agent-chat__input .pinkie-effort-trigger").first();
+  await trigger.waitFor({ timeout: 10_000 }).catch(() => {});
   if (!(await trigger.isVisible().catch(() => false))) {
-    failures.push(`${tag}: no effort button`);
-    return;
+    return { usable: false, why: "no effort button" };
   }
   await trigger.click();
   const range = page.locator(".agent-chat__input .chat-controls__reasoning-range:visible").first();
@@ -144,9 +150,37 @@ async function changeEffort(page, gateway, tag) {
     .waitFor({ timeout: 10_000 })
     .then(async () => await range.isEnabled())
     .catch(() => false);
+  if (usable) {
+    return { usable, range };
+  }
+  const why = await page.evaluate(() => {
+    const details = document.querySelector(".agent-chat__input .chat-composer-model-control");
+    return {
+      open: details?.hasAttribute("open") ?? null,
+      view: details?.getAttribute("data-pinkie-picker-view") ?? null,
+      ranges: [...document.querySelectorAll(".chat-controls__reasoning-range")].map((node) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          disabled: node.disabled,
+          box: [rect.left, rect.top, rect.width, rect.height].map(Math.round).join(","),
+          visibility: getComputedStyle(node).visibility,
+        };
+      }),
+    };
+  });
+  return { usable, why };
+}
+
+/** Opens the effort slider during the run, moves it and reports what the page says. */
+async function changeEffort(page, gateway, tag, idleUsable) {
+  const { usable, why, range } = await openEffort(page);
   if (!usable) {
-    failures.push(`${tag}: effort slider missing or disabled during the run`);
-    console.log(`COMPOSER_EFFORT ${tag} ${JSON.stringify({ usable })}`);
+    console.log(`COMPOSER_EFFORT ${tag} ${JSON.stringify({ usable, idleUsable, why })}`);
+    // Only the run is this script's business: a width where the slider cannot be
+    // used even when idle is logged above, not failed.
+    if (idleUsable) {
+      failures.push(`${tag}: effort slider missing or disabled during the run`);
+    }
     return;
   }
   const before = (await gateway.getRequests("sessions.patch")).length;
@@ -174,7 +208,7 @@ async function changeEffort(page, gateway, tag) {
   }
 }
 
-async function pass(name, sessionKey, activeMode, extra) {
+async function pass(name, sessionKey, activeMode, extra, hasToggle = true) {
   await captureShots({
     name,
     route: "chat",
@@ -183,15 +217,28 @@ async function pass(name, sessionKey, activeMode, extra) {
     ready: ".agent-chat__input textarea",
     async setup({ page, gateway, width, theme }) {
       await extra?.(page);
-      const input = await startRun(page, gateway, sessionKey);
+      const triesEffort = width === 1440 || width === 820 || width === 420;
+      let idleUsable = false;
+      if (triesEffort) {
+        await gateway.patchSession(sessionKey, { thinkingLevels: LEVELS, thinkingLevel: "low" });
+        await page.waitForTimeout(400);
+        const idle = await openEffort(page);
+        idleUsable = idle.usable;
+        console.log(
+          `COMPOSER_IDLE_EFFORT ${name} ${width} ${theme} ${JSON.stringify({ usable: idle.usable, why: idle.why })}`,
+        );
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+      }
+      const input = await startRun(page, gateway, sessionKey, hasToggle);
       await page.waitForTimeout(600);
       const tag = `${name} ${width} ${theme}`;
-      record(`${tag} empty`, await measure(page));
+      record(`${tag} empty`, await measure(page), hasToggle);
       await input.fill("顺便把上周的数据也对一下，改完告诉我哪几个数字不一样，再按项目分一下组");
       await page.waitForTimeout(400);
-      record(`${tag} typed`, await measure(page));
-      if (width === 1440 || width === 820 || width === 420) {
-        await changeEffort(page, gateway, tag);
+      record(`${tag} typed`, await measure(page), hasToggle);
+      if (triesEffort) {
+        await changeEffort(page, gateway, tag, idleUsable);
         await page.keyboard.press("Escape");
       }
     },
@@ -200,7 +247,7 @@ async function pass(name, sessionKey, activeMode, extra) {
 
 await pass("composer-running", "agent:main:main", "project");
 await pass("composer-running-chat", "agent:main:main", "chat");
-await pass("composer-running-metre", "agent:metre:main", "metre", enterMetreMode);
+await pass("composer-running-metre", "agent:metre:main", "metre", enterMetreMode, false);
 
 if (failures.length) {
   console.log(`COMPOSER_FAILURES\n${failures.join("\n")}`);

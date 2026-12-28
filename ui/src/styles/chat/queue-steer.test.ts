@@ -107,7 +107,13 @@ describe("chat/queue-steer.css", () => {
     // The generic "second row" rule carries more weight than a plain selector,
     // so the toggle needs the same id weight the send and stop buttons use.
     expect(theme).toContain(
-      "button.laolao-followup-mode-btn:not(#__p1):not(#__p2):not(#__p3) { grid-row: 1; }",
+      "button.laolao-followup-mode-btn:not(#__p1):not(#__p2):not(#__p3) { grid-row: 1; margin: 0 49px 0 0; }",
+    );
+    // queue-steer.css zeroes the margin with an id, so the room for the stop and
+    // send keys has to be restated here or the toggle sits on top of them.
+    expect(theme).toContain(
+      ".agent-chat__input:has(button.chat-send-btn:not(.chat-send-btn--stop)) " +
+        "button.laolao-followup-mode-btn:not(#__p1):not(#__p2):not(#__p3) { margin: 0 89px 0 0; }",
     );
   });
 });
