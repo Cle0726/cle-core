@@ -389,7 +389,7 @@ internal fun HomeScreen(
               onComputers()
             }
           HomeSheet.GUIDE -> Unit
-      }
+        }
       }
     }
   }

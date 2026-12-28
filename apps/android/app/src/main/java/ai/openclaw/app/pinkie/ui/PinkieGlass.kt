@@ -466,7 +466,13 @@ internal fun GlassSheet(
   val page = LocalSheetPage.current
   if (page != null) {
     // The same content as a page of its own: no scrim, nothing to pull down.
-    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp).glass(behind, Radii.sheet).padding(18.dp)) {
+    Column(
+      Modifier
+        .fillMaxSize()
+        .padding(horizontal = 10.dp)
+        .glass(behind, Radii.sheet)
+        .padding(18.dp),
+    ) {
       if (title != page) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
         Spacer(Modifier.size(12.dp))
