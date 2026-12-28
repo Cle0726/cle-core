@@ -167,7 +167,7 @@ internal fun ChatPane(
     viewModel.viewModelScope.launch {
       if (!draft.posts.deliver(post, viewModel::sendChatKeeping)) {
         flights.update(post.userKey, FlightEvent.Fail)
-        haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        haptic.performHapticFeedback(sendFailurePulse)
       }
     }
   }

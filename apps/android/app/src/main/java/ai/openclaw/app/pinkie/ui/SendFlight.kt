@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -58,6 +59,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 internal enum class FlightEvent { Send, Land, Fail, Cancel, Reduce }
+
+// Pinkie maps Reject to a double click. A failed send gets one heavier pulse.
+internal val sendFailurePulse = HapticFeedbackType.LongPress
 
 internal class SendFlights {
   var layout: TextLayoutResult? = null

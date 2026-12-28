@@ -7,7 +7,9 @@ import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.mergePhonePosts
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.ui.chat.PendingAttachment
+import android.os.VibrationEffect
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -22,6 +24,12 @@ import org.junit.rules.TemporaryFolder
 
 class SendFlightTest {
   @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun sendAndFailureEachUseOnePhysicalClick() {
+    assertEquals(VibrationEffect.EFFECT_CLICK, effectFor(HapticFeedbackType.Confirm))
+    assertEquals(VibrationEffect.EFFECT_HEAVY_CLICK, effectFor(sendFailurePulse))
+  }
 
   @Test
   fun flightsAreIndependentAndFailureDoesNotRestartMotion() {

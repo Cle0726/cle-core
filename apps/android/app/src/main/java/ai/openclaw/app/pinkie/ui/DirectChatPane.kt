@@ -104,7 +104,7 @@ internal fun DirectChatPane(
     val ending = state.lastEnding ?: return@LaunchedEffect
     if (ending.seq == felt) return@LaunchedEffect
     felt = ending.seq
-    if (ending.state == "error") haptics.performHapticFeedback(HapticFeedbackType.Reject)
+    if (ending.state == "error") haptics.performHapticFeedback(sendFailurePulse)
   }
 
   LaunchedEffect(state.messages.size, state.streamingText?.length) {
