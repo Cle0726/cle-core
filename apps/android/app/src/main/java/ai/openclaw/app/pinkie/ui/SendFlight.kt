@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 internal enum class FlightEvent { Send, Land, Fail, Cancel, Reduce }
 
@@ -96,6 +98,17 @@ internal fun attachmentScale(
   bounds: Rect,
   target: Rect,
 ): Float = if (target.isEmpty) 0f else minOf(1f, bounds.width / target.width, bounds.height / target.height)
+
+// An asynchronously decoded photo can be taller than the rest of the conversation.
+// Measure at full size, then release space from the bottom in step with the lift.
+internal fun Modifier.makeRoom(flight: Flight?): Modifier {
+  if (flight == null) return this
+  return layout { measurable, constraints ->
+    val row = measurable.measure(constraints)
+    val height = (row.height * flight.t.value).roundToInt().coerceAtLeast(1).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(row.width, height) { row.place(0, height - row.height) }
+  }
+}
 
 internal class Flight(
   val id: String,

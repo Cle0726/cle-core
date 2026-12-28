@@ -10,6 +10,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 
+// A cold history read has no local preview. Strip only gateway envelopes on
+// actual attachments, leaving quoted examples and ordinary messages alone.
+internal fun attachmentCaption(
+  text: String,
+  files: List<String>,
+): String {
+  if (files.isEmpty() || !text.startsWith("[media attached: media://inbound/")) return text
+  val body = text.substringAfter("]\n", text)
+  val suffix = body.lastIndexOf("\n\n<file name=\"")
+  if (suffix < 0 || !body.endsWith("</file>") || !body.contains("<<<END_EXTERNAL_UNTRUSTED_CONTENT")) return body
+  return body.substringBefore("\n\n<file name=\"").trimEnd()
+}
+
 // The transport has one live text slot. Starting another run clears it before
 // history catches up. Keep already displayed words with their original prompt.
 // This is display state only, never added to history, a request or a retry.

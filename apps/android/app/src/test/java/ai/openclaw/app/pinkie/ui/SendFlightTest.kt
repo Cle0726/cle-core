@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatSendOutcome
 import ai.openclaw.app.pinkie.PinkieDirectChat
 import ai.openclaw.app.pinkie.PinkieDraft
@@ -88,6 +89,37 @@ class SendFlightTest {
     assertEquals(listOf("text", "image", "file"), post.echo().content.map { it.type })
     assertTrue(draft.files.isEmpty())
   }
+
+  @Test
+  fun historyKeepsOnePhotoAndOriginalCaptionWithoutRetainingFileBytes() =
+    runTest {
+      val draft = PinkieDraft()
+      draft.text = "caption"
+      draft.files.add(PendingAttachment("p", "photo.jpg", "image/jpeg", "YQ=="))
+      draft.files.add(PendingAttachment("f", "notes.txt", "text/plain", "Yg=="))
+      val posts = draft.posts
+      val post = posts.take(draft, "one", "pc", null)!!
+      val raw = "[media attached: media://inbound/notes.txt (text/plain)]\ncaption\n\n<file name=\"notes.txt\">\n<<<END_EXTERNAL_UNTRUSTED_CONTENT>>>\n</file>"
+      val history = listOf(post.echo().copy(id = "remote", content = listOf(ChatMessageContent(text = raw))))
+      assertEquals("caption", attachmentCaption(raw, listOf("notes.txt")))
+      assertEquals(raw, attachmentCaption(raw, emptyList()))
+      assertEquals(post.echo().content, mergePhonePosts(history, posts.visible("one", "pc")).single().content)
+      assertTrue(posts.deliver(post) { _, _, _ -> ChatSendOutcome.Sent })
+      posts.reconcile(posts.visible("one", "pc"), history)
+      assertTrue(posts.visible("one", "pc").isEmpty())
+      assertTrue(posts.previews("other", "pc").isEmpty())
+      assertTrue(posts.previews("one", "other").isEmpty())
+      val previews = posts.previews("one", "pc")
+      val row = mergePhonePosts(history, emptyList(), previews).single()
+      assertEquals("remote", row.id)
+      assertEquals("caption", row.content[0].text)
+      assertEquals("YQ==", row.content[1].base64)
+      assertEquals("notes.txt", row.content[2].fileName)
+      assertEquals("", row.content[2].base64)
+      assertTrue(mergePhonePosts(emptyList(), emptyList(), previews).isEmpty())
+      draft.clear()
+      assertTrue(posts.previews("one", "pc").isEmpty())
+    }
 
   @Test
   fun lateAckAndRetryReuseOneRowAndKeepNewDraft() =

@@ -314,7 +314,9 @@ private fun Messages(
   val outbox by viewModel.chatOutboxItems.collectAsState()
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
   LaunchedEffect(posts, messages) { draft.posts.reconcile(posts, viewModel.chatMessages.value) }
-  val rows = remember(messages, posts) { mergePhonePosts(messages.filter(::showsSomething), posts) }
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val previews = draft.posts.previews(sessionKey, gateway)
+  val rows = remember(messages, posts, previews) { mergePhonePosts(messages, posts, previews).filter(::showsSomething) }
   val visible = rememberReplyRows(flights, rows, streaming, running)
   val timeline =
     remember(visible, running, tools, outbox, sessionKey, mainKey) {
@@ -539,7 +541,7 @@ private fun MessageRow(
 ) {
   val texts = message.content.filter { it.type == "text" }.mapNotNull { it.text }
   val files = sentFiles(message)
-  val text = captionOf(texts.joinToString("\n").trim(), files)
+  val text = captionOf(attachmentCaption(texts.joinToString("\n").trim(), files), files)
   val pictures = message.content.filter { it.type == "image" }.mapNotNull { it.base64 }
   val mine = message.role.equals("user", ignoreCase = true)
   val note = if (mine) automaticNote(text) else null
@@ -554,7 +556,8 @@ private fun MessageRow(
         val images = pictures.map { rememberBase64ImageState(it) }
         // A file or caption alone is not the landing rect of a row with a decoding photo.
         if (flight == null || images.all { it.image != null || it.failed }) {
-          Column(Modifier.flightTarget(flight?.takeIf { attached }, attachments = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          val photoFlight = flight?.takeIf { attached }
+          Column(Modifier.makeRoom(photoFlight).flightTarget(photoFlight, attachments = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             images.forEach { state -> state.image?.let { Picture(it) } }
             files.forEach { SentFile(it) }
             if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }

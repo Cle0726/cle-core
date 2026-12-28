@@ -41,7 +41,33 @@ internal data class PhonePost(
 internal class PhonePosts {
   private val pending = mutableStateMapOf<String, PhonePost>()
 
-  fun clear() = pending.clear()
+  // History may replace an image with a path and inline extracted file text.
+  // Keep the exact local presentation by message key, never as a second row.
+  private val previews = mutableStateMapOf<String, PhonePost>()
+
+  fun clear() {
+    pending.clear()
+    previews.clear()
+  }
+
+  fun previews(
+    session: String,
+    gateway: String?,
+  ) = previews.values.filter { it.session == session && it.gateway == gateway }
+
+  private fun keepPreview(post: PhonePost) {
+    if (post.files.isEmpty()) return
+    // File chips only need the filename. Bound the retained image data to one
+    // full message in total, even after a long session sharing photos.
+    val files = post.files.map { if (it.type == "image") it else it.copy(base64 = "") }
+    previews[post.userKey] = post.copy(files = files)
+    val newest = previews.values.sortedByDescending { it.time }
+    var remaining = (MAX_MESSAGE_FILE_BYTES + 2L) / 3L * 4L
+    for ((index, item) in newest.withIndex()) {
+      remaining -= item.files.sumOf { it.base64.length.toLong() }
+      if (index >= 24 || remaining < 0L) previews.remove(item.userKey)
+    }
+  }
 
   fun visible(
     session: String,
@@ -92,7 +118,10 @@ internal class PhonePosts {
   ) {
     val confirmed = messages.mapNotNullTo(hashSetOf()) { it.idempotencyKey }
     for (post in posts) {
-      if (post.outcome != null && post.userKey in confirmed && pending[post.userKey] == post) pending.remove(post.userKey)
+      if (post.outcome != null && post.userKey in confirmed && pending[post.userKey] == post) {
+        keepPreview(post)
+        pending.remove(post.userKey)
+      }
     }
   }
 }
@@ -100,9 +129,15 @@ internal class PhonePosts {
 internal fun mergePhonePosts(
   messages: List<ChatMessage>,
   posts: List<PhonePost>,
+  previews: List<PhonePost> = emptyList(),
 ): List<ChatMessage> {
-  if (posts.isEmpty()) return messages
-  val rows = messages.toMutableList()
+  if (posts.isEmpty() && previews.isEmpty()) return messages
+  val local = (previews + posts.filter { it.files.isNotEmpty() }).associateBy { it.userKey }
+  val rows =
+    messages.mapTo(mutableListOf()) { message ->
+      val preview = local[message.idempotencyKey]
+      if (preview != null && message.role == "user") message.copy(content = preview.echo().content) else message
+    }
   for (post in posts) {
     if (rows.any { it.idempotencyKey == post.userKey }) continue
     val anchor = rows.indexOfLast { (it.idempotencyKey ?: it.id) == post.after }
