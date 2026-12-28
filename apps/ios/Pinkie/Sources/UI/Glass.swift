@@ -293,10 +293,11 @@ final class Doing {
 struct PaneSheet<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
+    @Environment(\.pageTitle) private var page
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(self.title).font(.title2.weight(.semibold)).padding(.horizontal, 4)
+            if self.title != self.page { Text(self.title).font(.title2.weight(.semibold)).padding(.horizontal, 4) }
             self.content
         }
         .padding(20)

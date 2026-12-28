@@ -60,9 +60,6 @@ struct MemorySheet: View {
         let connected = self.host != nil
         let state = self.model.memory.loadState
         let records = self.model.memory.records
-        Text("\(self.hostName) · 独立手机记忆，不与电脑各模式串用，换手机登录同账号自动同步。")
-            .font(.footnote)
-            .foregroundStyle(Glass.inkSoft)
         Field(label: "搜索手机记忆", text: self.$query)
         Group {
             if !connected {
@@ -77,7 +74,7 @@ struct MemorySheet: View {
                 }
                 .padding(.vertical, 8)
             } else if state == .loading, records.isEmpty {
-                Text("正在读取手机记忆…").foregroundStyle(Glass.inkSoft).padding(.vertical, 12)
+                PageSkeleton().transition(.opacity)
             } else if records.isEmpty {
                 Text(self.words.isEmpty ? "还没有手机记忆。你可以新增常用习惯，或在手机聊天里说「记住…」。" : "没有找到匹配的手机记忆。")
                     .foregroundStyle(Glass.inkSoft)

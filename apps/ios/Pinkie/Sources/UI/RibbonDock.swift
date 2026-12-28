@@ -21,18 +21,22 @@ final class RibbonDrag {
     static func travel(_ distance: CGFloat) -> CGFloat { min(1, max(0, (distance - 4) / 112)) }
 }
 
+/// The dock and the composer. Read back or start typing and the dock draws itself into one round
+/// button, the composer sliding in beside it; it is the same glass all the way through.
 struct RibbonDock<Content: View>: View {
     @Binding var folded: Bool
     let touch: RibbonDrag
     let ongoing: Bool
-    let onTasks: () -> Void
-    let onWorks: () -> Void
-    let onMemory: () -> Void
     let onSchedule: () -> Void
     @ViewBuilder let composer: () -> Content
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(Deck.self) private var deck
+    @State private var width: CGFloat = 360
 
     @GestureState private var pull: CGFloat?
+
+    private let side: CGFloat = 46
+    private let gap: CGFloat = 9
 
     private func progress(_ distance: CGFloat) -> CGFloat {
         min(1, max(0, (self.folded ? 1 : 0) + distance / 56))
@@ -49,58 +53,94 @@ struct RibbonDock<Content: View>: View {
     }
 
     var body: some View {
-        let follow = self.still ? nil : (self.pull ?? self.touch.fraction)
-        let amount: CGFloat = follow ?? (self.folded ? 1 : 0)
+        // Only the chat has something to make room for.
+        let chat = self.deck.tab == .chat
+        let follow = self.still || !chat ? nil : (self.pull ?? self.touch.fraction)
+        let amount: CGFloat = follow ?? (self.folded && chat ? 1 : 0)
+        let open = max(self.side, self.width - self.side - self.gap)
         ZStack(alignment: .bottomLeading) {
             // One field throughout: don't lose marked text, selection or the attachment picker.
             self.composer()
-                .padding(.leading, 55 * amount)
+                .padding(.leading, (self.side + self.gap) * amount)
                 .padding(.bottom, 56 * (1 - amount))
-            HStack(spacing: 9) {
-                RoundButton(icon: "sparkles", label: self.folded ? "展开工具栏" : "收起工具栏") {
-                    self.folded.toggle()
-                }
-                .highPriorityGesture(self.handleDrag)
-                .accessibilityHint("向下拖动收起，向上拖动展开")
-                .rotationEffect(.degrees(self.still ? 0 : -12 * Double(amount)))
-                .scaleEffect(self.still ? 1 : 1 + 0.09 * sin(amount * .pi))
-                HStack(spacing: 0) {
-                    self.item("任务", "checklist", self.onTasks)
-                        .overlay(alignment: .topTrailing) {
-                            if self.ongoing { Circle().fill(Glass.good).frame(width: 6, height: 6).padding(7).allowsHitTesting(false) }
-                        }
-                    self.item("作品", "folder", self.onWorks)
-                    self.item("记忆", "book", self.onMemory)
-                    self.item("课表", "calendar", self.onSchedule)
-                }
-                .padding(.horizontal, 4)
-                .glass(.capsule)
-                .scaleEffect(self.still ? 1 : 1 - 0.48 * amount, anchor: .leading)
-                .opacity(max(0, 1 - 1.75 * Double(amount)))
-                .allowsHitTesting(!self.folded && amount < 0.3)
-                .accessibilityHidden(self.folded)
-            }
-            .padding(.bottom, 5 * amount)
+                .onPage(.chat)
+            self.capsule(open: open, amount: amount)
+                .padding(.bottom, 3 * amount)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottomTrailing) {
+            RoundButton(icon: "calendar", label: "课表", action: self.onSchedule)
+                .scaleEffect(self.still ? 1 : 1 - 0.4 * amount)
+                .opacity(max(0, 1 - 2 * Double(amount)))
+                .allowsHitTesting(amount < 0.5)
+                .accessibilityHidden(amount >= 0.5)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.width = $0 }
         .sensoryFeedback(.selection, trigger: self.folded)
-        .animation(self.still || follow != nil ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: amount)
+        .sensoryFeedback(.selection, trigger: self.deck.tab)
+        .animation(self.still || follow != nil ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: amount)
     }
 
-    private func item(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func capsule(open: CGFloat, amount: CGFloat) -> some View {
+        let cell = (open - 8) / CGFloat(HomeTab.allCases.count)
+        let chosen = CGFloat(self.deck.tab.rawValue)
+        let closed = self.folded && self.deck.tab == .chat
+        return ZStack(alignment: .leading) {
+            // The mark of the chosen page slides as the pages do.
+            Capsule().fill(Glass.picked)
+                .frame(width: cell, height: self.side - 8)
+                .offset(x: 4 + cell * chosen)
+                .opacity(1 - Double(amount))
+            HStack(spacing: 0) {
+                ForEach(HomeTab.allCases, id: \.self) { tab in self.item(tab, width: cell, folding: amount) }
+            }
+            .padding(.horizontal, 4)
+            .frame(width: open, alignment: .leading)
+            // Folding brings the chosen one to the middle of the circle.
+            .offset(x: -(4 + cell * chosen + cell / 2 - self.side / 2) * amount)
+        }
+        .frame(width: open + (self.side - open) * amount, height: self.side, alignment: .leading)
+        .clipShape(.capsule)
+        .glass(.capsule)
+        .overlay {
+            if closed {
+                Button { self.folded = false } label: { Color.clear.contentShape(.circle) }
+                    .accessibilityLabel("展开工具栏")
+                    .accessibilityHint("向下拖动收起，向上拖动展开")
+            }
+        }
+        .highPriorityGesture(self.handleDrag, including: self.deck.tab == .chat ? .all : .subviews)
+    }
+
+    private func item(_ tab: HomeTab, width: CGFloat, folding: CGFloat) -> some View {
+        let chosen = tab == self.deck.tab
+        // The word leaves, so the icon moves over to the middle of what was both of them.
+        let shift = (CGFloat(tab.dock.count) * 12 + 4) / 2
+        return Button { self.deck.select(tab) } label: {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
-                    PocketGlyph(symbol, 17)
-                    Text(name).font(.caption.weight(.medium))
+                    PocketGlyph(tab.glyph, 17).offset(x: shift * folding)
+                    Text(tab.dock).font(.caption.weight(.medium)).opacity(max(0, 1 - 2 * Double(folding)))
                 }.fixedSize()
-                PocketGlyph(symbol, 21)
+                PocketGlyph(tab.glyph, 21)
             }
             .foregroundStyle(Glass.ink)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(width: width)
+            .frame(minHeight: self.side)
+            .overlay(alignment: .topTrailing) {
+                if self.ongoing, tab == (self.deck.tab == .chat ? .work : .chat) {
+                    Circle().fill(Glass.good).frame(width: 6, height: 6).padding(7).allowsHitTesting(false)
+                }
+            }
             .contentShape(.capsule)
         }
         .buttonStyle(RibbonPress())
-        .accessibilityLabel(name)
+        // The others leave as the dock closes; the chosen one stays.
+        .opacity(chosen ? 1 : max(0, 1 - 2 * Double(folding)))
+        .allowsHitTesting(folding < 0.3)
+        .accessibilityLabel(tab.dock)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityHidden(!chosen && folding >= 0.3)
     }
 }
 

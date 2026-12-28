@@ -6,9 +6,6 @@ struct DirectChatPane: View {
     let timetable: Timetable
     var member: PinkieMembership?
     var onPlans: () -> Void = {}
-    let onTasks: () -> Void
-    let onWorks: () -> Void
-    let onMemory: () -> Void
     let onSchedule: () -> Void
     let onComputers: () -> Void
 
@@ -24,6 +21,8 @@ struct DirectChatPane: View {
 
     /// Counts messages that went, so each one is felt.
     @State private var sent = 0
+    /// How much of the bottom the composer and dock cover.
+    @State private var covering: CGFloat = 0
 
     private static var end: String { "direct-end" }
     private var busy: Bool { self.direct.sending }
@@ -37,6 +36,7 @@ struct DirectChatPane: View {
                 self.thread
             }
         }
+        .onPage(.chat)
         .sensoryFeedback(.impact(weight: .medium), trigger: self.sent)
         .sensoryFeedback(trigger: self.direct.lastEnding) { _, ending in
             switch ending?.state {
@@ -59,18 +59,17 @@ struct DirectChatPane: View {
                         .padding(.vertical, 9)
                         .glass(.capsule)
                         .arrives(still: self.still)
+                        .onPage(.chat)
                 }
                 if let member = self.member {
                     UsageNotice(member: member, action: self.onPlans)
                         .arrives(still: self.still)
+                        .onPage(.chat)
                 }
                 RibbonDock(
                     folded: self.$folded,
                     touch: self.touch,
                     ongoing: self.busy,
-                    onTasks: self.onTasks,
-                    onWorks: self.onWorks,
-                    onMemory: self.onMemory,
                     onSchedule: self.onSchedule) {
                     self.composer
                 }
@@ -80,6 +79,7 @@ struct DirectChatPane: View {
             .animation(
                 self.still ? Motion.fade : Motion.travel,
                 value: "\(self.attachNote ?? self.direct.error ?? "")|\((self.member?.usedPercent ?? 0) >= 80)")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
         }
     }
 
@@ -137,6 +137,7 @@ struct DirectChatPane: View {
                 Color.clear.frame(height: 1).id(Self.end)
             }
             .defaultScrollAnchor(.bottom)
+            .fadeEdges(covering: self.covering)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: self.direct.messages.count) {
                 if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }

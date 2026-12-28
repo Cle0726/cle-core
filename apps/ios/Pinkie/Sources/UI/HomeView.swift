@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     enum Sheet: String, Identifiable {
-        case chats, menu, tasks, works, memory
+        case chats, menu
         var id: String { self.rawValue }
     }
 
@@ -16,9 +16,8 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans = false
     /// The menu closes first; two sheets cannot swap in one step.
-    @State private var takeAfterSheet = false
     @State private var plansAfterMenu = false
-    @State private var memoryAfterMenu = false
+    @State private var deck = Deck()
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
     @State private var expandedSince: Int64 = 0
@@ -31,7 +30,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || (!self.connected && self.preferPhoneChat) }
-    private var watching: Bool { self.phase == .active && !self.covered && !self.full && !self.plans && self.sheet == nil && self.card == nil }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
         GeometryReader { space in
@@ -50,6 +49,7 @@ struct HomeView: View {
                 }) {
                     self.conversation
                 }
+                    .overlay { self.pages }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, 12)
                     .opacity(self.arrived || self.still ? 1 : 0)
@@ -69,6 +69,12 @@ struct HomeView: View {
                     }
             }
             .frame(width: space.size.width, height: space.size.height)
+            .environment(self.deck)
+            .onChange(of: space.size.width, initial: true) { _, width in self.deck.width = width }
+            .task(id: self.deck.tab) {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled { self.deck.settle() }
+            }
             .onAppear {
                 withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
             }
@@ -85,16 +91,9 @@ struct HomeView: View {
             }
         }
         .sheet(item: self.$sheet, onDismiss: {
-            if self.takeAfterSheet {
-                self.takeAfterSheet = false
-                self.takeOnOpen = true
-                self.full = true
-            } else if self.plansAfterMenu {
+            if self.plansAfterMenu {
                 self.plansAfterMenu = false
                 self.plans = true
-            } else if self.memoryAfterMenu {
-                self.memoryAfterMenu = false
-                self.sheet = .memory
             }
         }) { sheet in
             switch sheet {
@@ -103,32 +102,10 @@ struct HomeView: View {
                     self.sheet = nil
                     self.onComputers()
                 }) { self.sheet = nil }.presentationDetents([.medium, .large])
-            case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
-            case .tasks, .works:
-                if self.connected, let chat = self.model.chat {
-                    PocketDesk(model: self.model, chat: chat, start: sheet == .tasks ? 0 : 1, onPick: self.pick, onTake: {
-                        self.takeAfterSheet = true
-                        self.sheet = nil
-                    }, onReturn: { self.sheet = nil })
-                    .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
-                    .presentationDetents([.fraction(0.76), .large])
-                } else {
-                    PaneSheet(title: "工作台") {
-                        Text("连接电脑后，这里会显示电脑上的任务进度与生成的作品；现在可以直接在手机上和碧琪聊天或使用课表。")
-                            .font(.subheadline)
-                            .foregroundStyle(Glass.inkSoft)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            self.sheet = nil
-                            self.onComputers()
-                        } label: { Text("连接电脑").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
-                    }
-                    .presentationDetents([.medium])
-                }
             case .menu:
                 MenuSheet(model: self.model, onMemory: {
-                    self.memoryAfterMenu = true
                     self.sheet = nil
+                    self.deck.select(.memory)
                 }, onPlans: {
                     self.plansAfterMenu = true
                     self.sheet = nil
@@ -177,6 +154,7 @@ struct HomeView: View {
         self.plansAfterMenu = false
         self.sheet = nil
         self.card = nil
+        self.deck.select(.chat)
         chat.input = joinLines(chat.input, draft.text)
         for (index, picture) in draft.pictures.enumerated() {
             chat.addImageAttachment(data: picture, fileName: "shared-\(index + 1).jpg", mimeType: "image/jpeg")
@@ -192,7 +170,7 @@ struct HomeView: View {
     private func pick(_ text: String) {
         guard let chat = self.model.chat else { return }
         chat.input = joinLines(chat.input, text)
-        self.sheet = nil
+        self.deck.select(.chat)
     }
 
     private func desk(expanded: Bool, flexible: Bool) -> some View {
@@ -217,13 +195,10 @@ struct HomeView: View {
                 timetable: self.timetable.timetable,
                 member: self.model.membership,
                 onPlans: { self.plans = true },
-                onTasks: { self.sheet = .tasks },
-                onWorks: { self.sheet = .works },
-                onMemory: { self.sheet = .memory },
                 onSchedule: { self.timetable.shown = true },
                 onComputers: self.onComputers)
         } else if let chat = self.model.chat {
-            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
                 .overlay(alignment: .top) {
                     if !self.connected {
                         Button {
@@ -259,6 +234,39 @@ struct HomeView: View {
         }
     }
 
+    /// The pages beside the chat, above the dock.
+    private var pages: some View {
+        ZStack {
+            ForEach([HomeTab.work, .memory], id: \.self) { page in
+                if self.deck.there.contains(page) {
+                    Group {
+                        if page == .work { self.workbench } else { MemorySheet(model: self.model) { self.deck.select(.chat) } }
+                    }
+                    .environment(\.pageTitle, page.title)
+                    .onPage(page)
+                }
+            }
+        }
+        // Room for the dock and the air around it.
+        .padding(.bottom, 62)
+        .clipped()
+    }
+
+    @ViewBuilder private var workbench: some View {
+        if self.connected, let chat = self.model.chat {
+            PocketDesk(model: self.model, chat: chat, start: 0, onPick: self.pick, onTake: {
+                self.takeOnOpen = true
+                self.full = true
+            }, onReturn: { self.deck.select(.chat) })
+                .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
+        } else {
+            PaneSheet(title: "工作台") {
+                Text("电脑未连接").font(.subheadline).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: self.onComputers) { Text("连接电脑").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+            }
+        }
+    }
+
     private var inkState: InkState {
         if self.directMode {
             let direct = self.model.directChat
@@ -289,20 +297,25 @@ struct HomeView: View {
             let key = self.directMode ? "direct-phone" : (self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey))
             let scope = self.directMode ? "手机直连" : chatScope(key)
             let statusWord = self.connected ? "，电脑在线" : (self.directMode ? "，手机直连" : "，正在连接电脑")
-            Button { self.sheet = .chats } label: {
-                SessionRibbon(
-                    cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
-                    event: self.directMode ? nil : self.model.chat?.lastRunEnding,
-                    directEnding: self.directMode ? self.model.directChat.lastEnding : nil,
-                    scope: scope)
-                    .id(key)
-                    .contentShape(.rect)
+            if self.deck.tab == .chat {
+                Button { self.sheet = .chats } label: {
+                    SessionRibbon(
+                        cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
+                        event: self.directMode ? nil : self.model.chat?.lastRunEnding,
+                        directEnding: self.directMode ? self.model.directChat.lastEnding : nil,
+                        scope: scope)
+                        .id(key)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Pinkie，" + scope + statusWord)
+                .buttonStyle(Jelly(down: 0.96))
+                .modifier(Landing(letter: self.letter))
+                .accessibilityValue(self.directMode ? "手机直连对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+                .accessibilityHint("对话列表")
+                .transition(.opacity)
+            } else {
+                Text(self.deck.tab.title).font(.title3.weight(.semibold)).frame(minHeight: 44).transition(.opacity)
             }
-            .accessibilityLabel("Pinkie，" + scope + statusWord)
-            .buttonStyle(Jelly(down: 0.96))
-            .modifier(Landing(letter: self.letter))
-            .accessibilityValue(self.directMode ? "手机直连对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
-            .accessibilityHint("对话列表")
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: self.connected ? "看电脑" : "连电脑") {
                 if self.connected { self.full = true } else { self.onComputers() }
