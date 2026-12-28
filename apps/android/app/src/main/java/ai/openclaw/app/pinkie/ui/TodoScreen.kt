@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -175,7 +176,7 @@ internal fun TodoScreen(
         PageTitle("待办", "To-do", Modifier.weight(1f).padding(horizontal = Space.M))
       }
       LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().nestedScroll(pull),
         contentPadding = PaddingValues(start = Space.L, end = Space.L, top = Space.S, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(Space.M),
       ) {
