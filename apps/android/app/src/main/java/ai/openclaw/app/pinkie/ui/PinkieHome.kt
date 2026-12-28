@@ -126,6 +126,7 @@ internal fun HomeScreen(
   // Open while this is set: where the to-do page grew from, and the one it was opened for.
   var todosAt by remember { mutableStateOf<TodosAt?>(null) }
   val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val deskHistory = remember(gateway) { DeskHistory() }
   val postbox = remember(gateway) { Postbox() }
   var profileAt by remember { mutableStateOf<GrowFrom?>(null) }
   var post by remember { mutableStateOf<GrowFrom?>(null) }
@@ -290,6 +291,7 @@ internal fun HomeScreen(
           Column(Modifier.fillMaxSize().padding(horizontal = Space.L, vertical = Space.M)) {
             Workbench(
               app = app,
+              history = deskHistory,
               viewModel = viewModel,
               session = session,
               onConnect = onComputers,

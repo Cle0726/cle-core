@@ -12,6 +12,8 @@ import ai.openclaw.app.pinkie.PocketWorkClient
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +80,27 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
+
+/** One reading per computer, retained only while its home screen is alive. */
+internal class DeskHistory {
+  data class Reading(
+    val session: String,
+    val shelf: PocketShelf,
+    val at: Date,
+  )
+
+  private var last: Reading? = null
+
+  fun store(
+    session: String,
+    shelf: PocketShelf,
+    at: Date,
+  ) {
+    last = Reading(session, shelf, at)
+  }
+
+  fun read(session: String): Reading? = last?.takeIf { it.session == session }
+}
 
 internal fun latestPhoneTask(shelf: PocketShelf?): PhoneTask? {
   val turn = shelf?.tasks?.firstOrNull() ?: return null
@@ -184,15 +208,17 @@ internal fun PocketDeskContent(
   replying: Boolean = false,
   onConnect: (() -> Unit)? = null,
   waitingTitle: String? = null,
+  history: DeskHistory? = null,
   clips: @Composable () -> Unit,
 ) {
   val live by screen.state.collectAsState()
   val colors = LocalGlass.current
   var tab by remember { mutableIntStateOf(start) }
   var progress by remember { mutableStateOf(PhoneTaskProgress(session)) }
-  var shelf by remember { mutableStateOf<PocketShelf?>(null) }
+  val saved = remember(session, history) { if (connected) null else history?.read(session) }
+  var shelf by remember(session) { mutableStateOf(saved?.shelf) }
   var asking by remember { mutableStateOf(false) }
-  var readAt by remember(session) { mutableStateOf<Date?>(null) }
+  var readAt by remember(session) { mutableStateOf(saved?.at) }
   var run by remember { mutableStateOf<String?>(null) }
   var opened by remember { mutableStateOf<PocketFile?>(null) }
   var query by remember { mutableStateOf("") }
@@ -279,8 +305,11 @@ internal fun PocketDeskContent(
         val latest = progress
         val next = latest.received(gen, latestPhoneTask(result))
         if (gen == latest.generation) {
-          shelf = mergePocketShelf(shelf, result, next.task)
-          readAt = Date()
+          val received = mergePocketShelf(shelf, result, next.task)
+          val at = Date()
+          shelf = received
+          readAt = at
+          history?.store(target, received, at)
         }
         progress = next
       } catch (error: CancellationException) {
@@ -349,6 +378,8 @@ internal fun PocketDeskContent(
               Text(deskCardTitle(waiting, waitingTitle, activity), fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
               if (active != null) Text(taskTime(active.since) + " 开始 · " + stepSummary(active.steps, active.failed, true), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
               val wine = colors.primary
+              val sewn = remember { Animatable(0f) }
+              LaunchedEffect(Unit) { sewn.animateTo(1f, tween(700)) }
               Canvas(Modifier.fillMaxWidth().height(22.dp)) {
                 val thread =
                   Path().apply {
@@ -357,7 +388,9 @@ internal fun PocketDeskContent(
                     quadraticTo(size.width * 0.88f, size.height, size.width, center.y)
                   }
                 val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
-                drawPath(thread, wine, style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash))
+                clipRect(right = size.width * sewn.value) {
+                  drawPath(thread, wine, style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash))
+                }
               }
               if (waiting > 0) TextButton(onClick = onReturn) { Text("返回处理 $waiting 项确认") }
               if (live.available) Spacer(Modifier.height(Space.XL))

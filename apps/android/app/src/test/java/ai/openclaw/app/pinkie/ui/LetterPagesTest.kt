@@ -5,6 +5,7 @@ import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
+import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.update.UpdateStep
 import ai.openclaw.app.ui.chat.buildChatTimeline
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,19 @@ class LetterPagesTest {
     assertEquals(295.2f, bubbleWidthFor(360.dp).value, 0.1f)
     assertEquals(319.8f, bubbleWidthFor(390.dp).value, 0.1f)
     assertEquals(520.dp, bubbleWidthFor(1024.dp))
+  }
+
+  @Test
+  fun disconnectedDeskRestoresOnlyTheLastReadingForThisComputerAndConversation() {
+    val history = DeskHistory()
+    val shelf = PocketShelf(emptyList(), emptyList())
+    val at = java.util.Date(45000L)
+    history.store("main", shelf, at)
+    assertEquals(DeskHistory.Reading("main", shelf, at), history.read("main"))
+    assertEquals(null, history.read("other"))
+    assertEquals(null, DeskHistory().read("main"))
+    history.store("other", shelf, at)
+    assertEquals(null, history.read("main"))
   }
 
   @Test

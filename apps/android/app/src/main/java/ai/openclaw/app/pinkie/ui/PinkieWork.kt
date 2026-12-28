@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ private const val SKELETON_LIMIT_MS = 4_000L
 @Composable
 internal fun Workbench(
   app: NodeApp,
+  history: DeskHistory,
   viewModel: MainViewModel,
   session: String,
   onConnect: () -> Unit,
@@ -70,18 +72,20 @@ internal fun Workbench(
     arrived = true
   }
   val focus by animateDpAsState(if (arrived) 0.dp else 6.dp, label = "focus")
-  Box {
-    Column(if (focus > 0.dp) Modifier.blur(focus) else Modifier) {
-      PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect, waitingTitle) {
-        val playbooks by app.pinkieMemory.playbooks.collectAsState()
-        val messages by viewModel.chatMessages.collectAsState()
-        LaunchedEffect(connected) {
-          if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
+  key(history, session) {
+    Box {
+      Column(if (focus > 0.dp) Modifier.blur(focus) else Modifier) {
+        PocketDeskContent(client, app.liveScreen, session, 0, connected, foreground, pending, status, waiting, onReturn, onTake, replying, onConnect, waitingTitle, history) {
+          val playbooks by app.pinkieMemory.playbooks.collectAsState()
+          val messages by viewModel.chatMessages.collectAsState()
+          LaunchedEffect(connected) {
+            if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
+          }
+          ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
         }
-        ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
       }
+      AnimatedVisibility(visible = !arrived, enter = EnterTransition.None, exit = fadeOut(Motion.fade())) { PageSkeleton() }
     }
-    AnimatedVisibility(visible = !arrived, enter = EnterTransition.None, exit = fadeOut(Motion.fade())) { PageSkeleton() }
   }
 }
 
