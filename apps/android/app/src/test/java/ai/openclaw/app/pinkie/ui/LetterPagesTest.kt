@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
+import ai.openclaw.app.pinkie.update.UpdateStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,5 +60,12 @@ class LetterPagesTest {
     assertFalse(canSaveProfile(original, original))
     assertFalse(canSaveProfile(original.copy(displayName = " "), original))
     assertTrue(canSaveProfile(original.copy(style = "short"), original))
+  }
+
+  @Test
+  fun parcelTiesAtCompletionAndOpensForInstallation() {
+    assertEquals(0.5f, wrapFraction(UpdateStep.Downloading(50), 100))
+    assertEquals(1f, wrapFraction(UpdateStep.Ready, 100))
+    assertEquals(0f, wrapFraction(UpdateStep.Installing, 100))
   }
 }

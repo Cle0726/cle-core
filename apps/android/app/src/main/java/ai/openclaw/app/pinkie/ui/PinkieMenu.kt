@@ -211,6 +211,8 @@ internal fun AccountMenu(
     StitchLine()
     PhotoRow()
     StitchLine()
+    UpdateRow()
+    StitchLine()
     var leaving by remember { mutableStateOf(false) }
     if (leaving) {
       Column(Modifier.padding(top = Space.M), verticalArrangement = Arrangement.spacedBy(Space.M)) {
