@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,13 +70,11 @@ internal fun RibbonTitle(
   }
   var shown by remember(cue) { mutableStateOf(Signature.Name) }
   var finger by remember(cue) { mutableStateOf<Float?>(null) }
-  var resume by remember(cue) { mutableFloatStateOf(0f) }
   val candidate = scope?.let { state.caption(it, tool) }
   var caption by remember(cue, scope) { mutableStateOf<String?>(null) }
   LaunchedEffect(cue, state, candidate) {
     // One clock for picture and words, even when two tools share the same picture.
     delay(if (state == shown && candidate != caption) 480L else state.delayFrom(shown))
-    resume = 0f
     shown = state
     caption = candidate
   }
@@ -90,8 +89,37 @@ internal fun RibbonTitle(
       }
     }
   }
+  val duration =
+    when {
+      cue == "letter" -> 2880f
+      points > 40f -> 1720f
+      else -> 1180f
+    }
+  var clock by remember(cue) { mutableFloatStateOf(0f) }
+  var layers by remember(cue) { mutableStateOf(listOf(InkLayer(0, Signature.Name, 0f))) }
+  var still by remember(cue) { mutableStateOf(false) }
+  var released by remember(cue) { mutableIntStateOf(0) }
+  LaunchedEffect(cue, shown, released) {
+    val motion = coroutineContext[MotionDurationScale]
+    layers = inkArrive(layers, shown, clock)
+    var last = withFrameNanos { it }
+    do {
+      val scale = motion?.scaleFactor ?: 1f
+      still = scale <= 0f
+      if (still) {
+        layers = listOf(layers.last())
+      } else {
+        val now = withFrameNanos { it }
+        clock += (now - last) / 1_000_000f / scale
+        last = now
+        layers = inkPrune(layers, clock)
+      }
+    } while (!still && !(layers.size == 1 && layers[0].frame == Signature.Name && inkTime(layers[0], clock) >= duration))
+  }
   // Move only the drawing; shifting the chat or the touch target would interrupt a swipe.
-  val settle by animateDpAsState(if (scope != null && caption.isNullOrEmpty()) 8.5.dp else 0.dp, tween(255), label = "ink rest")
+  // It runs on the same clock as the change of picture, and so does the caption.
+  val shift = (INK_HOLD_MS + INK_FADE_MS).toInt()
+  val settle by animateDpAsState(if (scope != null && caption.isNullOrEmpty()) 8.5.dp else 0.dp, tween(shift), label = "ink rest")
   Box(
     Modifier
       .graphicsLayer { translationY = settle.toPx() }
@@ -101,8 +129,11 @@ internal fun RibbonTitle(
         detectHorizontalDragGestures(
           onDragStart = { finger = ribbonPosition(it.x, size.width) },
           onDragEnd = {
-            resume = finger ?: 0f
+            // The pen goes on from where the finger left it, then on to what is happening now.
+            val from = finger ?: 0f
             finger = null
+            layers = listOf(InkLayer(layers.last().id + 1, Signature.Name, clock - from * duration))
+            released += 1
           },
           onDragCancel = { finger = null },
         ) { change, _ -> finger = ribbonPosition(change.position.x, size.width) }
@@ -112,15 +143,17 @@ internal fun RibbonTitle(
     val art = copper
     if (failed) Text("Pinkie", fontFamily = cormorant, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, fontSize = points.sp, color = color)
     if (art != null) {
-      key(cue, finger == null) {
-        Crossfade(if (finger == null) shown else Signature.Name, animationSpec = tween(255), label = "ink") { frame ->
-          val duration =
-            when {
-              cue == "letter" -> 2880f
-              points > 40f -> 1720f
-              else -> 1180f
+      val dragged = finger
+      if (dragged != null) {
+        InkFrame(art, Signature.Name, color.toArgb(), 0f, duration, dragged, working, still)
+      } else {
+        layers.forEachIndexed { index, layer ->
+          key(layer.id) {
+            val ms = if (still) 3000f else inkTime(layer, clock)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = inkOpacity(layers, index, clock) }) {
+              InkFrame(art, layer.frame, color.toArgb(), ms, duration, null, working, still)
             }
-          InkFrame(art, frame, color.toArgb(), duration, finger, resume, working)
+          }
         }
       }
     }
@@ -129,7 +162,7 @@ internal fun RibbonTitle(
     Crossfade(
       targetState = caption.orEmpty(),
       modifier = Modifier.clearAndSetSemantics { },
-      animationSpec = tween(255),
+      animationSpec = tween(shift),
       label = "ink caption",
     ) { text ->
       Box(Modifier.size((points * 3.52f).dp, 17.dp), contentAlignment = Alignment.Center) {
@@ -153,24 +186,12 @@ private fun InkFrame(
   art: Copperplate,
   frame: Signature,
   color: Int,
+  ms: Float,
   writingMs: Float,
   finger: Float?,
-  resume: Float,
   working: Boolean,
+  still: Boolean,
 ) {
-  var ms by remember { mutableFloatStateOf(0f) }
-  var still by remember { mutableStateOf(false) }
-  LaunchedEffect(frame, finger == null) {
-    if (finger != null) return@LaunchedEffect
-    val motion = coroutineContext[MotionDurationScale]
-    val start = withFrameNanos { it }
-    val offset = if (frame == Signature.Name) resume * writingMs else 0f
-    do {
-      val scale = motion?.scaleFactor ?: 1f
-      still = scale <= 0f
-      ms = if (still) 3000f else offset + (withFrameNanos { it } - start) / 1_000_000f / scale
-    } while (!still && (frame != Signature.Name || ms < writingMs))
-  }
   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Canvas(Modifier.fillMaxSize()) {
       drawIntoCanvas { target ->
