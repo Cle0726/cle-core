@@ -87,6 +87,16 @@
         </receiver>
 
         <receiver
+            android:name=".pinkie.BriefingReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".pinkie.todo.TodoReminderReceiver"
             android:exported="false">
             <intent-filter>
