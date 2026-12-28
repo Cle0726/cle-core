@@ -138,17 +138,35 @@ export function surfaceLabels(labels: readonly string[]): string[] {
 
 export type SurfaceTab = { brand: string; label: string; title: string };
 
-/** 常用模型, 全部 N, then one tab per brand present. */
-export function surfaceTabs(brands: readonly string[], named: number): SurfaceTab[] {
-  return ["common", "all", ...brands].map((brand) => {
+/** True when the option comes from Pinkie's built-in official service provider. */
+export function isOfficialModel(value: string): boolean {
+  return splitOption(value).provider === "official";
+}
+
+/** 常用模型, optional 官方模型, 全部 N, then one tab per non-official brand present. */
+export function surfaceTabs(
+  brands: readonly string[],
+  named: number,
+  officialCount = 0,
+): SurfaceTab[] {
+  const keys = officialCount > 0 ? ["common", "official", "all", ...brands] : ["common", "all", ...brands];
+  return keys.map((brand) => {
     const label =
       brand === "all"
         ? `全部 ${named}`
         : brand === "common"
           ? "常用模型"
-          : BRAND_NAMES[brand] || "其他";
+          : brand === "official"
+            ? "官方模型"
+            : BRAND_NAMES[brand] || "其他";
     const title =
-      brand === "all" ? `全部 ${named} 个可选项` : brand === "common" ? "最近使用的6个模型" : label;
+      brand === "all"
+        ? `全部 ${named} 个可选项`
+        : brand === "common"
+          ? "最近使用的6个模型"
+          : brand === "official"
+            ? `官方服务提供的 ${officialCount} 个模型`
+            : label;
     return { brand, label, title };
   });
 }
@@ -211,12 +229,30 @@ export function surfaceView(params: {
   const { rows, selected } = params;
   const query = params.query.trim().toLocaleLowerCase();
   const brands = rows.map((row) => surfaceBrand(row.value));
-  const present = SURFACE_BRANDS.filter((brand) => brands.includes(brand));
+  const officialFlags = rows.map((row) => isOfficialModel(row.value));
+  const unnamedFlags = rows.map((row) => {
+    const { provider, id } = splitOption(row.value);
+    return row.value !== selected && unnamedModel(id, provider);
+  });
+  let named = 0;
+  let officialNamed = 0;
+  for (let index = 0; index < rows.length; index += 1) {
+    if (!unnamedFlags[index]) {
+      named += 1;
+      if (officialFlags[index]) {
+        officialNamed += 1;
+      }
+    }
+  }
+  const present = SURFACE_BRANDS.filter((brand) =>
+    rows.some((_, index) => !officialFlags[index] && !unnamedFlags[index] && brands[index] === brand),
+  );
   const brand =
-    ["all", "common"].includes(params.brand) || present.includes(params.brand)
+    ["all", "common"].includes(params.brand) ||
+    (params.brand === "official" && officialNamed > 0) ||
+    present.includes(params.brand)
       ? params.brand
       : "common";
-  let named = 0;
   const favs = params.favs ?? [];
   const common = new Set([...favs, ...params.recent]);
   const labels = surfaceLabels(rows.map((row) => row.label));
@@ -241,12 +277,12 @@ export function surfaceView(params: {
       .toLocaleLowerCase();
     const included =
       brand === "all" ||
-      (brand === "common" ? Boolean(query) || common.has(row.value) : brands[index] === brand);
-    const { provider, id } = splitOption(row.value);
-    const unnamed = !isSelected && unnamedModel(id, provider);
-    if (!unnamed) {
-      named += 1;
-    }
+      (brand === "common"
+        ? Boolean(query) || common.has(row.value)
+        : brand === "official"
+          ? officialFlags[index]
+          : !officialFlags[index] && brands[index] === brand);
+    const unnamed = unnamedFlags[index] ?? false;
     const hidden = unnamed || !included || Boolean(query && !haystack.includes(query));
     if (!hidden) {
       visible += 1;
@@ -275,7 +311,7 @@ export function surfaceView(params: {
   }
   return {
     rows: views,
-    tabs: surfaceTabs(present, named),
+    tabs: surfaceTabs(present, named, officialNamed),
     brand,
     visible,
     highlighted: target?.value ?? null,

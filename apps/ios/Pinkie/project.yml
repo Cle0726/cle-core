@@ -69,6 +69,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [cv.cle0726.pinkie.reminders]
         # Loopback for the end-to-end test; many school sites still have no TLS, so web pages may load without it.
         NSAppTransportSecurity: {NSAllowsLocalNetworking: true, NSAllowsArbitraryLoadsInWebContent: true}
+        NSPhotoLibraryAddUsageDescription: 把学校登录二维码存到相册，方便用微信扫
         ITSAppUsesNonExemptEncryption: false
   PinkieShare:
     type: app-extension

@@ -50,6 +50,7 @@ struct PinkieApp: App {
             // The system gives about half a minute.
             await watch.check(within: 20)
             await ClassReminders.finished()
+            await PhoneUpdates.shared.notifyIfNew()
         }
     }
 }
@@ -93,6 +94,7 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(UpdateReminder(allowed: self.model.session != nil))
         .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
