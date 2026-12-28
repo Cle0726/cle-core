@@ -356,7 +356,14 @@ private fun WeekGrid(
   val names = timetable.courses.map { it.name }.distinct()
   val rows = maxOf(slots.maxOfOrNull { it.number } ?: 0, (lessons.values + off.values).flatten().maxOfOrNull { it.second.last } ?: 0, 1)
   val band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-  Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp).letterPaper().padding(horizontal = Space.XS, vertical = Space.S)) {
+  val sheet =
+    Modifier
+      .fillMaxWidth()
+      .navigationBarsPadding()
+      .padding(bottom = 24.dp)
+      .letterPaper()
+      .padding(horizontal = Space.XS, vertical = Space.S)
+  Column(modifier = sheet) {
     Row(modifier = Modifier.fillMaxWidth().padding(bottom = Space.XS)) {
       Box(Modifier.width(numbers))
       shown.forEach { date -> DayHead(date, date == today) }

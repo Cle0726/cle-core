@@ -703,6 +703,8 @@ internal fun PinkieText(
   val wine = if (dark) Color(0xFFFFB0C7) else Color(0xFF892543)
   Column(
     Modifier
+      // Code, tables and pictures keep their own sideways swipe: the pages must not turn under them.
+      .then(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier)
       .widthIn(max = bubbleWidth())
       .lift(shape, Lift.Resting)
       .background(sheetPaper(), shape)

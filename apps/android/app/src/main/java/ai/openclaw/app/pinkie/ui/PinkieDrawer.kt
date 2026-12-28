@@ -140,6 +140,8 @@ internal fun GlassDrawer(
           },
         ),
     )
+    // The drag is read by this box, which stays put: read on the sheet it moves, the finger's
+    // travel is partly cancelled by the sheet's own and a slow push springs back open.
     Box(
       Modifier
         .fillMaxWidth(DRAWER_WIDTH)
@@ -147,7 +149,7 @@ internal fun GlassDrawer(
         .onGloballyPositioned {
           place = Rect(it.positionInWindow(), it.size.toSize())
           width = maxOf(it.size.width.toFloat(), 1f)
-        },
+        }.then(if (leaving) Modifier else push),
     ) {
       val rest = place
       val open = whole.value
@@ -170,7 +172,7 @@ internal fun GlassDrawer(
             if (leaving) {
               Modifier
             } else {
-              push.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+              Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             },
           ).glass(behind, outline, Material.Hero)
           .graphicsLayer { alpha = ((open - 0.3f) / 0.55f).coerceIn(0f, 1f) }
