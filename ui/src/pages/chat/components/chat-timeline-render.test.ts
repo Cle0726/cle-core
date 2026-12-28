@@ -382,6 +382,7 @@ it("reads scoped historical cache only and does not persist rendered history acr
         key: `pinkie:process:${session}:run:${id}`,
         isProcessCard: true,
         processLive: false,
+        processUnfinished: true,
         processThinking: text,
         processLegacyKey: legacyKey,
         processRows: [],
