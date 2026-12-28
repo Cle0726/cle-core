@@ -109,11 +109,20 @@ jobs:
           kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
           phone=$(xcrun simctl create "pinkie-update-$GITHUB_RUN_ID" $kind)
           echo "PHONE=$phone" >> "$GITHUB_ENV"
-          xcrun simctl boot "$phone"
-          xcrun simctl bootstatus "$phone" -b
+          # Swift packages come from GitHub; a Mac behind a slow line drops that now and then.
+          for try in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Pinkie.xcodeproj -scheme Pinkie -derivedDataPath build \
+              -skipPackagePluginValidation > resolve.log 2>&1 && break
+            grep -E -A4 "error:" resolve.log | head -20
+            test "$try" -lt 3 || exit 1
+            sleep 45
+          done
           xcodebuild build-for-testing -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" \
             -derivedDataPath build -skipPackagePluginValidation PINKIE_BASE_URL=http://127.0.0.1:8766 > build.log 2>&1 \
             || { grep -E "error:|failed" build.log | sort -u | head -60; exit 1; }
+          # Booted after the build: an 8 GB Mac should not carry both at once.
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
           for look in light dark; do
             xcrun simctl ui "$phone" appearance "$look"
             xcrun simctl io "$phone" recordVideo --codec=h264 --force "shots/$look.mp4" & film=$!
@@ -134,6 +143,7 @@ jobs:
           name: update-ios
           path: |
             apps/ios/Pinkie/shots
+            apps/ios/Pinkie/resolve.log
             apps/ios/Pinkie/build.log
             apps/ios/Pinkie/update-*.log
           if-no-files-found: ignore
