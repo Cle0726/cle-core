@@ -12,6 +12,7 @@ import {
   invalidateArtifactPreview,
   type ArtifactPreview,
 } from "./artifact-output-preview.ts";
+import { COMPOSER, describePick, prefillComposer, startPick } from "./artifact-pick.ts";
 
 export interface OpenViewerOptions {
   onChange?: () => void;
@@ -498,6 +499,13 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       () => void doRemove(),
     );
     const close = button("关闭预览", "pinkie-art-close", () => finish(), "×");
+    // 网页作品、从对话里打开时给「点选修改」。作品库里打开的可能是别的对话的东西，不给。
+    let stopPick: (() => void) | undefined;
+    const pick =
+      item.kind === "html" && !libraryPage && document.querySelector(COMPOSER)
+        ? button("点选修改", "pinkie-art-btn pinkie-art-pick", () => togglePick())
+        : null;
+    pick?.setAttribute("aria-pressed", "false");
     const extended = !hasProductArtifactHost(ctx);
     const actions = el(
       "div",
@@ -507,6 +515,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     );
     actions.append(
       ...(canOpen ? [open] : []),
+      ...(pick ? [pick] : []),
       reveal,
       ...(extended ? [download, rename, jump] : []),
       remove,
@@ -566,6 +575,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         return;
       }
       closed = true;
+      endPick();
       renderSeq += 1;
       previewLife?.abort();
       document.removeEventListener("keydown", onKey, true);
@@ -594,6 +604,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       open.disabled = !item.exists;
       reveal.disabled = !item.exists;
       jump.disabled = !item.sessionKey;
+      endPick();
       renderSeq += 1;
       const seq = renderSeq;
       previewLife?.abort();
@@ -605,6 +616,43 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         () => !closed && seq === renderSeq,
         previewLife.signal,
       );
+    }
+
+    function endPick(): void {
+      if (!stopPick) {
+        return;
+      }
+      stopPick();
+      stopPick = undefined;
+      pick?.setAttribute("aria-pressed", "false");
+      status.textContent = "";
+    }
+
+    function togglePick(): void {
+      if (stopPick) {
+        // 重画一次，预览回到原来的样子。
+        paint();
+        return;
+      }
+      const frame = body.querySelector<HTMLIFrameElement>("iframe.pinkie-art-frame");
+      if (!frame) {
+        status.textContent = "这个版本现在没有能点选的预览。";
+        return;
+      }
+      pick?.setAttribute("aria-pressed", "true");
+      status.textContent = "正在准备…";
+      stopPick = startPick(frame, {
+        onReady: () => {
+          status.textContent = "点一下你想改的地方；再按一次按钮取消。";
+        },
+        onPick: (picked) => {
+          const text = describePick(picked, item.title, item.path);
+          finish();
+          if (!prefillComposer(document, text)) {
+            toast("没找到输入框，这次没有写进去。");
+          }
+        },
+      });
     }
 
     function step(delta: number): void {
