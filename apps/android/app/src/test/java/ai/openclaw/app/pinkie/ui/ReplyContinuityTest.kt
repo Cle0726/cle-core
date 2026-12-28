@@ -19,7 +19,7 @@ class ReplyContinuityTest {
     assertEquals(listOf("one", "first", "two"), gap.messages.map { it.content.single().text })
     assertNull(gap.stream)
     val next = replyRows(rows, "first answer", gap.retained)
-    assertEquals("first answer", next.messages[1].content.single().text)
+    assertEquals(listOf(ChatMessageContent(text = "first answer")), next.messages[1].content)
     assertNull(next.stream)
     val history = listOf(first, next.messages[1].copy(id = "confirmed"), second)
     val final = replyRows(history, "second answer", next.retained)
