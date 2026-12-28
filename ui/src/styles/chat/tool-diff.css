@@ -58,6 +58,8 @@
 /* The night skin forces one text colour on every span; fill colour keeps green and red. */
 .chat-tool-diffstat {
   order: 9;
+  /* One column at the row's right edge, whether or not the step names a file. */
+  margin-left: auto;
   display: inline-flex;
   flex: none;
   gap: 6px;

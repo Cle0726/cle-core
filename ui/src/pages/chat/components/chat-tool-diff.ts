@@ -40,7 +40,7 @@ export function renderToolDiffStat(diff: ToolDiff | null) {
     ${diff.added ? statPart("add", `+${diff.added}`) : nothing}
     ${diff.removed ? statPart("del", `−${diff.removed}`) : nothing}
     ${diff.written
-      ? html`<span>${localizedChromeLabel(`Wrote ${diff.written} lines`)}</span>`
+      ? html`<span>${localizedChromeLabel(`${diff.written} written lines`)}</span>`
       : nothing}
   </span>`;
 }

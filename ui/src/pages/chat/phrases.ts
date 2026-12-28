@@ -341,9 +341,10 @@ export function localizedChromeValue(value: string, element?: ScopeElement | nul
   if (duplicateCount) {
     return `连续 ${duplicateCount[1]} 条相同消息已折叠`;
   }
-  const linesWritten = value.match(/^Wrote (\d+) lines$/);
-  if (linesWritten) {
-    return `写入 ${linesWritten[1]} 行`;
+  // The line count beside a whole-file write; the step's own label already says it wrote.
+  const lineCount = value.match(/^(\d+) written lines$/);
+  if (lineCount) {
+    return `${lineCount[1]} 行`;
   }
   const linesHidden = value.match(/^(\d+) more lines not shown$/);
   if (linesHidden) {
