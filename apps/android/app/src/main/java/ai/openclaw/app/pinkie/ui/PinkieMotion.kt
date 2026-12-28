@@ -1,7 +1,5 @@
 package ai.openclaw.app.pinkie.ui
 
-import android.app.ActivityManager
-import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -18,8 +16,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -43,14 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -223,25 +214,3 @@ internal fun Modifier.fadeEdges(
     }
   }
 
-/**
- * Blur over [lines] that grows towards the edge where they fade out. Android 13 and up on phones with
- * memory to spare; the others keep the fade alone, which costs nothing.
- */
-@Composable
-internal fun EdgeBlur(
-  lines: HazeState,
-  height: Dp,
-  top: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  if (Build.VERSION.SDK_INT < 33 || height <= 0.dp) return
-  val context = LocalContext.current
-  val modest = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
-  if (modest) return
-  val style = HazeStyle(backgroundColor = Color.Transparent, tints = emptyList(), blurRadius = 14.dp, noiseFactor = 0f)
-  Box(
-    modifier.fillMaxWidth().height(height).hazeEffect(lines, style) {
-      progressive = HazeProgressive.verticalGradient(startIntensity = if (top) 1f else 0f, endIntensity = if (top) 0f else 1f)
-    },
-  )
-}

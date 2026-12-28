@@ -113,7 +113,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -318,7 +317,6 @@ private fun Messages(
       reader.jumpToLatest()
     }
   }
-  val lines = rememberHazeState()
   val fade = if (clear > 0.dp) 60.dp else 36.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -328,7 +326,6 @@ private fun Messages(
       modifier =
         Modifier
           .fillMaxSize()
-          .hazeSource(lines)
           .fadeEdges(clear, fade, bottom)
           .imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -352,8 +349,6 @@ private fun Messages(
         }
       }
     }
-    EdgeBlur(lines, clear + fade, top = true, modifier = Modifier.align(Alignment.TopCenter))
-    if (bottom > 56.dp) EdgeBlur(lines, 56.dp, top = false, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - 4.dp))
     if (timeline.items.isEmpty()) {
       if (loading) {
         ChatLoadingStage(
