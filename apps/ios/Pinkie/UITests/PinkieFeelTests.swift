@@ -132,5 +132,49 @@ final class PinkieFeelTests: XCTestCase {
             stop.tap()
             Thread.sleep(forTimeInterval: 4)
         }
+
+        self.homeTour()
+    }
+
+    /// The everyday moves on the home screen, one after another, slow enough to cut apart.
+    private func homeTour() {
+        self.mark("tour-menu")
+        if self.tapIfThere(self.app.buttons["菜单"]) { self.pause(); self.pullDownSheet() }
+        self.mark("tour-chats")
+        if self.tapIfThere(self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch) { self.pause(); self.pullDownSheet() }
+        self.mark("tour-keyboard")
+        let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields.firstMatch
+        if self.tapIfThere(box) { self.pause(); self.app.swipeDown(velocity: .slow); self.pause() }
+        let latest = self.app.buttons["回到最新"]
+        if latest.exists, latest.isHittable { latest.tap(); self.pause() }
+        for name in ["任务", "作品", "记忆"] {
+            self.mark("tour-" + name)
+            _ = self.tapIfThere(self.app.buttons["展开工具栏"], 2)
+            if self.tapIfThere(self.app.buttons[name]) { self.pause(); self.pullDownSheet() }
+        }
+        self.mark("tour-timetable")
+        _ = self.tapIfThere(self.app.buttons["展开工具栏"], 2)
+        if self.tapIfThere(self.app.buttons["课表"]) { self.pause(); _ = self.tapIfThere(self.app.buttons["返回"]); self.pause() }
+        self.mark("tour-screen")
+        if self.tapIfThere(self.app.buttons["看电脑"]) { self.pause(); _ = self.tapIfThere(self.app.buttons["返回"]); self.pause() }
+    }
+
+    private func pause() { Thread.sleep(forTimeInterval: 1.6) }
+
+    private func tapIfThere(_ element: XCUIElement, _ seconds: TimeInterval = 8) -> Bool {
+        guard element.waitForExistence(timeout: seconds), element.isHittable else { return false }
+        element.tap()
+        return true
+    }
+
+    /// A sheet is taken away the way a finger does it.
+    private func pullDownSheet() {
+        let top = self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+        let bottom = self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        top.press(forDuration: 0.05, thenDragTo: bottom)
+        Thread.sleep(forTimeInterval: 0.6)
+        // A tall sheet needs a second pull.
+        if !self.app.buttons["菜单"].isHittable { top.press(forDuration: 0.05, thenDragTo: bottom) }
+        self.pause()
     }
 }
