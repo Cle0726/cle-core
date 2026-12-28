@@ -43,9 +43,17 @@ type MetreCardExtras = {
   onDecide: (item: ExecApprovalRequest, decision: ExecApprovalDecision) => void;
 };
 
-function formatRemaining(ms: number): string {
+function formatRemaining(ms: number, zh: boolean): string {
   const remaining = Math.max(0, ms);
   const totalSeconds = Math.floor(remaining / 1000);
+  if (zh) {
+    const minutes = Math.ceil(totalSeconds / 60);
+    return totalSeconds < 60
+      ? `${totalSeconds} 秒`
+      : minutes < 60
+        ? `${minutes} 分钟`
+        : `${Math.floor(minutes / 60)} 小时`;
+  }
   if (totalSeconds < 60) {
     return `${totalSeconds}s`;
   }
@@ -199,10 +207,10 @@ function renderExecApprovalPrompt(props: ExecApprovalProps, metre: MetreCardExtr
   }
   const request = active.request;
   const remainingMs = active.expiresAtMs - Date.now();
+  const zh = i18n.getLocale() === "zh-CN";
+  const expiresIn = t("execApproval.expiresIn", { time: formatRemaining(remainingMs, zh) });
   const remaining = localizeExpirySubtitle(
-    remainingMs > 0
-      ? t("execApproval.expiresIn", { time: formatRemaining(remainingMs) })
-      : t("execApproval.expired"),
+    remainingMs <= 0 ? t("execApproval.expired") : zh ? expiresIn.replace(" 后", "后") : expiresIn,
     i18n.getLocale(),
   );
   const queueCount = props.queue.length;
