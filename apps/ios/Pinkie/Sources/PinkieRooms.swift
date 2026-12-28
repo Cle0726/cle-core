@@ -122,8 +122,9 @@ final class PinkieRooms {
 
     /// The dot goes at once; the computer is told after.
     func read(_ key: String) async throws {
-        guard let index = self.rooms.firstIndex(where: { $0.key == key }), self.rooms[index].unread else { return }
+        guard let index = self.rooms.firstIndex(where: { $0.key == key }), self.rooms[index].unread || self.rooms[index].failed else { return }
         self.rooms[index].unread = false
+        if self.rooms[index].failed { self.rooms[index].state = "idle" }
         try await self.change(key, "read")
     }
 

@@ -26,6 +26,7 @@ final class PinkieModel {
     let chats: PinkieChats
     /// The side chats of the connected computer.
     let rooms: PinkieRooms
+    let front = RoomFront()
     let memory: PinkieMemory
     let live: PinkieLive
     let workbench: PocketWorkClient
@@ -324,7 +325,7 @@ final class PinkieModel {
     // MARK: Chats
 
     func startNewChat() {
-        self.chat?.switchSession(to: phoneMain(self.mainKey) + "-" + UUID().uuidString.lowercased())
+        self.openRoom(phoneMain(self.mainKey) + "-" + UUID().uuidString.lowercased())
     }
 
     func renameChat(_ key: String, to name: String) async throws {

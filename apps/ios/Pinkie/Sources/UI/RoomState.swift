@@ -31,8 +31,8 @@ final class RoomKeeping {
     }
 
     private var drafts: [String: Draft] = [:]
-    /// The message the reader had at the top; absent means at the newest line.
-    var places: [String: UUID] = [:]
+    /// When the message the reader had at the top was said; absent means at the newest line.
+    var places: [String: Double] = [:]
 
     /// Puts the composer's words away with the chat they belong to and takes out the other one's.
     /// Returns false when the chat would not switch, leaving everything as it was.
