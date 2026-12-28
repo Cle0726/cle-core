@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -152,7 +153,7 @@ private fun UpdateBanner(
           ).fillMaxWidth()
           .glass(behind, Radii.card, elevation = 18.dp)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { updater.open() }
-          .padding(16.dp),
+          .padding(horizontal = 16.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       when (step) {
@@ -163,17 +164,35 @@ private fun UpdateBanner(
         UpdateStep.Verifying -> Text("正在核对安装包", style = MaterialTheme.typography.titleSmall, color = colors.ink)
         UpdateStep.Ready -> Text("${update.version} 已下好，点这里安装", style = MaterialTheme.typography.titleSmall, color = colors.ink)
         is UpdateStep.Failed -> Text(step.problem.words, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        // One line, so the page under it stays in view; what changed is one tap further.
         else -> {
-          Text("新版本 ${update.version}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.ink)
-          update.notes.take(3).forEach {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          val title: @Composable (Modifier) -> Unit = {
+            Text(
+              "新版本 ${update.version}",
+              it,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = colors.ink,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuietPill("以后再说", Modifier.weight(1f)) { updater.later() }
-            MainPill("更新", Modifier.weight(1f)) {
+          val buttons: @Composable () -> Unit = {
+            QuietPill("以后再说") { updater.later() }
+            MainPill("更新") {
               updater.open()
               updater.start()
             }
+          }
+          // Large text or a narrow phone gets the buttons on a line of their own.
+          if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 340) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              title(Modifier.weight(1f))
+              buttons()
+            }
+          } else {
+            title(Modifier)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
           }
         }
       }

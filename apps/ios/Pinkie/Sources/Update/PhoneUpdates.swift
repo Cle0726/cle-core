@@ -4,7 +4,8 @@ import UserNotifications
 
 /// A newer release for this phone. The app cannot install it: the package is unsigned, and the user signs
 /// and installs it themselves, so all the app does is say so and open the release page.
-struct PhoneRelease: Equatable, Sendable {
+struct PhoneRelease: Equatable, Sendable, Identifiable {
+    var id: String { self.version }
     let version: String
     let notes: [String]
 

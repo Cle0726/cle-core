@@ -215,6 +215,8 @@ press('^密码$')
 sh('input', 'text', stand_in.PASSWORD)
 sh('input', 'keyevent', 'KEYCODE_ESCAPE')
 press('^登录$')
+# Out of the way of the conversation: what the reminder covers cannot be read from the page.
+press('^以后再说$', seconds=90)
 press(f'^{COMPOSER}$', seconds=90)
 sh('input', 'text', SAID)
 press('^发送$')
@@ -222,6 +224,8 @@ wait('记住了')
 sh('input', 'keyevent', 'KEYCODE_ESCAPE')
 print('signed in and said something', flush=True)
 
+forget_updates()  # as if it had not been put off
+start()
 wait('^新版本 2.5.60$', 60)
 film('permission')
 shot('1-reminder-day')

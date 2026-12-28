@@ -56,13 +56,23 @@ final class UpdateFlowTests: XCTestCase {
     func testReminderPutOffSwipeAndDownloadPage() {
         self.continueAfterFailure = false
         let title = self.app.staticTexts["新版本 2.5.60"]
-        let open = self.app.buttons["打开下载页"]
+        let open = self.app.buttons["下载"]
 
         self.launch(reset: true)
         self.signIn(title)
         XCTAssertTrue(title.waitForExistence(timeout: 60), "没有新版本提醒")
         Thread.sleep(forTimeInterval: 1)
         self.shot("1-reminder")
+
+        // What changed is one tap further; pulled down, the reminder is still there.
+        title.tap()
+        let page = self.app.buttons["打开下载页"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "点提醒没有弹出更新内容")
+        Thread.sleep(forTimeInterval: 1)
+        self.shot("1b-what-changed")
+        self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(
+            forDuration: 0.05, thenDragTo: self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "面板没有收起")
 
         // Put off stays off, also after a restart.
         self.app.buttons["以后再说"].tap()

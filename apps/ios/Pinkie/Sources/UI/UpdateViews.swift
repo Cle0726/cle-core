@@ -7,6 +7,7 @@ struct UpdateReminder: ViewModifier {
     private let allowed: Bool
     private let updates: PhoneUpdates
     @State private var drag: CGFloat = 0
+    @State private var reading: PhoneRelease?
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
@@ -43,27 +44,49 @@ struct UpdateReminder: ViewModifier {
             .task(id: self.phase) {
                 if self.phase == .active { await self.updates.checkIfDue() }
             }
+            .sheet(item: self.$reading) { release in
+                UpdateSheet(
+                    release: release, page: self.updates.routes.page(release.version), installed: self.updates.installed,
+                    onDone: { self.updates.later() })
+            }
     }
 
+    /// One line, so the page under it stays in view; a tap shows what changed.
     private func card(_ release: PhoneRelease) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("新版本 \(release.version)").font(.headline).foregroundStyle(Glass.ink)
-            ForEach(Array(release.notes.prefix(3).enumerated()), id: \.offset) { _, note in
-                Text(note).font(.footnote).foregroundStyle(Glass.inkSoft).lineLimit(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                self.title(release).fixedSize()
+                Spacer(minLength: 4)
+                self.buttons(release)
             }
-            HStack(spacing: 10) {
-                Button { self.updates.later() } label: { Text("以后再说").frame(maxWidth: .infinity) }
-                    .buttonStyle(QuietPill())
-                Button {
-                    self.openURL(self.updates.routes.page(release.version))
-                    self.updates.later()
-                } label: { Text("打开下载页").frame(maxWidth: .infinity) }
-                    .buttonStyle(MainPill())
+            // Large text gets the buttons on a line of their own.
+            VStack(alignment: .leading, spacing: 8) {
+                self.title(release)
+                HStack(spacing: 8) { self.buttons(release) }
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .frame(maxWidth: 520, alignment: .leading)
+        .contentShape(.rect)
+        .onTapGesture { self.reading = release }
         .glass(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous))
+    }
+
+    private func title(_ release: PhoneRelease) -> some View {
+        Text("新版本 \(release.version)").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.ink).lineLimit(1)
+    }
+
+    @ViewBuilder private func buttons(_ release: PhoneRelease) -> some View {
+        Button("以后再说") { self.updates.later() }
+            .buttonStyle(QuietPill())
+            .fixedSize()
+        Button("下载") {
+            self.openURL(self.updates.routes.page(release.version))
+            self.updates.later()
+        }
+        .buttonStyle(MainPill())
+        .fixedSize()
     }
 }
 
@@ -129,7 +152,9 @@ private struct UpdateSheet: View {
     let release: PhoneRelease
     let page: URL
     let installed: String
-    // Fileprivate, so the row above can still make one.
+    /// What the reminder does when its sheet is answered; the settings line has nothing to add.
+    var onDone: () -> Void = {}
+    // Fileprivate, so the views above can still make one.
     @Environment(\.dismiss) fileprivate var dismiss
     @Environment(\.openURL) fileprivate var openURL
 
@@ -148,10 +173,14 @@ private struct UpdateSheet: View {
             }
             Text("当前 \(self.installed)").font(.footnote).foregroundStyle(Glass.inkSoft)
             HStack(spacing: 10) {
-                Button { self.dismiss() } label: { Text("以后再说").frame(maxWidth: .infinity) }
+                Button {
+                    self.onDone()
+                    self.dismiss()
+                } label: { Text("以后再说").frame(maxWidth: .infinity) }
                     .buttonStyle(QuietPill())
                 Button {
                     self.openURL(self.page)
+                    self.onDone()
                     self.dismiss()
                 } label: { Text("打开下载页").frame(maxWidth: .infinity) }
                     .buttonStyle(MainPill())
