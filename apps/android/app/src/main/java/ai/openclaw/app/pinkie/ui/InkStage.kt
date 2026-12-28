@@ -62,7 +62,9 @@ private class InkChange(
 }
 
 /** The caller supplies monotonic time. Resting stages need at most one wake-up, never a frame loop. */
-internal class InkStage(initial: InkTitle) {
+internal class InkStage(
+  initial: InkTitle,
+) {
   var frame = InkFrame(initial)
     private set
 
