@@ -8,6 +8,7 @@ const sessionKey = "agent:project:dashboard:current";
 const scenario = (mode) => ({
   assistantName: "Pinkie",
   sessionKey,
+  featureMethods: ["chat.metadata", "chat.startup", "pinkie.perm.get", "pinkie.perm.set"],
   models: [{ provider: "openai", id: "gpt-5.5", name: "GPT-5.5" }],
   historyMessages: [
     { role: "user", content: [{ type: "text", text: "帮我改一下首页。" }], timestamp: now - 5000 },

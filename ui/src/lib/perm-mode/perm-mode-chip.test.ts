@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberGatewayMethods } from "../gateway-methods.ts";
 import { installPermModeChip } from "./perm-mode-chip.ts";
 
 const host = window as unknown as Record<string, unknown>;
 const cleanup: (() => void)[] = [];
+
+const advertise = (methods: string[]) => rememberGatewayMethods({ hello: { features: { methods } } });
 
 function open(answers: Record<string, unknown>, mode = "project") {
   document.documentElement.dataset.laolaoMode = mode;
@@ -23,7 +26,10 @@ const sent = (gwRequest: ReturnType<typeof open>, name: string) =>
   gwRequest.mock.calls.filter(([method]) => method === name).map(([, params]) => params);
 const supported = (mode: string) => ({ "pinkie.perm.get": { supported: true, mode } });
 
-beforeEach(() => history.replaceState({}, "", "?session=agent%3Aproject%3Amain"));
+beforeEach(() => {
+  history.replaceState({}, "", "?session=agent%3Aproject%3Amain");
+  advertise(["pinkie.perm.get", "pinkie.perm.set"]);
+});
 afterEach(() => {
   cleanup.splice(0).forEach((dispose) => dispose());
   delete host["__laolaoSidebar"];
@@ -68,9 +74,11 @@ describe("permission level chip", () => {
     expect(chip()).toBeNull();
     expect(chat.mock.calls).toEqual([]);
     cleanup.splice(0).forEach((dispose) => dispose());
-    const old = open({});
-    await vi.waitFor(() => expect(old).toHaveBeenCalled());
+    cleanup.splice(0).forEach((dispose) => dispose());
+    advertise([]);
+    const old = open(supported("auto"));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(chip()).toBeNull();
+    expect(old.mock.calls).toEqual([]);
   });
 });

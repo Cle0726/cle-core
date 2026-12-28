@@ -1,6 +1,8 @@
 /* 输入框旁的「权限档位」：自动 / 改前问 / 先出方案。只在项目和无限制模式的会话里出现，
- * 档位存在后端（super-pinkie 的 pinkie.perm.get / set）；后端没有这两个方法时什么都不画。
+ * 档位存在后端（super-pinkie 的 pinkie.perm.get / set）；网关没报这个方法时不问、也什么都不画。
  * 编程模式（Metre）有自己的那一套（metre-perm），这里不碰。 */
+
+import { gatewayKnows } from "../gateway-methods.ts";
 
 export type PermMode = "auto" | "ask" | "plan";
 
@@ -14,7 +16,7 @@ const MODES = new Set(["project", "unrestricted"]);
 const SESSION = /^agent:(?:project|unrestricted):/;
 const HOST = ".chat-main .agent-chat__composer-controls";
 const RETRY_MS = 5000;
-// 老后端没有这两个方法：问几次问不到就算了，换会话再问。
+// 问几次问不到就算了，换会话再问。
 const MAX_FAILS = 3;
 
 type Request = (method: string, params: Record<string, unknown>, timeout?: number) => unknown;
@@ -153,7 +155,8 @@ export function installPermModeChip(win: Window = window): { dispose: () => void
       open = false;
       error = "";
     }
-    const controls = eligible() ? doc.querySelector(HOST) : null;
+    const controls =
+      eligible() && gatewayKnows("pinkie.perm.get") ? doc.querySelector(HOST) : null;
     if (controls && !mode && !asking && fails < MAX_FAILS && Date.now() - failedAt > RETRY_MS) {
       void load(key);
     }
