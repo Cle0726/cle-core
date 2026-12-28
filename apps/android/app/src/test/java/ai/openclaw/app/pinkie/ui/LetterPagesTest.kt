@@ -16,6 +16,13 @@ import org.junit.Test
 
 class LetterPagesTest {
   @Test
+  fun guideKeepsSkipClearOfTheBalloonsOnShortScreens() {
+    assertEquals(90.dp, guideSkipInset(360.dp, 580.dp))
+    assertEquals(0.dp, guideSkipInset(360.dp, 734.dp))
+    assertEquals(0.dp, guideSkipInset(390.dp, 780.dp))
+  }
+
+  @Test
   fun bothStreamingAndFinishedAnswersStayAboveTheComposer() {
     val prompt = ChatMessage("q", "user", listOf(ChatMessageContent(text = "问题")), 1L)
     val answer = ChatMessage("a", "assistant", listOf(ChatMessageContent(text = "回答")), 2L)

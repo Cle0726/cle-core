@@ -78,6 +78,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -141,6 +142,12 @@ internal fun AirMail(
     alpha = if (dark) 0.27f else 1f,
   )
 }
+
+// On short displays the hanging letter shares the navigation row. Leave its right quarter free.
+internal fun guideSkipInset(
+  width: Dp,
+  height: Dp,
+): Dp = if (height < 700.dp) width * 0.25f else 0.dp
 
 internal fun pageTurn(
   page: Int,
@@ -233,19 +240,20 @@ internal fun FirstLetter(
     AirMail(Modifier.hazeSource(behind), page)
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
       val room = maxHeight
+      val skipInset = guideSkipInset(maxWidth.coerceAtMost(480.dp), room)
       Column(
         Modifier
           .widthIn(max = 480.dp)
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
           .heightIn(min = room)
-          .padding(horizontal = 24.dp, vertical = 18.dp),
+          .padding(start = Space.XL, top = Space.XS, end = Space.XL, bottom = Space.L),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           if (page > 0) RoundButton(PocketGlyph.KeyboardArrowLeft, "上一步", behind, onClick = back)
           Spacer(Modifier.weight(1f))
-          TextButton(onClick = onEnd) { Text("跳过", color = LocalGlass.current.primary) }
+          TextButton(onClick = onEnd, modifier = Modifier.padding(end = skipInset)) { Text("跳过", color = LocalGlass.current.primary) }
         }
         Spacer(Modifier.weight(1.3f))
         AnimatedContent(
