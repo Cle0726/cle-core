@@ -263,7 +263,7 @@ export function resolveModelSurface(params: {
         view.tabs,
         (tab) => tab.brand,
         (tab) => {
-          const branded = !["all", "common", "crossmodel"].includes(tab.brand);
+          const branded = !["all", "common", "official", "crossmodel"].includes(tab.brand);
           const style = branded
             ? Object.entries(brandIconStyle(tab.brand))
                 .map(([key, value]) => `${key}: ${value}`)
