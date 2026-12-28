@@ -56,9 +56,12 @@ final class RoomFlowTests: XCTestCase {
         let next = self.app.buttons["下一步"]
         if next.waitForExistence(timeout: 5) {
             next.tap()
-            _ = self.app.buttons["试试轻点画面"].waitForExistence(timeout: 5)
+            // A slow simulator takes seconds to turn each page; a tap before it has turned is lost.
+            _ = self.app.buttons["试试轻点画面"].waitForExistence(timeout: 40)
             next.tap()
-            self.app.buttons["前往登录"].tap()
+            let enter = self.app.buttons["前往登录"]
+            _ = enter.waitForExistence(timeout: 40)
+            enter.tap()
         }
         let name = self.app.textFields["账号或邮箱"], password = self.app.secureTextFields["密码"]
         self.wait(name, "登录页", 60)
