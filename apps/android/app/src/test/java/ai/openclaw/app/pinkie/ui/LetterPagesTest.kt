@@ -46,6 +46,8 @@ class LetterPagesTest {
   @Test
   fun planUsesRealModelDifferences() {
     assertEquals("多了 B", modelHighlight(listOf("A", "B"), listOf("A")))
+    assertEquals("多了 B、C", modelHighlight(listOf("免费档全部", "B", "C"), listOf("A")))
+    assertEquals("暂无模型", modelHighlight(emptyList(), emptyList()))
     assertEquals("A", modelHighlight(listOf("A"), emptyList()))
   }
 

@@ -142,8 +142,13 @@ internal fun modelHighlight(
   models: List<String>,
   previous: List<String>,
 ): String {
-  val added = models.filterNot { it in previous }
-  return if (previous.isNotEmpty() && added.isNotEmpty()) "多了 " + added.take(2).joinToString("、") else models.take(2).joinToString("、")
+  val names = models.filterNot { it.isBlank() || it.endsWith("全部") }.distinct()
+  val added = names.filterNot { it in previous }
+  return when {
+    previous.isNotEmpty() && added.isNotEmpty() -> "多了 " + added.take(2).joinToString("、")
+    names.isNotEmpty() -> names.take(2).joinToString("、")
+    else -> models.firstOrNull { it.isNotBlank() } ?: "暂无模型"
+  }
 }
 
 @Composable
@@ -185,8 +190,15 @@ internal fun PlansScreen(
       LetterHeader("会员", "Member", pull, onClose)
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (member == null) {
-          Text("没读到会员信息", Modifier.padding(Space.XL), color = colors.ink)
-          QuietPill("重试", Modifier.fillMaxWidth(), busy = action.busy) { action.run { link.refreshMembership() } }
+          if (action.busy) {
+            PageSkeleton()
+          } else {
+            Column(Modifier.fillMaxWidth().letterPaper().padding(Space.XL), horizontalAlignment = Alignment.CenterHorizontally) {
+              Postmark("?", "会籍")
+              Text("没读到会员信息", Modifier.padding(Space.L), fontFamily = songti, color = colors.ink)
+              QuietPill("重试", Modifier.fillMaxWidth(0.7f)) { action.run { link.refreshMembership() } }
+            }
+          }
         } else {
           MembershipCard(member)
           Spacer(Modifier.height(Space.M))
