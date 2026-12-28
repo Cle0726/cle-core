@@ -41,15 +41,15 @@ jobs:
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Install old and new Pinkie files on the same UI
         run: |
-          cp -r core-branch/dist/control-ui ui-old
-          cp -r core-branch/dist/control-ui ui-new
-          python3 sp-old/tools/ui-parity/bundle.py install --root sp-old --control-ui ui-old
-          node sp-old/tools/assets/stamp.mjs --root sp-old --control-ui ui-old
-          python3 sp/tools/ui-parity/bundle.py install --root sp --control-ui ui-new
-          node sp/tools/assets/stamp.mjs --root sp --control-ui ui-new
+          mkdir -p core-branch/dist-old core-branch/dist-new && cp -r core-branch/dist/control-ui core-branch/dist-old/control-ui
+          cp -r core-branch/dist/control-ui core-branch/dist-new/control-ui
+          python3 sp-old/tools/ui-parity/bundle.py install --root sp-old --control-ui core-branch/dist-old/control-ui
+          node sp-old/tools/assets/stamp.mjs --root sp-old --control-ui core-branch/dist-old/control-ui
+          python3 sp/tools/ui-parity/bundle.py install --root sp --control-ui core-branch/dist-new/control-ui
+          node sp/tools/assets/stamp.mjs --root sp --control-ui core-branch/dist-new/control-ui
       - name: Why styles are recalculated
-        run: node sp/tools/perf/chat-perf.mjs --control-ui ui-new --label new --mode why --out perf-out
+        run: node sp/tools/perf/chat-perf.mjs --control-ui core-branch/dist-new/control-ui --label new --mode why --out perf-out
       - name: Measure chatting with old and new Pinkie files
         run: |
-          node sp/tools/perf/chat-perf.mjs --control-ui ui-old --label pinkie-old --mode chat --out perf-out
-          node sp/tools/perf/chat-perf.mjs --control-ui ui-new --label pinkie-new --mode chat --out perf-out
+          node sp/tools/perf/chat-perf.mjs --control-ui core-branch/dist-old/control-ui --label pinkie-old --mode chat --out perf-out
+          node sp/tools/perf/chat-perf.mjs --control-ui core-branch/dist-new/control-ui --label pinkie-new --mode chat --out perf-out
