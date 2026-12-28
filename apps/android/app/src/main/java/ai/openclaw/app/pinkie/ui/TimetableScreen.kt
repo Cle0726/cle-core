@@ -8,6 +8,7 @@ import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.pinkie.timetable.parseTime
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -217,16 +219,27 @@ private fun WeekScreen(
   }
 }
 
-/** The picture fades into the page's own colour behind the section numbers, so that they stay readable. */
+/** Behind the section numbers the picture fades into its own paper colour, so that they stay readable. */
 @Composable
 private fun QuietMargin() {
-  val page = Brush.verticalGradient(PinkieSkin.light.stops(isSystemInDarkTheme()))
+  val dark = isSystemInDarkTheme()
+  val light = PinkieSkin.light
+  val resources = LocalContext.current.resources
+  // The colour of the paper at each height, taken from a stretch where nothing is painted.
+  val paper =
+    remember(light) {
+      val small = BitmapFactory.decodeResource(resources, light.artwork, BitmapFactory.Options().apply { inSampleSize = 32 })
+      Brush.verticalGradient(List(small.height) { Color(small.getPixel(small.width * 35 / 100, it)) })
+    }
+  val under = Brush.verticalGradient(light.stops(dark))
   Box(
     Modifier
       .fillMaxSize()
       .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
       .drawBehind {
-        drawRect(page)
+        // The same two layers as the backdrop, so that no edge shows where the wash ends.
+        drawRect(under)
+        drawRect(paper, alpha = if (dark) 0.105f else 1f)
         val fade = Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.6f to Color.Black.copy(alpha = 0.82f), 1f to Color.Transparent, endX = 84.dp.toPx())
         drawRect(fade, blendMode = BlendMode.DstIn)
       },
