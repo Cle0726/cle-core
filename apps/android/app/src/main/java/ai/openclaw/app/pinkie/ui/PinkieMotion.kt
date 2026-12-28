@@ -31,17 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,6 +44,9 @@ import kotlinx.coroutines.launch
 internal object Motion {
   /** Anything that travels: pages, sheets, cards. It arrives once, without a wobble. */
   fun <T> travel(threshold: T? = null): FiniteAnimationSpec<T> = spring(dampingRatio = 0.88f, stiffness = 380f, visibilityThreshold = threshold)
+
+  /** Out of the thing that was tapped, and back into it: a touch livelier going than coming home. */
+  fun grow(back: Boolean): FiniteAnimationSpec<Float> = spring(dampingRatio = if (back) 0.95f else 0.8f, stiffness = if (back) 420f else 340f, visibilityThreshold = 0.001f)
 
   /** Anything that only changes how solid it is. */
   fun <T> fade(): FiniteAnimationSpec<T> = tween(durationMillis = 200, easing = FastOutSlowInEasing)
@@ -119,14 +116,22 @@ internal fun <T : Any> PageStack(
     }
   }
   Box(Modifier.fillMaxSize()) {
+    val dim = shown.value.coerceIn(0f, 1f)
     Box(
       Modifier
         .fillMaxSize()
-        .graphicsLayer { translationX = -size.width * 0.24f * shown.value }
-        .drawWithContent {
-          drawContent()
-          if (shown.value > 0f) drawRect(Color.Black.copy(alpha = 0.16f * shown.value.coerceIn(0f, 1f)))
-        }.then(if (page != null) Modifier.clearAndSetSemantics {} else Modifier),
+        .then(
+          if (current != null || dim > 0.001f) {
+            Modifier
+              .graphicsLayer { translationX = -size.width * 0.24f * shown.value }
+              .drawWithContent {
+                drawContent()
+                if (dim > 0f) drawRect(Color.Black.copy(alpha = 0.16f * dim))
+              }
+          } else {
+            Modifier
+          },
+        ).then(if (page != null) Modifier.clearAndSetSemantics {} else Modifier),
     ) { under() }
     if (current != null) {
       // Registered before the page's own handlers, so those still come first.
@@ -181,22 +186,12 @@ internal fun <T : Any> Arrival(
 }
 
 /**
- * Lines scrolled past the top thin out instead of being cut, and none show through the composer
- * lying [bottom] high over the end of the list.
+ * Kept as a no-op because wrapping the full-screen message list in CompositingStrategy.Offscreen
+ * with BlendMode.DstIn triggers SwiftShader Vulkan crashes under night mode and live animations.
  */
-internal fun Modifier.fadeEdges(bottom: Dp): Modifier =
-  graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-    drawContent()
-    val top = 16.dp.toPx()
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = top), size = Size(size.width, top), blendMode = BlendMode.DstIn)
-    val floor = size.height - bottom.toPx()
-    if (bottom > 0.dp && floor > top) {
-      val from = floor - 18.dp.toPx()
-      drawRect(
-        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = from, endY = floor + 10.dp.toPx()),
-        topLeft = Offset(0f, from),
-        size = Size(size.width, size.height - from),
-        blendMode = BlendMode.DstIn,
-      )
-    }
-  }
+@Suppress("UNUSED_PARAMETER")
+internal fun Modifier.fadeEdges(
+  topClear: Dp,
+  topFade: Dp,
+  bottom: Dp,
+): Modifier = this

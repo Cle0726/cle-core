@@ -9,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -80,7 +77,7 @@ internal fun Desk(
 ) {
   val state by live.state.collectAsState()
   val open = connected && state.available
-  val shape = RoundedCornerShape(30.dp)
+  val shape = Radii.card
   val colors = LocalGlass.current
   val haptics = LocalHapticFeedback.current
   var pull by remember(expanded) { mutableFloatStateOf(0f) }
@@ -97,10 +94,10 @@ internal fun Desk(
         Modifier
           .fillMaxWidth()
           .graphicsLayer { translationY = pull }
-          .shadow(10.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+          .lift(shape)
           .clip(shape)
-          .background(colors.glass)
-          .border(1.dp, glassRim(colors), shape)
+          .background(colors.float.copy(alpha = 0.94f))
+          .topLight(shape)
           .animateContentSize(spring(dampingRatio = 0.88f, stiffness = 520f))
           .pointerInput(expanded) {
             var travel = 0f
@@ -202,7 +199,7 @@ private fun DeskPicture(
         .fillMaxWidth()
         .padding(start = 5.dp, end = 5.dp, top = 5.dp)
         .jelly(source, down = 0.98f)
-        .clip(RoundedCornerShape(25.dp))
+        .clip(Radii.card)
         .background(Color(0xFF132134))
         .aspectRatio(1.6f)
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = open, onClickLabel = "放大画面", onClick = onOpen),

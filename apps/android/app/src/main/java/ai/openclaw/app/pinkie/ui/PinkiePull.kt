@@ -38,6 +38,9 @@ internal class SheetPull(
     private set
   var height = 0f
 
+  /** A sheet that goes back to what it grew from closes from where the finger left it. */
+  var staysPut = false
+
   /** Closing was accepted; the sheet stays down while it goes. */
   var leaving = false
   private var armed = false
@@ -77,7 +80,7 @@ internal class SheetPull(
   fun dismiss() = dismiss(0f)
 
   private fun dismiss(velocity: Float) {
-    slide(height, velocity) {
+    slide(if (staysPut) offset else height, velocity) {
       close()
       // Still here means closing was refused; come back.
       delay(150)

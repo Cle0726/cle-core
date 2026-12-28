@@ -59,7 +59,7 @@ struct SkinRow: View {
                     Image(choice.artwork)
                         .resizable()
                         .frame(width: 34, height: 46)
-                        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                        .clipShape(.rect(cornerRadius: Glass.Radius.tag, style: .continuous))
                         .overlay(alignment: .bottomTrailing) {
                             if selected {
                                 PocketGlyph("checkmark", 12).foregroundStyle(.white)
@@ -67,7 +67,7 @@ struct SkinRow: View {
                             }
                         }
                         .padding(2)
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(choice.ink.opacity(selected ? 1 : 0), lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.tag).strokeBorder(choice.ink.opacity(selected ? 1 : 0), lineWidth: 1.5))
                         .frame(width: 44, height: 58)
                         .contentShape(.rect)
                 }

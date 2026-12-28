@@ -2,26 +2,21 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieException
+import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -70,7 +65,6 @@ internal fun RoomShell(
   onOpenChange: (Boolean) -> Unit,
   /** The user went to a conversation from here; the chat page has to be the one showing. */
   onWent: () -> Unit,
-  footer: @Composable () -> Unit,
   page: @Composable () -> Unit,
 ) {
   val rooms by app.pinkieRooms.rooms.collectAsState()
@@ -148,41 +142,22 @@ internal fun RoomShell(
       )
     }
   val links = if (support == RoomSupport.Yes && !directMode) RoomLinks(rooms, go) else null
-  CompositionLocalProvider(LocalRoomLinks provides links) {
-    RoomDrawerHost(
-      open = open,
-      onClose = { onOpenChange(false) },
-      drawer = {
-        RoomDrawer(
-          rooms = rooms,
-          support = support,
-          directMode = directMode,
-          mainKey = mainKey,
-          current = key,
-          sessions = sessions,
-          problem = problem,
-          actions = actions,
-          onOpen = go,
-          footer = footer,
-        )
-      },
-      page = page,
-    )
-  }
+  val panel = RoomPanel(rooms, support, directMode, mainKey, key, sessions, problem, actions, go)
+  CompositionLocalProvider(LocalRoomLinks provides links, LocalRoomPanel provides panel, content = page)
 }
 
-/** The menu lives at the foot of the drawer while the corner button opens side chats. */
-@Composable
-internal fun RoomMenuRow(onClick: () -> Unit) {
-  Text(
-    "菜单",
-    style = MaterialTheme.typography.bodyLarge,
-    color = LocalGlass.current.ink,
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clip(Radii.cell)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 16.dp),
-  )
-}
+/** What the list of side chats shows and does; the panel it sits in belongs to the home screen. */
+internal class RoomPanel(
+  val rooms: List<PinkieRoom>,
+  val support: RoomSupport,
+  val directMode: Boolean,
+  val mainKey: String,
+  val current: String,
+  val sessions: List<ChatSessionEntry>,
+  /** Why the list could not be read just now. */
+  val problem: String?,
+  val actions: RoomActions,
+  val open: (String) -> Unit,
+)
+
+internal val LocalRoomPanel = compositionLocalOf<RoomPanel?> { null }

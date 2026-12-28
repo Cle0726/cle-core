@@ -169,7 +169,7 @@ private fun EdgeGrip(
 ) {
   val colors = LocalGlass.current
   val right = side == 1
-  val rim = if (right) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
+  val rim = if (right) RoundedCornerShape(topStart = Radii.CARD, bottomStart = Radii.CARD) else RoundedCornerShape(topEnd = Radii.CARD, bottomEnd = Radii.CARD)
   var stretch by remember { mutableStateOf(0f) }
   val haptics = LocalHapticFeedback.current
   val restore = {
@@ -227,6 +227,7 @@ internal fun LiveMiniWindow(
   val state by live.state.collectAsState()
   val frame by live.frame.collectAsState()
   val picture = rememberPicture(frame)
+  val problem by live.problem.collectAsState()
   val at = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
   val drag = rememberCoroutineScope()
   var held by remember { mutableStateOf(false) }
@@ -308,6 +309,23 @@ internal fun LiveMiniWindow(
       Image(bitmap = picture, contentDescription = "电脑小窗口", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().aspectRatio(shape))
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
+    }
+    // Never a bare black box: say that the picture is on its way, or what is in its way.
+    val words = problem ?: if (picture == null) "正在取画面" else null
+    if (words != null) {
+      Text(
+        words,
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+          Modifier
+            .align(if (picture == null) Alignment.Center else Alignment.BottomCenter)
+            .padding(6.dp)
+            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+      )
     }
     IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
       Icon(PocketGlyph.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))

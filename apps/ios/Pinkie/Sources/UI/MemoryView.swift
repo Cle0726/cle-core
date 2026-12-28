@@ -91,7 +91,7 @@ struct MemorySheet: View {
                                             .foregroundStyle(Glass.primary)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 3)
-                                            .background(Glass.fill, in: .rect(cornerRadius: 8, style: .continuous))
+                                            .background(Glass.fill, in: .rect(cornerRadius: Glass.Radius.tag, style: .continuous))
                                         if item.isPinned {
                                             Text("置顶").font(.caption).foregroundStyle(Glass.inkSoft)
                                         }

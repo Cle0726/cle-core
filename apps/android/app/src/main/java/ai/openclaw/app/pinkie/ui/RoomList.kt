@@ -1,6 +1,5 @@
 package ai.openclaw.app.pinkie.ui
 
-import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.ROOM_TITLE_MAX
@@ -21,9 +20,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,17 +35,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,9 +53,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,24 +94,12 @@ private sealed interface RoomEdit {
 }
 
 /**
- * The main conversation on top, the side chats under it, the archived ones folded at the bottom.
- * Only the list: whatever panel holds it gives the edges, the title and the foot.
+ * The main conversation as the one card to look at, then the side chats that need an eye, each on its
+ * own card, the quiet ones together, and the archived ones folded at the bottom. Only the list: the
+ * panel that holds it gives the edges, the title and the scrolling.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun RoomList(
-  rooms: List<PinkieRoom>,
-  support: RoomSupport,
-  directMode: Boolean,
-  mainKey: String,
-  current: String,
-  sessions: List<ChatSessionEntry>,
-  /** Why the list could not be read just now. */
-  problem: String?,
-  actions: RoomActions,
-  onOpen: (String) -> Unit,
-  modifier: Modifier = Modifier,
-) {
+internal fun RoomList(panel: RoomPanel) {
   val colors = LocalGlass.current
   val haptics = LocalHapticFeedback.current
   val doing = rememberAction()
@@ -114,125 +107,174 @@ internal fun RoomList(
   var adding by rememberSaveable { mutableStateOf(false) }
   var folded by rememberSaveable { mutableStateOf(true) }
   var edit by remember { mutableStateOf<RoomEdit?>(null) }
-  val main = phoneMain(mainKey)
-  val name: (PinkieRoom) -> String = { roomName(it.key, mainKey, rooms, sessions) }
+  val rooms = panel.rooms
+  val actions = panel.actions
+  val main = phoneMain(panel.mainKey)
+  val name: (PinkieRoom) -> String = { roomName(it.key, panel.mainKey, rooms, panel.sessions) }
 
-  // Fields and buttons are a wash of ink, so the wallpaper's own colour shows through day and night.
-  val wash = colors.copy(cell = colors.ink.copy(alpha = 0.06f), fill = colors.ink.copy(alpha = 0.1f))
-  CompositionLocalProvider(LocalGlass provides wash) {
-    Column(modifier) {
-      RoomRowFace(name = "主对话", selected = current == main) { onOpen(main) }
-      if (directMode) {
-        Text("连上电脑后可用子聊天", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp))
-        return@Column
-      }
-      val live = roomRows(rooms, archived = false, query = query, name = name)
-      val kept = roomRows(rooms, archived = true, query = query, name = name)
-      if (rooms.isNotEmpty() || query.isNotEmpty()) {
-        GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(top = 8.dp))
-      }
-      Problem(problem ?: doing.problem, Modifier.fillMaxWidth().padding(top = 8.dp))
-      val row: @Composable (PinkieRoom) -> Unit = { room ->
-        val chosen = edit?.takeIf { it.key == room.key }
-        Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel())) {
-          RoomRowFace(
-            name = name(room),
-            selected = current == room.key,
-            room = room,
-            onLongClick = {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              doing.clear()
-              edit = if (chosen == null) RoomEdit.Choose(room.key) else null
+  Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+    MainCard(rooms = rooms, selected = panel.current == main) {
+      RoomGrow.from = null
+      panel.open(main)
+    }
+    if (panel.directMode) {
+      Text("连上电脑后可用子聊天", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, modifier = Modifier.padding(horizontal = Space.M, vertical = Space.M))
+      return@Column
+    }
+    val live = roomRows(rooms, archived = false, query = query, name = name)
+    val kept = roomRows(rooms, archived = true, query = query, name = name)
+    if (rooms.isNotEmpty() || query.isNotEmpty()) {
+      GlassField(value = query, onValueChange = { query = it }, label = "搜索")
+    }
+    Problem(panel.problem ?: doing.problem, Modifier.fillMaxWidth())
+    val row: @Composable (PinkieRoom, Boolean) -> Unit = { room, raised ->
+      val chosen = edit?.takeIf { it.key == room.key }
+      Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel())) {
+        RoomRowFace(
+          name = name(room),
+          selected = panel.current == room.key,
+          room = room,
+          raised = raised,
+          onLongClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            doing.clear()
+            edit = if (chosen == null) RoomEdit.Choose(room.key) else null
+          },
+        ) { panel.open(room.key) }
+        if (chosen != null) {
+          RoomEditor(
+            edit = chosen,
+            title = name(room),
+            archived = room.archived,
+            busy = doing.busy,
+            onEdit = { edit = it },
+            onRename = { next ->
+              doing.run {
+                actions.rename(room.key, next)
+                edit = null
+              }
             },
-          ) { onOpen(room.key) }
-          if (chosen != null) {
-            RoomEditor(
-              edit = chosen,
-              title = name(room),
-              archived = room.archived,
-              busy = doing.busy,
-              onEdit = { edit = it },
-              onRename = { next ->
-                doing.run {
-                  actions.rename(room.key, next)
-                  edit = null
-                }
-              },
-              onArchive = {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                doing.run {
-                  if (room.archived) actions.restore(room.key) else actions.archive(room.key)
-                  edit = null
-                }
-              },
-              onDelete = {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                doing.run {
-                  actions.delete(room.key)
-                  edit = null
-                }
-              },
-            )
+            onArchive = {
+              haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+              doing.run {
+                if (room.archived) actions.restore(room.key) else actions.archive(room.key)
+                edit = null
+              }
+            },
+            onDelete = {
+              haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+              doing.run {
+                actions.delete(room.key)
+                edit = null
+              }
+            },
+          )
+        }
+      }
+    }
+    // Whatever is working, waiting, broken or unread stands on its own card.
+    val (loud, quiet) = live.partition { it.stands() }
+    loud.forEach { room -> key(room.key) { row(room, true) } }
+    if (quiet.isNotEmpty()) {
+      GlassGroup {
+        quiet.forEachIndexed { index, room ->
+          key(room.key) {
+            if (index > 0) GroupLine()
+            row(room, false)
           }
         }
       }
-      LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items(live, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
-        if (support == RoomSupport.Yes) {
-          item(key = "add") {
-            AnimatedContent(
-              targetState = adding,
-              transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
-              modifier = Modifier.animateItem(),
-              label = "add-room",
-            ) { naming ->
-              if (naming) {
-                NewRoom(busy = doing.busy, onCancel = { adding = false }) { title ->
-                  doing.run {
-                    actions.create(title)
-                    adding = false
-                  }
-                }
-              } else {
-                Text(
-                  "＋ 新开子聊天",
-                  style = MaterialTheme.typography.bodyLarge,
-                  color = colors.ink,
-                  modifier =
-                    Modifier
-                      .fillMaxWidth()
-                      .clip(Radii.cell)
-                      .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        doing.clear()
-                        adding = true
-                      }.padding(horizontal = 14.dp, vertical = 16.dp),
-                )
-              }
+    }
+    if (panel.support == RoomSupport.Yes) {
+      AnimatedContent(
+        targetState = adding,
+        transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
+        label = "add-room",
+      ) { naming ->
+        if (naming) {
+          NewRoom(busy = doing.busy, onCancel = { adding = false }) { title ->
+            doing.run {
+              actions.create(title)
+              adding = false
             }
           }
-        }
-        if (kept.isNotEmpty()) {
-          item(key = "archived") {
-            Text(
-              "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
-              style = MaterialTheme.typography.labelLarge,
-              color = colors.inkSoft,
-              modifier =
-                Modifier
-                  .animateItem()
-                  .fillMaxWidth()
-                  .clip(Radii.cell)
-                  .clickable { folded = !folded }
-                  .padding(horizontal = 14.dp, vertical = 14.dp),
-            )
+        } else {
+          MainPill(text = "＋ 新开子聊天", modifier = Modifier.fillMaxWidth().padding(vertical = Space.XS)) {
+            doing.clear()
+            adding = true
           }
-          if (!folded || query.isNotEmpty()) items(kept, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }
-        }
-        if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
-          item(key = "none") { Text("没有找到", color = colors.inkSoft, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) }
         }
       }
+    }
+    if (kept.isNotEmpty()) {
+      Text(
+        "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
+        style = MaterialTheme.typography.labelLarge,
+        color = colors.inkSoft,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(Radii.cell)
+            .clickable { folded = !folded }
+            .padding(horizontal = Space.L, vertical = Space.M),
+      )
+      if (!folded || query.isNotEmpty()) {
+        GlassGroup {
+          kept.forEach { room -> key(room.key) { row(room, false) } }
+        }
+      }
+    }
+    if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
+      Text("没有找到", color = colors.inkSoft, modifier = Modifier.padding(horizontal = Space.L, vertical = Space.M))
+    }
+  }
+}
+
+private fun PinkieRoom.stands(): Boolean = working || waiting || failed || unread
+
+/** A card that lies on the panel, lit along its top; [ring] marks it in the accent colour. */
+@Composable
+private fun Modifier.roomCard(
+  shape: Shape,
+  ring: Boolean,
+): Modifier =
+  lift(shape)
+    .clip(shape)
+    .background(LocalGlass.current.float)
+    .topLight(shape)
+    .then(if (ring) Modifier.border(1.5.dp, accent(isSystemInDarkTheme()), shape) else Modifier)
+
+@Composable
+private fun MainCard(
+  rooms: List<PinkieRoom>,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  val source = remember { MutableInteractionSource() }
+  val current = rooms.filterNot { it.archived }
+  val news =
+    listOfNotNull(
+      current.count { it.waiting }.takeIf { it > 0 }?.let { "$it 个等你确认" },
+      current.count { it.working }.takeIf { it > 0 }?.let { "$it 个在干活" },
+      current.count { it.unread }.takeIf { it > 0 }?.let { "$it 个有新回答" },
+    ).joinToString(" · ")
+  Column(
+    verticalArrangement = Arrangement.Center,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(bottom = Space.XS)
+        .jelly(source, down = 0.97f)
+        .roomCard(Radii.card, ring = selected)
+        .background(colors.picked)
+        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
+        .heightIn(min = 84.dp)
+        .padding(horizontal = 20.dp, vertical = Space.L),
+  ) {
+    Text("主对话", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
+    if (news.isNotEmpty()) {
+      Text(news, style = MaterialTheme.typography.labelLarge, color = accent(isSystemInDarkTheme()), modifier = Modifier.padding(top = Space.XS))
     }
   }
 }
@@ -242,23 +284,37 @@ internal fun RoomList(
 private fun RoomRowFace(
   name: String,
   selected: Boolean,
-  room: PinkieRoom? = null,
-  onLongClick: (() -> Unit)? = null,
+  room: PinkieRoom,
+  raised: Boolean,
+  onLongClick: () -> Unit,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
-  val label = room?.let(::roomStateLabel)
+  val label = roomStateLabel(room)
+  val source = remember { MutableInteractionSource() }
+  // Where this row is on the screen: the chat grows out of it.
+  var place by remember { mutableStateOf(Rect.Zero) }
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(Radii.cell)
+        .onGloballyPositioned { place = it.boundsInWindow() }
+        .jelly(source, down = 0.975f)
+        .then(if (raised) Modifier.roomCard(Radii.cell, ring = room.waiting || room.working) else Modifier)
         .background(if (selected) colors.picked else Color.Transparent)
-        .combinedClickable(onLongClickLabel = "改名、归档或删除".takeIf { onLongClick != null }, onLongClick = onLongClick, onClick = onClick)
-        .semantics(mergeDescendants = true) { if (room?.unread == true) contentDescription = "$name，有新回答" }
-        .heightIn(min = 56.dp)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .combinedClickable(
+          interactionSource = source,
+          indication = LocalIndication.current,
+          onLongClickLabel = "改名、归档或删除",
+          onLongClick = onLongClick,
+          onClick = {
+            RoomGrow.from = place
+            onClick()
+          },
+        ).semantics(mergeDescendants = true) { if (room.unread) contentDescription = "$name，有新回答" }
+        .heightIn(min = if (raised) 68.dp else 56.dp)
+        .padding(horizontal = Space.L, vertical = Space.M),
   ) {
     Column(Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,25 +323,23 @@ private fun RoomRowFace(
             name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected || room?.unread == true) FontWeight.SemiBold else FontWeight.Normal,
+            style = if (raised) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            fontWeight = if (raised) FontWeight.SemiBold else FontWeight.Normal,
             color = colors.ink,
             modifier = Modifier.weight(1f, fill = false),
           )
-          if (room?.unread == true) {
-            Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+          if (room.unread) {
+            Box(Modifier.padding(start = Space.S).size(8.dp).background(accent(isSystemInDarkTheme()), CircleShape))
           }
         }
-        if (room != null) {
-          Text(roomTime(room.updatedAt, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall, color = colors.inkSoft, modifier = Modifier.padding(start = 12.dp))
-        }
+        Text(roomTime(room.updatedAt, System.currentTimeMillis()), style = MaterialTheme.typography.labelSmall, color = colors.inkSoft, modifier = Modifier.padding(start = Space.M))
       }
-      if (room != null && (label != null || room.last.isNotBlank())) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+      if (label != null || room.last.isNotBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = Space.XS)) {
           AnimatedVisibility(visible = label != null, enter = fadeIn(Motion.fade()) + expandVertically(), exit = fadeOut(Motion.fade()) + shrinkVertically()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Space.S)) {
               StateDot(room)
-              Text(label.orEmpty(), style = MaterialTheme.typography.labelMedium, color = if (room.failed) MaterialTheme.colorScheme.error else colors.ink, modifier = Modifier.padding(start = 5.dp))
+              Text(label.orEmpty(), style = MaterialTheme.typography.labelMedium, color = if (room.failed) MaterialTheme.colorScheme.error else colors.ink, modifier = Modifier.padding(start = Space.XS))
             }
           }
           Text(room.last, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)

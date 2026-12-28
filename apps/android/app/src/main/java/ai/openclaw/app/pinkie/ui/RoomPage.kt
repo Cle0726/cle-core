@@ -21,9 +21,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,12 +56,23 @@ internal fun RoomPage(
   val still = stillMotion()
   val haptics = LocalHapticFeedback.current
   val back by rememberUpdatedState(onBack)
+  // 0 is still the row it was opened from, 1 is the whole page.
+  val grown = remember { Animatable(1f) }
+  var from by remember { mutableStateOf<Rect?>(null) }
+  var at by remember { mutableStateOf(Offset.Zero) }
   LaunchedEffect(room) {
     if (room == shown) return@LaunchedEffect
     val entering = room != null
     shown = room
+    from = RoomGrow.from?.takeIf { entering }
+    RoomGrow.from = null
     if (still) {
       away.snapTo(0f)
+      grown.snapTo(1f)
+    } else if (from != null) {
+      away.snapTo(0f)
+      grown.snapTo(0f)
+      grown.animateTo(1f, Motion.travel(0.001f))
     } else {
       // In from the right; the way back to the main chat comes from a little to the left.
       away.snapTo(if (entering) 1f else -0.24f)
@@ -79,9 +95,25 @@ internal fun RoomPage(
       }
     }
   }
-  Box(Modifier.fillMaxSize().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }) {
+  Box(
+    Modifier
+      .fillMaxSize()
+      .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+      .onGloballyPositioned { at = it.positionInWindow() },
+  ) {
     // Nothing is drawn under a pulled page: the wallpaper of the home screen is already there.
-    Box(Modifier.fillMaxSize().graphicsLayer { translationX = width * away.value }) { content() }
+    Box(
+      Modifier.fillMaxSize().graphicsLayer {
+        translationX = width * away.value
+        val row = from
+        val open = grown.value
+        if (row != null && open < 1f) {
+          clip = true
+          shape = Grown(lerp(row.translate(-at), Rect(Offset.Zero, size), open), Radii.CELL.toPx() * (1f - open))
+          alpha = (open * 3f).coerceAtMost(1f)
+        }
+      },
+    ) { content() }
   }
 }
 

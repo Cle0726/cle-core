@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Photos
 import UIKit
 import WebKit
 
@@ -70,6 +71,20 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard !wanted.isEmpty, let url = URL(string: wanted.hasPrefix("http://") || wanted.hasPrefix("https://") ? wanted : "https://\(wanted)") else { return }
         self.entrance = url.absoluteString
         self.view.load(URLRequest(url: url))
+    }
+
+    /// The code on the page goes to the photos: a phone cannot scan its own screen.
+    func saveCode() async -> Bool {
+        guard let picture = try? await self.view.takeSnapshot(configuration: nil),
+              await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return false }
+        return await Self.keep(picture)
+    }
+
+    private nonisolated static func keep(_ picture: UIImage) async -> Bool {
+        do {
+            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: picture) }
+            return true
+        } catch { return false }
     }
 
     func switchPages() {
