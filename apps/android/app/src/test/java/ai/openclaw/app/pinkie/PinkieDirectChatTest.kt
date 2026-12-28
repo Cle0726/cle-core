@@ -85,6 +85,22 @@ class PinkieDirectChatTest {
     }
 
   @Test
+  fun actionWithoutStreamTerminatorIsNotACompleteReply() =
+    runTest {
+      val server = MockWebServer()
+      val piece = """data: {"choices":[{"delta":{"content":"<remember>测试</remember>"}}]}"""
+      server.enqueue(MockResponse().setBody("$piece\n\n"))
+      server.start()
+      try {
+        val api = PinkieAccountApi(server.url("/").toString())
+        val result = runCatching { api.chatStream(session, listOf(DirectChatTurn("user", "记住测试"))) {} }
+        assertEquals("回复中断，没记上。", result.exceptionOrNull()?.message)
+      } finally {
+        server.shutdown()
+      }
+    }
+
+  @Test
   fun chatStreamMarksUnauthorizedAsSignedOut() =
     runTest {
       val server = MockWebServer()

@@ -339,13 +339,18 @@ class PinkieAccountApi(
                 }
             throw PinkieException(msg, signedOut = response.code == 401, code = error.text("code"))
           }
+          var finished = false
           val answer = StringBuilder()
           val source = response.body.source()
           while (true) {
             val line = source.readUtf8Line() ?: break
             if (!line.startsWith("data:")) continue
             val payloadLine = line.removePrefix("data:").trim()
-            if (payloadLine == "[DONE]" || payloadLine.isEmpty()) continue
+            if (payloadLine == "[DONE]") {
+              finished = true
+              break
+            }
+            if (payloadLine.isEmpty()) continue
             val piece = runCatching { json.parseToJsonElement(payloadLine) as? JsonObject }.getOrNull() ?: continue
             val choice = (piece["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
             val chunk = (choice?.get("delta") as? JsonObject).text("content").orEmpty()
@@ -354,6 +359,7 @@ class PinkieAccountApi(
               onDelta(chunk)
             }
           }
+          if (!finished && (answer.contains("<todo") || answer.contains("<remember"))) throw PinkieException("回复中断，没记上。")
           if (answer.isEmpty()) throw PinkieException("模型暂时没有回答。")
           answer.toString()
         }
