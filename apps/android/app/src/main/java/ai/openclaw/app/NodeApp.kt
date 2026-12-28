@@ -4,6 +4,7 @@ import ai.openclaw.app.chat.ChatCacheDatabase
 import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
 import ai.openclaw.app.pinkie.LocalMemory
+import ai.openclaw.app.pinkie.PhoneBriefing
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieChats
 import ai.openclaw.app.pinkie.PinkieDirectChat
@@ -34,7 +35,7 @@ class NodeApp : Application() {
   val prefs: SecurePrefs by lazy { SecurePrefs(this) }
 
   /** The user's account and computers. */
-  val pinkie: PinkieLink by lazy { PinkieLink(prefs, runtime = ::ensureRuntime) }
+  val pinkie: PinkieLink by lazy { PinkieLink(prefs, runtime = ::ensureRuntime).also { it.acceptEvent = { event -> phoneData.briefing.accept(event) } } }
 
   /** The connected computer's screen. */
   val liveScreen: PinkieLiveScreen by lazy { PinkieLiveScreen { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
@@ -59,6 +60,7 @@ class NodeApp : Application() {
     username: String?,
   ) {
     val todos = PhoneTodos(File(directory, "todos.json"), onChange = { todoReminders.schedule() })
+    val briefing = PhoneBriefing(this@NodeApp, directory)
     val memories = LocalMemory(File(directory, "memory.json"))
     val chat = PinkieDirectChat(File(directory, "direct-chat.json"), pinkie::chatStream, todos = todos, memories = memories).also { it.bind(username) }
   }
@@ -76,6 +78,7 @@ class NodeApp : Application() {
     activeData?.let {
       if (it.directory == directory) return it
       it.chat.stop()
+      it.briefing.dismiss()
       todoReminders.dismiss()
     }
     // Migrate the previous single-account transcript only for its recorded owner.
@@ -84,7 +87,10 @@ class NodeApp : Application() {
       directory.mkdirs()
       old.renameTo(File(directory, "direct-chat.json"))
     }
-    return PhoneData(directory, user).also { activeData = it }
+    return PhoneData(directory, user).also {
+      activeData = it
+      pinkieCards.bindBriefing(it.briefing)
+    }
   }
 
   /** The user's classes, kept on this phone. */
