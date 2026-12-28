@@ -312,7 +312,7 @@ internal fun HomeScreen(
           }
         }
         DeckPage(HomeTab.MEMORY) {
-          MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { tab = HomeTab.CHAT })
+          MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind)
         }
         HomeBar(
           pending = running > 0,
@@ -399,23 +399,6 @@ internal fun HomeScreen(
               connected = connection.isConnected,
               behind = behind,
               onClose = { sheet = null },
-              onPlans = {
-                sheet = null
-                plans = true
-              },
-              onMemory = {
-                sheet = null
-                tab = HomeTab.MEMORY
-              },
-              onComputers = {
-                sheet = null
-                onComputers()
-              },
-              onTimetable = {
-                sheet = null
-                app.timetable.shown.value = true
-              },
-              onGuide = { sheet = HomeSheet.GUIDE },
             )
           HomeSheet.MENU ->
             CompositionLocalProvider(LocalGrowFrom provides menuFrom) {
@@ -439,10 +422,11 @@ internal fun HomeScreen(
                   sheet = null
                   todosAt = TodosAt(from, "")
                 },
-              ) {
-                sheet = null
-                onComputers()
-              }
+                onComputers = {
+                  sheet = null
+                  onComputers()
+                },
+              )
             }
           HomeSheet.GUIDE -> Unit
         }
@@ -560,7 +544,7 @@ private fun HomeBar(
     ) { shownTab ->
       if (shownTab != HomeTab.CHAT) {
         Box(Modifier.height(64.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-          Text(shownTab.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+          PageTitle(if (shownTab == HomeTab.MEMORY) "记忆" else shownTab.title, if (shownTab == HomeTab.MEMORY) "Memory" else "Desk")
         }
       } else {
         Column(
@@ -875,6 +859,10 @@ private fun SheetRow(
   )
 }
 
+/**
+ * The panel at the top left. With [chats] it holds the conversations, and the account bar at its foot
+ * opens the menu out of itself; without them it is the menu.
+ */
 @Composable
 private fun MenuSheet(
   app: NodeApp,
@@ -888,103 +876,27 @@ private fun MenuSheet(
   onGuide: () -> Unit,
   onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
+  chats: (@Composable () -> Unit)? = null,
 ) {
-  var todoRow by remember { mutableStateOf(Rect.Zero) }
-  val rowCorner = with(LocalDensity.current) { Radii.CELL.toPx() }
-  val session by app.pinkie.session.collectAsState()
-  val action = rememberAction()
-  val member by app.pinkie.membership.collectAsState()
-  val uninvited by app.pinkie.uninvited.collectAsState()
-  val trust by app.pinkieCards.fullTrust.collectAsState()
-  val briefing by app.pinkieCards.briefing.collectAsState()
-  val active by viewModel.activeGatewayStableId.collectAsState()
-  val computer by viewModel.serverName.collectAsState()
-  var reading by remember(active, connected) { mutableStateOf(connected) }
-  LaunchedEffect(active, connected) {
-    app.pinkieCards.invalidateTrust()
-    if (connected) quietly { app.pinkieCards.refreshTrust() }
-    reading = false
-  }
-  LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
-  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
   val opener = LocalGrowFrom.current
   val from = remember { opener }
-  GlassDrawer(behind = behind, from = from, onClose = onClose, title = "菜单") {
-    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      val profile by app.pinkieMemory.profile.collectAsState()
-      LaunchedEffect(active, connected, session?.deviceId) {
-        if (connected) quietly { app.pinkieMemory.syncProfile() }
+  var menu by remember { mutableStateOf<GrowFrom?>(null) }
+  val body: @Composable () -> Unit = {
+    AccountMenu(app, viewModel, connected, onClose, onProfile, onMemory, onPlans, onGuide, onTodos, onComputers)
+  }
+  GlassDrawer(behind = behind, from = from, onClose = onClose, title = "Pinkie") {
+    if (chats == null) {
+      Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
+    } else {
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { chats() }
+      AccountBar(app) { menu = it }
+    }
+  }
+  Presence(menu) { over ->
+    CompositionLocalProvider(LocalGrowFrom provides over) {
+      GlassSheet(behind = behind, onClose = { menu = null }, title = "账号") {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
       }
-      ProfileHeaderCard(
-        username = profile?.displayName?.takeIf { connected } ?: session?.username.orEmpty(),
-        avatar = profile?.avatar?.takeIf { connected }.orEmpty(),
-        tierName = member?.name,
-        hostName = computer,
-        connected = connected,
-        onClick = onProfile,
-      )
-      member?.let { MembershipCell(it, onPlans) }
-      uninvited?.let {
-        GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
-      }
-      GlassGroup {
-        var saving by remember { mutableStateOf("") }
-        val known = trust.takeIf { connected && !reading }
-        val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
-        SwitchRow("完全访问", on = known, enabled = !action.busy, saving = action.busy && saving == "trust") { wanted ->
-          saving = "trust"
-          action.run { app.pinkieCards.setFullTrust(wanted) }
-        }
-        val hint =
-          when {
-            !connected -> "电脑未连接"
-            reading || (known == null && action.busy) -> "读取中…"
-            known == null -> "没读到 · 点此重试"
-            known -> "$host · 发送和删除也不再确认"
-            else -> "$host · 开启后发送、删除不再逐次确认"
-          }
-        Text(
-          hint,
-          color = LocalGlass.current.inkSoft,
-          style = MaterialTheme.typography.bodySmall,
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .clickable(enabled = connected && !reading && known == null && !action.busy) {
-                saving = "trust"
-                action.run { app.pinkieCards.refreshTrust() }
-              }.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        )
-        GroupLine()
-        SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
-          saving = "briefing"
-          action.run { app.pinkieCards.setBriefing(wanted) }
-        }
-      }
-      GlassGroup {
-        Box(Modifier.onGloballyPositioned { todoRow = it.boundsInWindow() }) {
-          MenuRow("待办") { onTodos(GrowFrom(todoRow, rowCorner)) }
-        }
-        GroupLine()
-        MenuRow("手机记忆", onClick = onMemory)
-        GroupLine()
-        MenuRow("课表") {
-          onClose()
-          app.timetable.shown.value = true
-        }
-        GroupLine()
-        MenuRow("我的电脑", onClick = onComputers)
-      }
-      GlassGroup {
-        SkinRow()
-        GroupLine()
-        PhotoRow()
-        GroupLine()
-        MenuRow("使用引导", onClick = onGuide)
-        GroupLine()
-        MenuRow("退出登录") { action.run { app.pinkie.signOut() } }
-      }
-      Problem(action.problem)
     }
   }
 }
@@ -1019,20 +931,4 @@ internal fun SwitchRow(
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     if (on != null) PinkieSwitch(checked = on, saving = saving)
   }
-}
-
-@Composable
-private fun MenuRow(
-  title: String,
-  onClick: () -> Unit,
-) {
-  Text(
-    title,
-    style = MaterialTheme.typography.bodyLarge,
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clickable(onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 16.dp),
-  )
 }
