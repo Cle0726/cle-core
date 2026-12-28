@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,7 +51,10 @@ fun PinkieApp(viewModel: MainViewModel) {
           // Nothing typed under one account is left for the next.
           LaunchedEffect(Unit) {
             app.pinkieDraft.clear()
-            app.directChat.clear()
+            app.selectPhone(null)
+            app.todoReminders.schedule()
+            app.pinkieShare.pending.value
+              ?.let(app.pinkieShare::consume)
             app.pinkieCards.invalidateTrust()
             app.pinkieMemory.invalidate()
             showComputers = false
@@ -66,7 +70,6 @@ fun PinkieApp(viewModel: MainViewModel) {
           return@Backdrop
         }
         val activeSession = session
-        LaunchedEffect(activeSession?.username) { app.directChat.bind(activeSession?.username) }
         // If exactly one computer is already online after sign-in, pair with it quietly without blocking phone use.
         LaunchedEffect(activeSession?.deviceId, hasComputer) {
           if (hasComputer) return@LaunchedEffect
@@ -80,6 +83,24 @@ fun PinkieApp(viewModel: MainViewModel) {
         val connection by viewModel.gatewayConnectionDisplay.collectAsState()
         val table by app.timetable.state.collectAsState()
         val host by viewModel.activeGatewayStableId.collectAsState()
+        val local = remember(activeSession?.username, host, connection.isConnected) { app.selectPhone(host?.takeIf { connection.isConnected }) }
+        LaunchedEffect(local, connection.isConnected, host) {
+          withContext(Dispatchers.IO) {
+            app.todoReminders.run()
+            val computer = host ?: return@withContext
+            if (!connection.isConnected) return@withContext
+            val runtime = app.ensureRuntime()
+            val request: suspend (String, String, Long) -> String = { method, params, timeout ->
+              fun current() = app.phoneData === local && runtime.activeGatewayStableId.value == computer && app.pinkie.session.value == activeSession && runtime.gatewayConnectionDisplay.value.isConnected
+              check(current())
+              runtime.operatorRequest(method, params, timeout).also { check(current()) }
+            }
+            while (true) {
+              runCatching { local.todos.sync(computer, request) }
+              delay(30_000)
+            }
+          }
+        }
         val main by viewModel.mainSessionKey.collectAsState()
         var opened by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(host, main, connection.isConnected) {
