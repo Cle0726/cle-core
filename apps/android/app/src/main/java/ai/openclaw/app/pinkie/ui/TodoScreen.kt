@@ -5,7 +5,9 @@ import ai.openclaw.app.pinkie.PinkieTodos
 import ai.openclaw.app.pinkie.Todo
 import ai.openclaw.app.pinkie.TodoList
 import ai.openclaw.app.pinkie.groupTodos
+import ai.openclaw.app.pinkie.todoRowWhen
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,9 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,13 +64,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 private const val REFRESH_MS = 30_000L
 private const val UNDO_MS = 6_000L
@@ -167,7 +172,7 @@ internal fun TodoScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
-        Text("待办", Modifier.weight(1f).padding(horizontal = Space.M), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
+        PageTitle("待办", "To-do", Modifier.weight(1f).padding(horizontal = Space.M))
       }
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -196,18 +201,36 @@ internal fun TodoScreen(
               }
             }
             for ((label, rows) in groupTodos(rest, LocalDate.now())) {
-              item(key = "head $label") { GroupHead(label, label == "过期了") }
-              items(rows, key = { it.id }) { row ->
-                TodoRow(behind, row, usable, Modifier.animateItem(), onCheck = { change(row, "done", "做完了") }) { from -> editing = Editing(row, from) }
+              item(key = "head $label") {
+                RuleHead(label, if (label == "过期了") MaterialTheme.colorScheme.error else LocalGlass.current.ink)
+              }
+              item(key = "rows $label") {
+                // One sheet for the group. Today and tomorrow are already named above it, so a row
+                // there only says the hour, and nothing when there is none.
+                Column(Modifier.animateItem().glass(behind, Radii.paper, Material.Card).animateContentSize()) {
+                  rows.forEachIndexed { index, row ->
+                    key(row.id) {
+                      if (index > 0) StitchLine(Modifier.padding(horizontal = Space.L))
+                      TodoRow(row, usable, label != "今天" && label != "明天", onCheck = { change(row, "done", "做完了") }) { from ->
+                        editing = Editing(row, from)
+                      }
+                    }
+                  }
+                }
               }
             }
             if (list.done.isNotEmpty()) {
-              item(key = "done") {
-                TextButton(onClick = { showDone = !showDone }) { Text(if (showDone) "收起做完的" else "做完 ${list.done.size}", color = LocalGlass.current.inkSoft) }
-              }
+              item(key = "done") { DoneHead(list.done.size, showDone) { showDone = !showDone } }
               if (showDone) {
-                items(list.done, key = { "done " + it.id }) { row ->
-                  TodoRow(behind, row, usable, Modifier.animateItem(), onCheck = { change(row, "reopen", "放回去了") }) { from -> editing = Editing(row, from) }
+                item(key = "done rows") {
+                  Column(Modifier.animateItem().glass(behind, Radii.paper, Material.Veil)) {
+                    list.done.forEachIndexed { index, row ->
+                      key(row.id) {
+                        if (index > 0) StitchLine(Modifier.padding(horizontal = Space.L))
+                        TodoRow(row, usable, true, onCheck = { change(row, "reopen", "放回去了") }) { from -> editing = Editing(row, from) }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -271,51 +294,69 @@ private fun Lead(
 ) {
   val colors = LocalGlass.current
   val place = remember { Place() }
-  val corner = with(LocalDensity.current) { Radii.CARD.toPx() }
+  val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
   val tone = if (item.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .then(place.modifier)
-      .glass(behind, Radii.card, Material.Hero)
-      .border(1.5.dp, tone.copy(alpha = 0.3f), Radii.card)
-      .clickable(onClickLabel = "修改") { onEdit(place.from(corner)) }
-      .padding(20.dp),
-    verticalArrangement = Arrangement.spacedBy(Space.S),
-  ) {
-    Text(if (item.overdue) "过期了" else "下一件", style = MaterialTheme.typography.labelLarge, color = tone, fontWeight = FontWeight.SemiBold)
-    Text(item.whenText.ifEmpty { "没定时间" }, style = MaterialTheme.typography.displaySmall, color = if (item.overdue) tone else colors.ink, fontWeight = FontWeight.SemiBold)
-    Text(item.title, style = MaterialTheme.typography.titleLarge, color = colors.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    MainPill(text = "做完了", enabled = enabled, modifier = Modifier.fillMaxWidth().padding(top = Space.S), onClick = onDone)
+  val day = item.due.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
+  // The seal hangs over the lower edge of the letter; the room under it is for that.
+  Box(Modifier.fillMaxWidth().padding(bottom = Space.XL)) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .then(place.modifier)
+        .glass(behind, Radii.paper, Material.Hero)
+        .airmail()
+        .clickable(onClickLabel = "修改") { onEdit(place.from(corner)) }
+        .padding(start = 20.dp, end = 20.dp, top = Space.XL, bottom = 40.dp),
+      verticalArrangement = Arrangement.spacedBy(Space.S),
+    ) {
+      Text(if (item.overdue) "过期了" else "下一件", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 3.sp, color = tone)
+      // The thing itself is the lead; its day is a note under it.
+      Text(
+        item.title,
+        Modifier.padding(end = if (day != null) 76.dp else 0.dp),
+        fontFamily = songti,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+        color = colors.ink,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(item.whenText.ifEmpty { "没定时间" }, style = MaterialTheme.typography.labelLarge, color = if (item.overdue) tone else colors.inkSoft)
+      StitchLine(Modifier.padding(top = Space.XS))
+    }
+    if (day != null) {
+      Postmark("${day.monthValue}·${day.dayOfMonth}", "截止", Modifier.align(Alignment.TopEnd).padding(top = Space.L))
+    }
+    SealButton("完成", "做完了", enabled, Modifier.align(Alignment.BottomEnd).offset(x = (-14).dp, y = 22.dp), onDone)
   }
 }
 
 @Composable
 private fun TodoRow(
-  behind: HazeState,
   item: Todo,
   enabled: Boolean,
-  modifier: Modifier,
+  showDay: Boolean,
   onCheck: () -> Unit,
   onOpen: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
   val place = remember { Place() }
   val press = remember { MutableInteractionSource() }
-  val corner = with(LocalDensity.current) { Radii.CELL.toPx() }
+  val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
   val done = item.doneAt > 0
+  val words = todoRowWhen(item.whenText, showDay)
   Row(
-    modifier
+    Modifier
       .fillMaxWidth()
       .then(place.modifier)
       .jelly(press, down = 0.975f)
-      .glass(behind, Radii.cell, if (done) Material.Veil else Material.Card)
       .clickable(press, null, onClickLabel = "修改", enabled = !done) { onOpen(place.from(corner)) }
-      .heightIn(min = 64.dp)
+      .heightIn(min = 60.dp)
       .padding(horizontal = Space.M, vertical = Space.S),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(Space.M),
   ) {
     CheckKey(done, enabled, if (done) "放回去 ${item.title}" else "做完 ${item.title}", onCheck)
     Text(
@@ -327,9 +368,33 @@ private fun TodoRow(
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
     )
-    if (!done && item.whenText.isNotEmpty()) {
-      Text(item.whenText, style = MaterialTheme.typography.labelLarge, color = if (item.overdue) MaterialTheme.colorScheme.error else colors.inkSoft, maxLines = 1)
+    if (!done && words.isNotEmpty()) {
+      Text(words, style = MaterialTheme.typography.labelLarge, color = if (item.overdue) MaterialTheme.colorScheme.error else colors.inkSoft, maxLines = 1)
     }
+  }
+}
+
+/** The finished ones are folded away behind this; the arrow says it opens. */
+@Composable
+private fun DoneHead(
+  count: Int,
+  open: Boolean,
+  onToggle: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  Row(
+    Modifier
+      .padding(top = Space.S)
+      .heightIn(min = 44.dp)
+      .background(colors.float.copy(alpha = 0.92f), CircleShape)
+      .clip(CircleShape)
+      .clickable(onClickLabel = if (open) "收起" else "展开", onClick = onToggle)
+      .padding(horizontal = Space.L),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Space.XS),
+  ) {
+    Text("做完 $count", fontFamily = songti, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = colors.ink)
+    Icon(if (open) PocketGlyph.KeyboardArrowDown else PocketGlyph.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.inkSoft)
   }
 }
 
@@ -361,20 +426,6 @@ private fun CheckKey(
       if (done) Icon(PocketGlyph.Check, null, Modifier.size(18.dp), tint = colors.onPrimary)
     }
   }
-}
-
-@Composable
-private fun GroupHead(
-  label: String,
-  late: Boolean,
-) {
-  Text(
-    label,
-    Modifier.padding(start = Space.S, top = Space.S),
-    style = MaterialTheme.typography.labelLarge,
-    fontWeight = FontWeight.SemiBold,
-    color = if (late) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft,
-  )
 }
 
 @Composable
@@ -428,22 +479,24 @@ private fun AddKey(
   val colors = LocalGlass.current
   val press = remember { MutableInteractionSource() }
   val place = remember { Place() }
-  val half = with(LocalDensity.current) { 31.dp.toPx() }
+  val half = with(LocalDensity.current) { 28.dp.toPx() }
+  // A plain paper key: the page's one seal is on the thing to finish.
   Box(
     Modifier
-      .size(62.dp)
+      .size(56.dp)
       .then(place.modifier)
       .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
       .jelly(press, down = 0.96f)
-      .keycap(press, CircleShape, edge = lerp(colors.primary, Color.Black, 0.36f), depth = 5.dp, tone = colors.primary)
+      .keycap(press, CircleShape, edge = paleEdge(), depth = 4.dp)
       .clip(CircleShape)
-      .background(colors.primary)
+      .background(colors.float)
+      .border(1.dp, stationeryGold().copy(alpha = 0.6f), CircleShape)
       .topLight(CircleShape, 0.45f)
       .semantics { contentDescription = "记一件" }
       .clickable(press, null, enabled = enabled) { onAdd(place.from(half)) },
     contentAlignment = Alignment.Center,
   ) {
-    Icon(PocketGlyph.Add, null, Modifier.size(26.dp), tint = colors.onPrimary)
+    Icon(PocketGlyph.Add, null, Modifier.size(26.dp), tint = colors.primary)
   }
 }
 

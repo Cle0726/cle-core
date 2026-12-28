@@ -7,10 +7,12 @@ import androidx.compose.ui.unit.dp
 
 /** Four corners, and the capsule. Outer corner = inner corner + the space between them. */
 internal object Radii {
+  val PAPER = 6.dp
   val TAG = 12.dp
   val CELL = 18.dp
   val CARD = 28.dp
   val SHEET = 36.dp
+  val paper = RoundedCornerShape(PAPER)
   val tag = RoundedCornerShape(TAG)
   val cell = RoundedCornerShape(CELL)
   val card = RoundedCornerShape(CARD)

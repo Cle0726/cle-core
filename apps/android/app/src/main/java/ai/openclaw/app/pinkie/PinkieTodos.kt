@@ -93,6 +93,14 @@ internal fun groupTodos(
       }
     }.toList()
 
+private val CLOCK_IN_WORDS = Regex("""\d{1,2}:\d{2}""")
+
+/** What a row says on its right: the computer's own words, or only the hour under a named day. */
+internal fun todoRowWhen(
+  whenText: String,
+  showDay: Boolean,
+): String = if (showDay) whenText else CLOCK_IN_WORDS.find(whenText)?.value.orEmpty()
+
 private val SEVERAL_DUE = Regex("""\d+ 件事快到时间了""")
 
 /**

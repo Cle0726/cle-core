@@ -83,4 +83,11 @@ class PinkieTodosTest {
     assertEquals("", todoForNotice("3 件事快到时间了", items))
     assertNull(todoForNotice("早报到了", items))
   }
+
+  @Test
+  fun aRowUnderANamedDayOnlySaysTheHour() {
+    assertEquals("", todoRowWhen("明天", false))
+    assertEquals("10:00", todoRowWhen("明天 10:00", false))
+    assertEquals("12 月 31 日", todoRowWhen("12 月 31 日", true))
+  }
 }
