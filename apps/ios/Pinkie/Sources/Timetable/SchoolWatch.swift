@@ -290,7 +290,7 @@ enum StandInModel {
         request.httpMethod = "POST"
         request.httpBody = Data(table.utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLConnection)?.statusCode == 200 else { throw Refused() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Refused() }
         return String(decoding: data, as: UTF8.self)
     }
 }
