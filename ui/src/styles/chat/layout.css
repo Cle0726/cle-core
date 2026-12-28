@@ -682,6 +682,24 @@ openclaw-chat-page {
   height: 16px;
 }
 
+/* 交付的文件在聊天里是一行链接：小图标 + 带下划线的名字。 */
+.chat-assistant-attachment-card.pinkie-link-file {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pinkie-link-file .chat-assistant-attachment-card__icon,
+.pinkie-link-file .chat-assistant-attachment-card__link {
+  color: var(--accent);
+}
+
+.pinkie-link-file .chat-assistant-attachment-card__link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .chat-assistant-attachment-badge,
 .chat-reply-pill {
   display: inline-flex;

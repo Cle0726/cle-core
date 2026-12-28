@@ -5588,7 +5588,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-cards:
   color: var(--metre-muted);
   letter-spacing: 0.01em;
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card {
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card:not(.pinkie-link-file) {
   max-width: 560px !important;
   gap: 12px !important;
   padding: 9px 6px 9px 10px !important;
@@ -5610,7 +5610,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card:l
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card:only-of-type {
   border-radius: 4px !important;
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card__icon {
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card:not(.pinkie-link-file) .pinkie-file-card__icon {
   width: 26px !important;
   height: 30px !important;
   border-radius: 0 !important;
@@ -5625,7 +5625,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
   height: 15px !important;
   stroke-width: 1.3 !important;
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card__name {
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-file-card:not(.pinkie-link-file) .pinkie-file-card__name {
   font: 500 13.5px/1.35 var(--metre-sans) !important;
   color: var(--metre-text) !important;
 }

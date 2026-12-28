@@ -252,6 +252,7 @@ export function installArtifacts(
     const card = el("div", "pinkie-file-card");
     card.dataset["artifactId"] = item.id;
     card.dataset["path"] = item.path;
+    card.classList.toggle("pinkie-link-file", item.kind !== "image");
     const visual = el("span", "pinkie-file-card__icon");
     visual.append(ctx.icon(item.kind ?? ""));
     const info = el("span", "pinkie-file-card__info");
@@ -300,6 +301,7 @@ export function installArtifacts(
       open.disabled = !preview || !version.snapshot;
       reveal.disabled = true;
       meta.textContent += " · 原文件已不在";
+      card.classList.add("is-unavailable");
     }
     actions.append(open, reveal);
     card.append(visual, info, actions);

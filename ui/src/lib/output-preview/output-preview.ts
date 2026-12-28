@@ -1308,7 +1308,9 @@ export function createOutputPreview(
     read: ReadRecord,
   ) {
     const ext = extensionOf(item.path);
+    // 链接样式的文件不在聊天里铺封面和内容。
     const eligible =
+      !card.classList.contains("pinkie-link-file") &&
       documents.has(ext) &&
       !sourceOnly.has(ext) &&
       (version.size ?? 0) > 0 &&

@@ -516,7 +516,9 @@ export async function executeSnapshotAction(params: {
         label: "browser:snapshot",
         path: snapshot.imagePath,
         extraText: wrappedSnapshot,
-        details: safeDetails,
+        // The labelled picture is for the agent to look at, like a screenshot:
+        // it stays in the tool result and is never auto-attached to the reply.
+        details: { ...safeDetails, media: { outbound: false } },
         imageSanitization: resolveRuntimeImageSanitization(),
       });
     }
