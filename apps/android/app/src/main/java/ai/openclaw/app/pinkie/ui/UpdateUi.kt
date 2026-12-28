@@ -220,9 +220,10 @@ private fun UpdateBanner(
                   }
                 } finally {
                   if (!dismissed && lifted != 0f) {
-                    settle = launch {
-                      animate(lifted, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
-                    }
+                    settle =
+                      launch {
+                        animate(lifted, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
+                      }
                   }
                 }
               }
