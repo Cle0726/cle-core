@@ -139,11 +139,34 @@ class PinkieCards(
     }
   }
 
+  @Volatile private var localBriefing: PhoneBriefing? = null
+
+  internal fun bindBriefing(local: PhoneBriefing) {
+    localBriefing = local
+    _briefing.value = local.enabled
+  }
+
+  internal fun localStatus(
+    local: PhoneBriefing,
+    on: Boolean,
+  ) {
+    if (localBriefing === local) _briefing.value = on
+  }
+
   suspend fun refreshBriefing() {
+    localBriefing?.let {
+      localStatus(it, it.enabled)
+      return
+    }
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.status", "{}")).enabled
   }
 
   suspend fun setBriefing(on: Boolean) {
+    localBriefing?.let {
+      it.set(on)
+      localStatus(it, on)
+      return
+    }
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.set", buildJsonObject { put("enabled", on) }.toString())).enabled
   }
 
