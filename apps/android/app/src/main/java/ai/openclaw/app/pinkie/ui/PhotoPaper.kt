@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -164,7 +165,12 @@ internal fun PhotoRow() {
       if (photo != null) {
         TextButton(onClick = { scope.launch { failed = !PaperFile.update(context, null) } }, enabled = !PaperFile.busy) { Text("移除", color = LocalGlass.current.inkSoft) }
       }
-      TextButton(onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !PaperFile.busy) {
+      // No padding after the words, so they end on the same line as the switches.
+      TextButton(
+        onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+        enabled = !PaperFile.busy,
+        contentPadding = PaddingValues(start = Space.M),
+      ) {
         Text(if (photo == null) "选取照片" else "更换", color = accent(isSystemInDarkTheme()))
       }
     }

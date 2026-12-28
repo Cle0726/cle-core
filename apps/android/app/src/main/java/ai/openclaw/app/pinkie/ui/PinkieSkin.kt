@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,7 +61,17 @@ internal enum class Light(
         Iris -> R.drawable.pinkie_iris
       }
 
-  fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(dusk), Color(0xFF121923), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
+  /** After dark only the pen strokes of the paper are left, so none of the day's sky greys the page. */
+  val nightArtwork: Int
+    get() =
+      when (this) {
+        Folio -> R.drawable.pinkie_folio_night
+        Mist -> R.drawable.pinkie_haze_night
+        Pine -> R.drawable.pinkie_pine_night
+        Iris -> R.drawable.pinkie_iris_night
+      }
+
+  fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(dusk), lerp(Color(dusk), Color(night), 0.5f), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
 }
 
 internal fun savedLight(
@@ -110,7 +121,7 @@ internal fun SkinRow() {
     Text(PinkieSkin.light.title, fontFamily = songti, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     for (light in Light.entries) {
       val on = PinkieSkin.light == light
-      val paper = if (dark) listOf(Color(light.dusk), Color(light.night)) else listOf(Color(light.sky), Color(light.ground))
+      val paper = listOf(Color(light.sky), Color(light.ground)) // paper stays paper after dark
       val wax = Color(if (dark) light.glint else light.accent)
       Box(
         modifier =
@@ -133,7 +144,7 @@ internal fun SkinRow() {
             .clip(Radii.paper)
             .drawBehind {
               drawRect(Brush.verticalGradient(paper))
-              val fold = Color.White.copy(alpha = if (dark) 0.28f else 0.8f)
+              val fold = Color.White.copy(alpha = 0.8f)
               val middle = Offset(size.width / 2f, size.height * 0.62f)
               drawLine(fold, Offset.Zero, middle, strokeWidth = 1.dp.toPx())
               drawLine(fold, Offset(size.width, 0f), middle, strokeWidth = 1.dp.toPx())

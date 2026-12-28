@@ -198,6 +198,7 @@ internal fun ChatPane(
   val touch = remember(sessionKey) { RibbonDrag() }
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
+  var attaching by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     viewModel.refreshChatSessions(limit = 100)
   }
@@ -249,6 +250,7 @@ internal fun ChatPane(
             top = top + if (shown) with(LocalDensity.current) { chip.toDp() } else 0.dp,
             bottom = with(LocalDensity.current) { floating.toDp() },
             onChats = onChats,
+            quiet = attaching,
             touch = touch,
             onReading = { reading = it },
           )
@@ -290,11 +292,10 @@ internal fun ChatPane(
         }
       }
       // The attach menu opens over these lines: they step aside.
-      var attaching by remember { mutableStateOf(false) }
       AnimatedVisibility(!attaching) { notice() }
       RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onSchedule) {
         // One thing leads the page: the composer, until something waits for a yes.
-        Composer(viewModel, behind, leads = waiting == 0, flights = flights, deliver = deliver, onAttaching = { attaching = it })
+        Composer(viewModel, behind, leads = waiting == 0, flights = flights, deliver = deliver, choosing = attaching, onChoosing = { attaching = it })
       }
     }
     FlightOverlay(flights)
@@ -362,6 +363,8 @@ private fun Messages(
   top: Dp,
   bottom: Dp,
   onChats: () -> Unit,
+  /** The attach menu is open over the page. */
+  quiet: Boolean,
   touch: RibbonDrag,
   onReading: (Boolean) -> Unit,
 ) {
@@ -494,9 +497,11 @@ private fun Messages(
         )
       } else {
         Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.BottomCenter) {
-          androidx.compose.material3.TextButton(onClick = onChats) {
-            Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
-            Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
+          AnimatedVisibility(!quiet, enter = fadeIn(), exit = fadeOut()) {
+            androidx.compose.material3.TextButton(onClick = onChats) {
+              Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
+              Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
+            }
           }
         }
       }
@@ -966,7 +971,8 @@ private fun Composer(
   leads: Boolean,
   flights: SendFlights,
   deliver: (PhonePost) -> Unit,
-  onAttaching: (Boolean) -> Unit,
+  choosing: Boolean,
+  onChoosing: (Boolean) -> Unit,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
@@ -1120,15 +1126,13 @@ private fun Composer(
     }
     Row(verticalAlignment = Alignment.Bottom) {
       val plus = remember { MutableInteractionSource() }
-      var choosing by remember { mutableStateOf(false) }
-      LaunchedEffect(choosing) { onAttaching(choosing) }
       Box {
-        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
-        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.paper, containerColor = sheetPaper()) {
+        IconButton(enabled = !preparingFiles, onClick = { onChoosing(true) }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
+        DropdownMenu(expanded = choosing, onDismissRequest = { onChoosing(false) }, shape = Radii.paper, containerColor = sheetPaper()) {
           DropdownMenuItem(
             text = { Text("拍照", fontFamily = songti) },
             onClick = {
-              choosing = false
+              onChoosing(false)
               if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) shoot() else allow.launch(Manifest.permission.CAMERA)
             },
           )
@@ -1138,7 +1142,7 @@ private fun Composer(
             DropdownMenuItem(
               text = { Text(label, fontFamily = songti) },
               onClick = {
-                choosing = false
+                onChoosing(false)
                 pick.launch(kind)
               },
             )

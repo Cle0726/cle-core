@@ -82,7 +82,7 @@ internal fun Workbench(
           LaunchedEffect(connected) {
             if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
           }
-          ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
+          ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick, onReturn)
         }
       }
       AnimatedVisibility(visible = !arrived, enter = EnterTransition.None, exit = fadeOut(Motion.fade())) { PageSkeleton() }

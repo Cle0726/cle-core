@@ -18,13 +18,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
 /**
  * Where the conversation lies. No card and no edge: under the words the wallpaper is faded towards
@@ -49,11 +53,18 @@ internal fun MistTray(
     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     onFold(expanded)
   }
+  val deck = LocalDeck.current
+  val width = LocalWindowInfo.current.containerSize.width
   Box(
     Modifier
       .fillMaxSize()
       .graphicsLayer { translationY = slide }
-      .background(Brush.verticalGradient(0f to Color.Transparent, 0.18f to ground.copy(alpha = veil), 1f to ground.copy(alpha = veil))),
+      .drawBehind {
+        // The wash stays where it is and fades while the page slides, or its edge shows between two pages.
+        val off = HomeTab.CHAT.ordinal - (deck?.position ?: HomeTab.CHAT.ordinal.toFloat())
+        val wash = Brush.verticalGradient(0f to Color.Transparent, 0.18f to ground.copy(alpha = veil), 1f to ground.copy(alpha = veil))
+        translate(left = -off * width) { drawRect(wash, alpha = (1f - abs(off)).coerceIn(0f, 1f)) }
+      },
   ) {
     Column(
       Modifier.fillMaxSize(),

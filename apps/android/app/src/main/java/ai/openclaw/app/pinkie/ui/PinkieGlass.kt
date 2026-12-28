@@ -206,10 +206,10 @@ internal fun Backdrop(
     androidx.compose.animation.Crossfade(targetState = light, modifier = Modifier.matchParentSize(), label = "paper") { theme ->
       Box(Modifier.fillMaxSize()) {
         Image(
-          painter = painterResource(theme.artwork),
+          painter = painterResource(if (dark) theme.nightArtwork else theme.artwork),
           contentDescription = null,
           modifier = Modifier.fillMaxSize(),
-          alpha = if (dark) 0.22f else 1f,
+          alpha = if (dark) 0.18f else 1f,
           contentScale = ContentScale.FillBounds,
         )
         PaperCharm(theme, dark)
@@ -384,9 +384,11 @@ internal fun MainPill(
       ButtonDefaults.buttonColors(
         containerColor = Color.Transparent,
         contentColor = colors.onPrimary,
-        disabledContainerColor = if (working) Color.Transparent else colors.fill,
+        disabledContainerColor = if (working) Color.Transparent else sheetPaper(),
         disabledContentColor = if (working) colors.onPrimary else colors.inkSoft,
       ),
+    // Off, it is blank paper in a faint gold rim, not a washed-out colour.
+    border = if (enabled || working) null else BorderStroke(1.dp, stationeryGold().copy(alpha = 0.5f)),
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
     modifier =

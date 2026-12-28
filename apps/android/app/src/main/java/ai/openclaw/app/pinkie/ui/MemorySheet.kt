@@ -4,7 +4,6 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneMemoryRecord
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,12 +49,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
-import java.time.LocalDate
 
 private val memoryKinds =
   listOf(
@@ -230,33 +226,8 @@ private fun EmptyMemory(
   enabled: Boolean,
   onAdd: (GrowFrom) -> Unit,
 ) {
-  val colors = LocalGlass.current
   val place = remember { SlipPlace() }
-  val day = LocalDate.now()
-  Box(Modifier.fillMaxWidth().padding(bottom = Space.XL)) {
-    Column(
-      Modifier.fillMaxWidth().letterPaper(airmail = true).padding(start = 20.dp, end = 20.dp, top = Space.XL, bottom = 44.dp),
-      verticalArrangement = Arrangement.spacedBy(Space.L),
-    ) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("记着", Modifier.weight(1f), color = colors.primary, fontFamily = songti, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-        Postmark("${day.monthValue}·${day.dayOfMonth}", "记忆")
-        Box(
-          Modifier
-            .size(52.dp, 60.dp)
-            .stamp(sheetPaper())
-            .padding(Space.S)
-            .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(PocketGlyph.MenuBook, null, Modifier.size(24.dp), tint = stationeryGold())
-        }
-      }
-      Text("还没有记忆", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, color = colors.ink)
-      Text("聊天里说「记住…」也行", style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
-      StitchLine()
-      StitchLine(Modifier.padding(top = Space.M))
-    }
+  EmptyLetter("记忆", "还没有记忆", PocketGlyph.MenuBook) {
     SealButton("记下", "新增记忆", enabled, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL).then(place.modifier)) { onAdd(place.from()) }
   }
 }

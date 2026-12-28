@@ -7,10 +7,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -486,4 +491,42 @@ internal fun WaxSeal(
 internal fun Modifier.letterPaper(airmail: Boolean = false): Modifier {
   val face = lift(Radii.paper).background(sheetPaper(), Radii.paper)
   return if (airmail) face.clip(Radii.paper).airmail() else face
+}
+
+/** A page with nothing on it yet: a letter waiting to be written, with one seal to start it. */
+@Composable
+internal fun EmptyLetter(
+  kind: String,
+  title: String,
+  icon: ImageVector,
+  modifier: Modifier = Modifier,
+  seal: @Composable BoxScope.() -> Unit,
+) {
+  val colors = LocalGlass.current
+  val day = LocalDate.now()
+  Box(modifier.fillMaxWidth().padding(bottom = Space.XL)) {
+    Column(
+      Modifier.fillMaxWidth().letterPaper(airmail = true).padding(start = 20.dp, end = 20.dp, top = Space.XL, bottom = 44.dp),
+      verticalArrangement = Arrangement.spacedBy(Space.L),
+    ) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(kind, Modifier.weight(1f), color = colors.primary, fontFamily = songti, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Postmark("${day.monthValue}·${day.dayOfMonth}", kind)
+        Box(
+          Modifier
+            .size(52.dp, 60.dp)
+            .stamp(sheetPaper())
+            .padding(Space.S)
+            .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(icon, null, Modifier.size(24.dp), tint = stationeryGold())
+        }
+      }
+      Text(title, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 34.sp, color = colors.ink)
+      StitchLine()
+      StitchLine(Modifier.padding(top = Space.M))
+    }
+    seal()
+  }
 }

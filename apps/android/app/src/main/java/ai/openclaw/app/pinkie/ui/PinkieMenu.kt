@@ -159,7 +159,7 @@ internal fun AccountMenu(
             .clickable(enabled = !action.busy, role = Role.Switch) {
               saving = "briefing"
               action.run { app.pinkieCards.setBriefing(!on) }
-            }.padding(Space.S),
+            }.padding(start = Space.S, top = Space.S, end = Space.L, bottom = Space.S),
         ) { PinkieSwitch(on, action.busy && saving == "briefing") }
       }
     }

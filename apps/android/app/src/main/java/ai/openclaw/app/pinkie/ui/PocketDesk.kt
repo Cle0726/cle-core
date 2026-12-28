@@ -194,7 +194,7 @@ internal fun PocketDesk(
     LaunchedEffect(connected) {
       if (connected) quietly { app.pinkieMemory.refreshPlaybooks() }
     }
-    ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick)
+    ClippingDesk(messages, playbooks.filter { it.kind == "saved" }, pick, onReturn)
   }
 }
 
@@ -447,7 +447,15 @@ internal fun PocketDeskContent(
         SearchLine(query, "搜索作品名或扩展名") { query = it }
       }
       if (results.isEmpty() && shelf != null && connected && !failed) {
-        item { DeskBlank(if (query.isEmpty()) "还没有作品" else "没有匹配的文件", PocketGlyph.FolderOpen) }
+        item {
+          if (query.isEmpty()) {
+            EmptyLetter("作品", "还没有作品", PocketGlyph.FolderOpen) {
+              SealButton("去做", "去说一件事", true, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL), onReturn)
+            }
+          } else {
+            DeskBlank("没有匹配的文件", PocketGlyph.FolderOpen)
+          }
+        }
       }
       items(results, key = { it.id }) { file ->
         val press = remember { MutableInteractionSource() }

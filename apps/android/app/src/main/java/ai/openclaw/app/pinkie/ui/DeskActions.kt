@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,6 +97,7 @@ internal fun ClippingDesk(
   messages: List<ChatMessage>,
   saved: List<PhonePlaybook>,
   onPick: (String) -> Unit,
+  onReturn: () -> Unit,
 ) {
   val clips = remember(messages) { messages.mapNotNull(::chatClip) }
   var tab by remember { mutableStateOf(ClipFilter.ALL) }
@@ -107,25 +108,13 @@ internal fun ClippingDesk(
   val colors = LocalGlass.current
   val focus = LocalFocusManager.current
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(Modifier.background(colors.cell, CircleShape).padding(3.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
       for (mode in ClipFilter.entries) {
         if (mode == ClipFilter.SAVED && saved.isEmpty()) continue
-        Text(
-          mode.title,
-          modifier =
-            Modifier
-              .weight(1f)
-              .clip(CircleShape)
-              .background(if (mode == filter) colors.glassFallback else colors.cell)
-              .semantics { selected = mode == filter }
-              .clickable {
-                focus.clearFocus()
-                tab = mode
-              }.padding(vertical = 12.dp),
-          textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-          color = colors.ink,
-          style = MaterialTheme.typography.labelLarge,
-        )
+        StampChip(mode.title, mode == filter, Modifier.weight(1f)) {
+          focus.clearFocus()
+          tab = mode
+        }
       }
     }
     if (filter == ClipFilter.SAVED) {
@@ -153,8 +142,14 @@ internal fun ClippingDesk(
           .fillMaxWidth()
           .then(if (matches.isEmpty()) Modifier else Modifier.letterPaper().padding(horizontal = Space.L)),
       ) {
-        if (matches.isEmpty()) {
-          item { DeskBlank(if (clips.isEmpty()) "还没有可摘录的对话" else "没有匹配的消息", PocketGlyph.MenuBook) }
+        if (clips.isEmpty()) {
+          item {
+            EmptyLetter("摘录", "还没有可摘录的对话", PocketGlyph.MenuBook) {
+              SealButton("去聊", "回到聊天", true, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL), onReturn)
+            }
+          }
+        } else if (matches.isEmpty()) {
+          item { DeskBlank("没有匹配的消息", PocketGlyph.MenuBook) }
         }
         itemsIndexed(matches) { index, clip ->
           if (index > 0) StitchLine()
