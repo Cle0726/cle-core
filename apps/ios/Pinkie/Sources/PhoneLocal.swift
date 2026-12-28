@@ -19,6 +19,20 @@ enum PhoneLocal {
         try JSONEncoder().encode(rows).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    private static let confirmation = "记下[了啦咯]|记好[了啦]|记住[了啦]|帮你记下|已记|已保存|已添加|已安排|会提醒|记上了"
+
+    static func unsavedReply(_ body: String) -> String {
+        let promise = body.range(of: self.confirmation, options: .regularExpression)
+        var kept = body
+        if let promise {
+            let prefix = body[..<promise.lowerBound]
+            kept = prefix.lastIndex(where: { "。！？\n".contains($0) }).map { String(prefix[...$0]) } ?? ""
+            kept = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if ["", "好", "好的", "收到", "没问题"].contains(kept.trimmingCharacters(in: CharacterSet(charactersIn: "。！，"))) { return "没记上。" }
+        return promise == nil ? kept : kept + "\n没记上。"
+    }
+
     static func visible(_ text: String, streaming: Bool = false) -> String {
         var body = text
         for tag in ["<todo", "</todo", "<remember", "</remember"] {
@@ -28,7 +42,7 @@ enum PhoneLocal {
                 break
             }
         }
-        if streaming, let match = body.range(of: "记下|记好|记住了|已记|已保存|已添加|已安排|会提醒|记上了", options: .regularExpression) {
+        if streaming, let match = body.range(of: self.confirmation, options: .regularExpression) {
             body = String(body[..<match.lowerBound])
         }
         return body.trimmingCharacters(in: .whitespacesAndNewlines)
