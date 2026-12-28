@@ -36,6 +36,6 @@ jobs:
       - name: Lint and format of the touched files
         if: ${{ !cancelled() && matrix.side == 'branch' }}
         run: |
-          files="ui/src/lib/chat/history-dom-index.ts ui/src/lib/chat/history-dom-index.test.ts ui/src/lib/cle-signature/signature-geometry.ts ui/src/lib/cle-signature/cle-signature.test.ts ui/src/pages/chat/chat-view.test.ts ui/src/pages/chat/checkpoint-helpers.ts ui/src/pages/chat/message-actions-helpers.ts ui/src/pages/chat/session-cards.ts ui/src/pages/chat/session-card-runtime.ts ui/src/pages/chat/components/chat-composer.ts ui/src/pages/chat/components/chat-message.ts"
+          files="ui/src/lib/chat/history-dom-index.ts ui/src/lib/chat/history-dom-index.test.ts ui/src/lib/cle-signature/signature-geometry.ts ui/src/lib/cle-signature/cle-signature.test.ts ui/src/pages/chat/chat-view.test.ts ui/src/pages/chat/checkpoint-helpers.ts ui/src/pages/chat/message-actions-helpers.ts ui/src/pages/chat/session-cards.ts ui/src/pages/chat/session-card-runtime.ts ui/src/pages/chat/components/chat-composer.ts ui/src/pages/chat/components/chat-message.ts ui/src/lib/cle-signature/stage-controller.ts"
           pnpm exec oxfmt --check --threads=1 $files || { pnpm exec oxfmt --write --threads=1 $files; git diff; exit 1; }
           pnpm exec oxlint $files
