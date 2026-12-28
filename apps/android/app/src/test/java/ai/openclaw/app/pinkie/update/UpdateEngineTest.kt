@@ -1,6 +1,11 @@
 package ai.openclaw.app.pinkie.update
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -20,6 +25,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.system.measureTimeMillis
 
 internal val CERT = "ab".repeat(32)
 
@@ -42,6 +49,7 @@ class UpdateEngineTest {
   private var manifestReply: () -> MockResponse = { MockResponse().setBody(manifest(apk)) }
   private var cutAfter = -1
   private var honourRange = true
+  private var stall = false
   private val ranges = mutableListOf<String?>()
 
   private lateinit var routes: UpdateRoutes
@@ -63,6 +71,8 @@ class UpdateEngineTest {
             .setResponseCode(if (from > 0) 206 else 200)
             .apply { if (from > 0) setHeader("Content-Range", "bytes $from-${served.size - 1}/${served.size}") }
             .setBody(Buffer().write(body))
+            // The first piece at once, then nothing for a while: a network that stops.
+            .apply { if (stall) throttleBody(64L * 1024, 4, TimeUnit.SECONDS) }
         }
       }
     server.start()
@@ -162,6 +172,26 @@ class UpdateEngineTest {
     assertArrayEquals(apk, download().readBytes())
     assertEquals("bytes=100000-", ranges.last())
   }
+
+  @Test
+  fun cancellingAStalledDownloadStopsAtOnceAndKeepsWhatArrived() =
+    runBlocking {
+      stall = true
+      var arrived = 0L
+      val job = launch(Dispatchers.Default) { engine.download(update(), folder.root, null) { arrived = it } }
+      withTimeout(10_000) {
+        while (arrived < 64 * 1024) delay(10)
+      }
+      val took = measureTimeMillis { job.cancelAndJoin() }
+      assertTrue("waited $took ms for the stalled read", took < 2_000)
+      assertTrue(
+        folder.root
+          .listFiles()
+          .orEmpty()
+          .single()
+          .length() >= 64 * 1024,
+      )
+    }
 
   @Test
   fun aServerIgnoringTheRangeStartsOverCleanly() {

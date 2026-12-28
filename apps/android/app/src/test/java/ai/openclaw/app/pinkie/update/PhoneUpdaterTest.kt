@@ -220,7 +220,7 @@ class PhoneUpdaterTest {
     val updater = updater().checked()
     updater.onFront(true)
     updater.start()
-    assertEquals(UpdateProblem.SIGNATURE, updater.awaitStep<UpdateStep.Failed>().problem)
+    assertEquals(UpdateProblem.WRONG_KEY, updater.awaitStep<UpdateStep.Failed>().problem)
     assertTrue(handed.isEmpty())
     assertTrue(File(folder.root, "updates").listFiles().orEmpty().isEmpty())
   }
@@ -252,6 +252,6 @@ class PhoneUpdaterTest {
     assertEquals(UpdateProblem.WRONG_PACKAGE, judge(good.copy(packageName = "other.app")))
     assertEquals(UpdateProblem.OLDER, judge(good.copy(versionCode = OLD)))
     assertEquals(UpdateProblem.DAMAGED, judge(good.copy(versionCode = NEW + 1)))
-    assertEquals(UpdateProblem.SIGNATURE, judge(good.copy(signers = setOf("new"), lineage = setOf("new"))))
+    assertEquals(UpdateProblem.WRONG_KEY, judge(good.copy(signers = setOf("new"), lineage = setOf("new"))))
   }
 }

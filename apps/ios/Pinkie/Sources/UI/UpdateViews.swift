@@ -93,8 +93,7 @@ struct UpdateRow: View {
                     PocketGlyph("chevron.right", 16).foregroundStyle(Glass.inkSoft)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(16)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

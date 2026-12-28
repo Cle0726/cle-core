@@ -26,7 +26,7 @@ internal fun judgeApk(
     candidate.packageName != installed.packageName -> UpdateProblem.WRONG_PACKAGE
     candidate.versionCode <= installed.versionCode -> UpdateProblem.OLDER
     candidate.versionCode != expected.versionCode -> UpdateProblem.DAMAGED
-    !sameSigner(installed, candidate.signers, candidate.lineage) -> UpdateProblem.SIGNATURE
+    !sameSigner(installed, candidate.signers, candidate.lineage) -> UpdateProblem.WRONG_KEY
     else -> null
   }
 

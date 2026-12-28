@@ -1,14 +1,18 @@
 package ai.openclaw.app.pinkie.update
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 
 private const val MANIFEST_LIMIT = 64L * 1024
 private const val MANIFEST_WAIT_MS = 15_000L
@@ -28,7 +32,10 @@ internal enum class UpdateProblem(
   INTERRUPTED("下载中断，重试会接着下"),
   DAMAGED("安装包校验没通过，已删除"),
   NO_SPACE("手机空间不够，清理后再试"),
-  SIGNATURE("签名和当前安装的不一致，不能覆盖安装。卸载重装会清空本机数据"),
+
+  /** The app on this phone was signed with another key: the old test builds. Nothing can go over it. */
+  SIGNATURE("装的是旧签名版本，要先卸载再装新版，本机数据会清空"),
+  WRONG_KEY("安装包签名和当前 App 不一致，已删除"),
   WRONG_PACKAGE("安装包不是 Pinkie，已删除"),
   OLDER("安装包不比现在的版本新，已删除"),
   INSTALL_ABORTED("安装已取消"),
@@ -142,6 +149,8 @@ internal class UpdateEngine(
           part.delete()
           problem = UpdateProblem.DAMAGED
         } catch (_: IOException) {
+          // A cancelled download ends here too; that is not a problem to report.
+          ensureActive()
           if (dir.usableSpace < SPARE_BYTES / 8) throw UpdateFailure(UpdateProblem.NO_SPACE)
           if (problem != UpdateProblem.DAMAGED) problem = if (part.length() > 0) UpdateProblem.INTERRUPTED else UpdateProblem.OFFLINE
         }
@@ -159,33 +168,48 @@ internal class UpdateEngine(
     if (have == update.size) return
     val headers = if (have > 0) mapOf("Range" to "bytes=$have-") else emptyMap()
     withContext(Dispatchers.IO) {
-      client.getChecked(routes, route.assetUrl(update.version, update.file), headers).use { response ->
-        val from =
-          when {
-            response.code == 200 -> 0L
-            response.code == 206 && have > 0 && response.header("Content-Range")?.startsWith("bytes $have-") == true -> have
-            else -> {
-              if (response.code == 416) part.delete()
-              throw IOException("HTTP ${response.code}")
-            }
-          }
-        RandomAccessFile(part, "rw").use { out ->
-          out.setLength(from)
-          out.seek(from)
-          onProgress(from)
-          val input = response.body.byteStream()
-          val buffer = ByteArray(64 * 1024)
-          var total = from
-          while (true) {
-            ensureActive()
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > update.size) throw Oversized()
-            out.write(buffer, 0, read)
-            onProgress(total)
+      // A read waiting on a stalled network does not notice cancellation; closing its call wakes it.
+      val current = AtomicReference<Call?>()
+      val guard =
+        launch {
+          try {
+            awaitCancellation()
+          } finally {
+            current.get()?.cancel()
           }
         }
+      try {
+        client.getChecked(routes, route.assetUrl(update.version, update.file), headers, current::set).use { response ->
+          val from =
+            when {
+              response.code == 200 -> 0L
+              response.code == 206 && have > 0 && response.header("Content-Range")?.startsWith("bytes $have-") == true -> have
+              else -> {
+                if (response.code == 416) part.delete()
+                throw IOException("HTTP ${response.code}")
+              }
+            }
+          RandomAccessFile(part, "rw").use { out ->
+            out.setLength(from)
+            out.seek(from)
+            onProgress(from)
+            val input = response.body.byteStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = from
+            while (true) {
+              ensureActive()
+              val read = input.read(buffer)
+              if (read < 0) break
+              total += read
+              if (total > update.size) throw Oversized()
+              out.write(buffer, 0, read)
+              onProgress(total)
+            }
+          }
+        }
+      } finally {
+        current.set(null)
+        guard.cancel()
       }
     }
   }

@@ -77,13 +77,16 @@ internal suspend fun OkHttpClient.getChecked(
   routes: UpdateRoutes,
   url: String,
   headers: Map<String, String> = emptyMap(),
+  onCall: (Call) -> Unit = {},
 ): Response {
   var next = url.toHttpUrlOrNull() ?: throw ForeignRedirect()
   repeat(6) {
     if (!routes.allows(next)) throw ForeignRedirect()
     val request = Request.Builder().url(next).header("User-Agent", "SuperPinkie-Android")
     headers.forEach { (name, value) -> request.header(name, value) }
-    val response = newCall(request.build()).await()
+    val call = newCall(request.build())
+    onCall(call)
+    val response = call.await()
     if (response.code !in setOf(301, 302, 303, 307, 308)) return response
     val location = response.header("Location")
     response.close()

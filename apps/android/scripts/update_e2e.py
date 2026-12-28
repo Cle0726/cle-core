@@ -30,7 +30,7 @@ PREFS = f'{DATA}/shared_prefs/pinkie.update.xml'
 CERT = (packages / 'cert.txt').read_text().strip()
 NOTES = ['首页和聊天更顺手', '课表会自己刷新', '修好了几处闪退']
 SAID = 'before-the-update'
-COMPOSER = '让 Pinkie 做点什么'
+COMPOSER = '(和碧琪聊聊…|让 Pinkie 做点什么)'
 
 release = pathlib.Path(tempfile.mkdtemp())
 stand = stand_in.Stand(release)
@@ -47,14 +47,14 @@ def sh(*args, **kw):
     return adb('shell', *args, **kw)
 
 
-def publish(version, code, apk):
+def publish(version, code, apk, certs=(CERT,)):
     """What the release page offers from now on."""
     for old in release.iterdir():
         old.unlink()
     name = f'super-pinkie-android-{version}.apk'
     shutil.copy(packages / apk, release / name)
     data = (release / name).read_bytes()
-    android = {'versionCode': code, 'file': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'certs': [CERT]}
+    android = {'versionCode': code, 'file': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'certs': list(certs)}
     (release / 'phone-latest.json').write_text(json.dumps({'schema': 1, 'version': version, 'notes': NOTES, 'android': android}, ensure_ascii=False))
     return len(data)
 
@@ -216,10 +216,22 @@ publish('2.5.60', 2032005060, 'other-key.apk')
 start()
 wait('^新版本 2.5.60$', 60)
 press('^更新$')
-wait('签名和当前安装的不一致', 90)
+wait('签名和当前 App 不一致', 90)
 shot('4-other-key-refused')
 assert version() == '2.5.59'
 print('a package signed with another key is refused', flush=True)
+
+# A release signed with a key this phone's app was not: what the old test builds will meet.
+forget_updates()
+publish('2.5.60', 2032005060, 'new.apk', certs=('ab' * 32,))
+stand.asked.clear()
+start()
+wait('^新版本 2.5.60$', 60)
+press('^更新$')
+wait('要先卸载再装新版', 30)
+shot('4b-old-signature')
+assert not stand.asked, 'it fetched a package that could never install'
+print('an old signature is said before anything is fetched', flush=True)
 
 # The real upgrade, in the dark, filmed.
 forget_updates()
@@ -282,7 +294,9 @@ wait('^新版本 2.5.61$', 60)
 press('^以后再说$')
 absent('^新版本', 4)
 stop()
-sh('sed', '-i', '/name="checkedAt"/d;/name="triedAt"/d', PREFS)
+# Written back in place, so the file stays the app's own.
+kept = ''.join(line for line in sh('cat', PREFS).splitlines(keepends=True) if 'checkedAt' not in line and 'triedAt' not in line)
+subprocess.run(['adb', 'shell', f'cat > {PREFS}'], input=kept.encode(), check=True, timeout=60)
 start()
 wait(SAID, 60)
 absent('^新版本', 8)

@@ -325,7 +325,7 @@ internal fun UpdateRow(modifier: Modifier = Modifier) {
             asked = true
             updater.check(manual = true)
           }
-        }.padding(horizontal = 16.dp, vertical = 14.dp),
+        }.padding(16.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
