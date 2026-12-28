@@ -188,6 +188,15 @@ class LetterPagesTest {
   }
 
   @Test
+  fun updateReminderUsesFullDisplacementEvenWhenOnlyTheReleaseMoves() {
+    assertTrue(dismissUpdate(-120f, 0f))
+    assertTrue(dismissUpdate(-36f, 0f))
+    assertTrue(dismissUpdate(-12f, -1100f))
+    assertFalse(dismissUpdate(-12f, 0f))
+    assertFalse(dismissUpdate(0f, -1100f))
+  }
+
+  @Test
   fun parcelTiesAtCompletionAndOpensForInstallation() {
     assertEquals(0.5f, wrapFraction(UpdateStep.Downloading(50), 100))
     assertEquals(1f, wrapFraction(UpdateStep.Ready, 100))

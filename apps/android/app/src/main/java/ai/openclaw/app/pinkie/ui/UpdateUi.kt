@@ -25,9 +25,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +71,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,13 +92,22 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val updateBannerTop = 66.dp
 internal val LocalUpdateHeight = compositionLocalOf { 0.dp }
 
 internal fun chatHeaderHeight(banner: Dp): Dp = maxOf(80.dp, updateBannerTop + banner)
+
+internal fun dismissUpdate(
+  liftDp: Float,
+  velocityPx: Float,
+): Boolean = liftDp <= -36f || (liftDp < 0f && velocityPx < -900f)
 
 private val LocalUpdateOrigin = compositionLocalOf<(GrowFrom) -> Unit> { {} }
 
@@ -165,8 +176,8 @@ private fun UpdateBanner(
     // few events long, and it has to have its distance when it is let go.
     val point = LocalUpdateOrigin.current
     var place by remember { mutableStateOf(Rect.Zero) }
-    var lifted by remember { mutableFloatStateOf(0f) }
-    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
+    val dismissible = step == UpdateStep.Idle || step is UpdateStep.Failed
+    var lifted by remember(update.versionCode, dismissible) { mutableFloatStateOf(0f) }
     Column(
       modifier =
         Modifier
@@ -174,19 +185,49 @@ private fun UpdateBanner(
           // Below the page's own top bar, whose buttons stay usable.
           .padding(start = 12.dp, end = 12.dp, top = updateBannerTop)
           .onSizeChanged { onHeight(it.height) }
-          // Follows the finger upwards; let go early and it comes back.
-          .draggable(
-            rememberDraggableState { delta -> lifted = (lifted + delta).coerceAtMost(0f) },
-            Orientation.Vertical,
-            onDragStopped = { velocity ->
-              val dismissible = step == UpdateStep.Idle || step is UpdateStep.Failed
-              if (dismissible && (lifted < -threshold || velocity < -900f)) {
-                updater.later()
-              } else {
-                animate(lifted, 0f, velocity, spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
+          // Count displacement from the original touch through release, even when a
+          // slow display coalesces the intermediate motion into the last event.
+          .pointerInput(update.versionCode, dismissible) {
+            coroutineScope {
+              var settle: Job? = null
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                settle?.cancel()
+                val start = lifted
+                val tracker = VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                var dragging = false
+                var dismissed = false
+                try {
+                  while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val finger = event.changes.singleOrNull { it.id == down.id } ?: break
+                    if (finger.isConsumed || event.changes.size != 1) break
+                    val delta = finger.position - down.position
+                    tracker.addPosition(finger.uptimeMillis, finger.position)
+                    if (!dragging && abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) > abs(delta.x)) dragging = true
+                    if (dragging) {
+                      finger.consume()
+                      lifted = (start + delta.y).coerceAtMost(0f)
+                    }
+                    if (!finger.pressed) {
+                      if (dragging && dismissible && dismissUpdate(lifted / density, tracker.calculateVelocity().y)) {
+                        dismissed = true
+                        updater.later()
+                      }
+                      break
+                    }
+                  }
+                } finally {
+                  if (!dismissed && lifted != 0f) {
+                    settle = launch {
+                      animate(lifted, 0f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
+                    }
+                  }
+                }
               }
-            },
-          )
+            }
+          }
           // Keep the gesture target stationary while the paper moves under the finger.
           .offset { IntOffset(0, lifted.roundToInt()) }
           .fillMaxWidth()
