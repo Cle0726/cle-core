@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import android.graphics.BlurMaskFilter
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -24,26 +25,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 // Depth for the whole app: what floats casts two soft shadows and catches a thread of light on top.
@@ -63,6 +69,56 @@ internal enum class Lift(
   Resting(near = 4.dp, far = 26.dp, drop = 9.dp, weight = 1.1f),
   Raised(near = 8.dp, far = 46.dp, drop = 18.dp, weight = 1.7f),
 }
+
+/** A shadow blurred once into a small picture, and where it lies. */
+private class CastShadow(
+  val image: ImageBitmap,
+  val at: IntOffset,
+  val size: IntSize,
+  val alpha: Float,
+)
+
+/**
+ * Blurs [path] in software at low resolution. Asking the GPU to blur a path (setShadowLayer) takes the
+ * whole emulator down when the home page appears, and would blur again on every frame.
+ */
+private fun castShadow(
+  path: android.graphics.Path,
+  size: Size,
+  blur: Float,
+  down: Float,
+  shade: Color,
+  alpha: Float,
+): CastShadow {
+  val radius = blur.coerceAtLeast(0.5f)
+  // Six pixels of blur stay smooth when stretched back; more only costs memory.
+  val scale = (6f / radius).coerceAtMost(0.5f)
+  val pad = radius * 2f
+  val width = size.width + pad * 2f
+  val height = size.height + pad * 2f
+  val picture = createBitmap(ceil(width * scale).toInt().coerceAtLeast(1), ceil(height * scale).toInt().coerceAtLeast(1))
+  val paint =
+    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+      color = shade.copy(alpha = 1f).toArgb()
+      maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
+    }
+  android.graphics.Canvas(picture).apply {
+    scale(picture.width / width, picture.height / height)
+    translate(pad, pad)
+    drawPath(path, paint)
+  }
+  return CastShadow(
+    image = picture.asImageBitmap(),
+    at = IntOffset((-pad).roundToInt(), (down - pad).roundToInt()),
+    size = IntSize(width.roundToInt(), height.roundToInt()),
+    alpha = alpha.coerceIn(0f, 1f),
+  )
+}
+
+private fun DrawScope.drawCast(
+  shadow: CastShadow,
+  strength: Float = 1f,
+) = drawImage(shadow.image, dstOffset = shadow.at, dstSize = shadow.size, alpha = shadow.alpha * strength.coerceIn(0f, 1f))
 
 /** The two shadows of [level] under [shape]. Moving between levels is animated. */
 @Composable
@@ -84,18 +140,13 @@ internal fun Modifier.lift(
     val cast = inside.asAndroidPath()
     val layers =
       listOf(
-        Triple(near.toPx(), 1.dp.toPx(), (if (dark) 0.30f else 0.07f) * weight),
-        Triple(far.toPx(), drop.toPx(), (if (dark) 0.38f else 0.11f) * weight),
-      ).map { (blur, down, alpha) ->
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-          color = android.graphics.Color.TRANSPARENT
-          setShadowLayer(blur.coerceAtLeast(0.1f), 0f, down, shade.copy(alpha = alpha.coerceIn(0f, 1f)).toArgb())
-        }
-      }
+        castShadow(cast, size, near.toPx(), 1.dp.toPx(), shade, (if (dark) 0.30f else 0.07f) * weight),
+        castShadow(cast, size, far.toPx(), drop.toPx(), shade, (if (dark) 0.38f else 0.11f) * weight),
+      )
     onDrawBehind {
       // Only outside the shape: a see-through surface must not show its own shadow.
       clipPath(inside, ClipOp.Difference) {
-        drawIntoCanvas { canvas -> layers.forEach { canvas.nativeCanvas.drawPath(cast, it) } }
+        layers.forEach { drawCast(it) }
       }
     }
   }
@@ -164,18 +215,18 @@ internal fun Modifier.keycap(
   return drawWithCache {
     val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
     val cast = face.asAndroidPath()
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.TRANSPARENT }
     val thick = depth.toPx()
+    val standing = castShadow(cast, size, 16.dp.toPx(), thick + 6.dp.toPx(), shade, strength)
+    val pressed = castShadow(cast, size, 4.dp.toPx(), thick, shade, strength)
     onDrawWithContent {
       if (!enabled) {
         drawContent()
         return@onDrawWithContent
       }
       val down = sunk.value
-      val wide = (16.dp.toPx() * (1f - 0.75f * down)).coerceAtLeast(0.1f)
-      paint.setShadowLayer(wide, 0f, thick + 6.dp.toPx() * (1f - down).coerceAtLeast(0f), shade.copy(alpha = strength).toArgb())
       clipPath(face, ClipOp.Difference) {
-        drawIntoCanvas { it.nativeCanvas.drawPath(cast, paint) }
+        drawCast(standing, 1f - down)
+        drawCast(pressed, down)
       }
       translate(top = thick) { drawPath(face, edge) }
       translate(top = thick * down) { this@onDrawWithContent.drawContent() }
