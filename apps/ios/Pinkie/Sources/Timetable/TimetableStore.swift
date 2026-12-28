@@ -56,7 +56,7 @@ final class TimetableStore {
 @MainActor
 enum ClassReminders {
     static let prefix = "class-"
-    static let limit = 56
+    static let limit = 36
     private static var working: Task<Void, Never>?
 
     static func schedule(_ timetable: Timetable) {
@@ -114,6 +114,6 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        done(Self.isOurs(notification.request.identifier) ? [.banner, .list, .sound] : [])
+        done(Self.isOurs(notification.request.identifier) || notification.request.identifier.hasPrefix("todo-") ? [.banner, .list, .sound] : [])
     }
 }

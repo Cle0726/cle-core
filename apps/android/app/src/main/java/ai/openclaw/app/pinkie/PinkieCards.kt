@@ -92,13 +92,21 @@ class PinkieCards(
   // Answered from this phone. A list that was already on its way must not bring one back.
   private val answered = ConcurrentHashMap.newKeySet<String>()
 
+  internal var filterNotice: (PinkieCard) -> PinkieCard? = { it }
+
   suspend fun refresh() {
-    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
+    _waiting.value =
+      json
+        .decodeFromString<Listed>(call("pinkie.cards.list", "{}"))
+        .cards
+        .filter { it.isWaiting && it.id !in answered }
+        .mapNotNull { if (it.isNotice) filterNotice(it) else it }
   }
 
   // Forget the display, not the setting on the host. An old response must not cross devices.
   @Synchronized
   fun invalidateTrust() {
+    _waiting.value = emptyList()
     trustEpoch++
     _fullTrust.value = null
   }

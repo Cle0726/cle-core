@@ -1,0 +1,42 @@
+import Foundation
+import Testing
+@testable import Pinkie
+
+@MainActor
+struct PhoneTodosTests {
+    @Test func localCalendar() throws {
+        var calendar = Calendar.gregorian
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        #expect(throws: PinkieProblem.self) { try TodoTime.parse("2027-03-14 02:30", calendar: calendar) }
+        let day = try TodoTime.parse("2027-03-14", calendar: calendar).0
+        let reminders = TodoTime.reminders(day, false, 0, calendar: calendar)
+        #expect(reminders.map { TodoTime.formatter(true, calendar).string(from: TodoTime.date($0)) } == ["2027-03-13 20:00", "2027-03-14 09:00"])
+        let midnight = try TodoTime.parse("2027-01-01 00:00", calendar: calendar).0
+        #expect(TodoTime.formatter(true, calendar).string(from: TodoTime.date(midnight - 60000)) == "2026-12-31 23:59")
+    }
+
+    @Test func marksScopeAndInterruptedSync() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PhoneTodos(now: { 1 })
+        store.bind(dir)
+        for mark in ["<todo>", "</todo>", "<remember>", "</remember>"] {
+            for n in 1...mark.count { #expect(PhoneLocal.visible("好" + mark.prefix(n)) == "好") }
+        }
+        #expect(store.keepFrom("记下了。\n<todo>{}</todo>") == "没记上。")
+        #expect(store.keepFrom("好\n<todo>{\"title\":\"作业\"}</todo>") == "好")
+        let id = try #require(store.items.first?.id)
+        await store.sync { _, _, _ in throw CancellationError() }
+        store.bind(nil)
+        #expect(store.items.isEmpty)
+        store.bind(dir)
+        let removed = try #require(try store.remove(id))
+        #expect(store.items.isEmpty)
+        #expect(try store.undo(removed))
+        #expect(store.items.first?.title == "作业")
+        let list = Data(#"{"items":[{"id":"one","title":"作业","note":"","due":0,"timed":false,"doneAt":0,"remind":[]}],"done":[]}"#.utf8)
+        for _ in 0..<2 { await store.sync { _, _, _ in list } }
+        #expect(store.items.count == 1)
+        #expect(store.items.first?.remoteId == "one")
+    }
+}
