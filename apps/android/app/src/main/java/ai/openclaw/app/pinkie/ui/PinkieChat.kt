@@ -313,12 +313,13 @@ private fun Messages(
   val outbox by viewModel.chatOutboxItems.collectAsState()
   val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
   LaunchedEffect(posts, messages) { draft.posts.reconcile(posts, viewModel.chatMessages.value) }
+  val rows = remember(messages, posts) { mergePhonePosts(messages.filter(::showsSomething), posts) }
+  val visible = rememberReplyRows(flights, rows, streaming, running)
   val timeline =
-    remember(messages, posts, running, tools, streaming, outbox, sessionKey, mainKey) {
-      val rows = mergePhonePosts(messages.filter(::showsSomething), posts)
-      val built = buildChatTimeline(rows, running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
+    remember(visible, running, tools, outbox, sessionKey, mainKey) {
+      val built = buildChatTimeline(visible.messages, running, tools, visible.stream, outboxItemsForSession(outbox, sessionKey, mainKey))
       // There is one reply slot, including while tools or the first words take over.
-      val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (!streaming.isNullOrBlank() || tools.isNotEmpty()) }
+      val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (visible.stream != null || tools.isNotEmpty()) }
       built.copy(items = items, readAnchorIndex = built.latestContentIndex)
     }
   val haptic = LocalHapticFeedback.current
