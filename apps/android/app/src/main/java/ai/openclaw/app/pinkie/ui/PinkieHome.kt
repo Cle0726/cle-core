@@ -130,7 +130,7 @@ internal fun HomeScreen(
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by rememberSaveable { mutableStateOf(false) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
-  val deck = rememberDeck(tab) { tab = it }
+  val deck = rememberDeck({ tab }) { tab = it }
   val member by app.pinkie.membership.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
   // The user closed the small window for this piece of work; the next one shows it again.

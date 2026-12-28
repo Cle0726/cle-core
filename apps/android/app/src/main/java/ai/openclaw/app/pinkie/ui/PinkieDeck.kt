@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -41,13 +42,15 @@ internal val LocalDeck = compositionLocalOf<Deck?> { null }
 
 @Composable
 internal fun rememberDeck(
-  selected: HomeTab,
+  selected: () -> HomeTab,
   select: (HomeTab) -> Unit,
 ): Deck {
   val scope = rememberCoroutineScope()
   val haptics = LocalHapticFeedback.current
-  val deck = remember { Deck(selected, scope, select) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
-  LaunchedEffect(selected) { deck.select(selected) }
+  val deck = remember { Deck(selected(), scope, select) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+  // A reversal can update the saved tab twice before a frame commits. Never replay
+  // an older composition's destination over the new gesture.
+  LaunchedEffect(deck) { snapshotFlow { selected() }.collect { deck.select(selected()) } }
   return deck
 }
 

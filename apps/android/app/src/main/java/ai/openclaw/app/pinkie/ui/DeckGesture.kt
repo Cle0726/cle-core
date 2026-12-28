@@ -48,6 +48,7 @@ internal fun deckTarget(
   position: Float,
   velocity: Float,
 ): Int {
+  if (abs(position - start) >= 1f) return position.roundToInt().coerceIn(0, HomeTab.entries.lastIndex)
   val projected = position + velocity.coerceIn(-4f, 4f) * 0.14f
   val page =
     when {
@@ -227,7 +228,8 @@ internal fun Modifier.deckGesture(
           deck.drawerVelocity = speed / DRAWER_WIDTH
           if (!released || deckTarget(0, amount, deck.drawerVelocity) != 1) drawer?.invoke(false)
           deck.drawer = null
-        } else if (released) {
+        } else if (axis == DeckAxis.Page) {
+          // On cancellation, settle from the last sample instead of reviving the interrupted spring.
           deck.settle(HomeTab.entries[deckTarget(start, deck.position, -speed)], -speed)
         } else if (deck.position != deck.selected.ordinal.toFloat()) {
           deck.settle(deck.selected, 0f)

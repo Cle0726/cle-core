@@ -26,6 +26,15 @@ class DeckGestureTest {
   }
 
   @Test
+  fun catchingASpringCannotFlingBackPastTheFingerAtTheClamp() {
+    val caught = deckStretch(deckSample(1.61f, 740f, 1000f), 2)
+    assertEquals(1f, caught, 0f)
+    assertEquals(1, deckTarget(2, caught, 2f))
+    assertEquals(1, deckTarget(0, 1f, -2f))
+    assertEquals(1, deckTarget(2, 1.32f, 0f))
+  }
+
+  @Test
   fun sparseFlingUsesTheLiftCoordinateEvenIfVelocityHasExpired() {
     val move = deckSample(0f, -410f, 1080f)
     val up = deckSample(0f, -692f, 1080f)
