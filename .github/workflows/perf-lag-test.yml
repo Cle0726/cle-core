@@ -39,3 +39,9 @@ jobs:
           files="ui/src/lib/chat/history-dom-index.ts ui/src/lib/chat/history-dom-index.test.ts ui/src/lib/cle-signature/signature-geometry.ts ui/src/lib/cle-signature/cle-signature.test.ts ui/src/pages/chat/chat-view.test.ts ui/src/pages/chat/checkpoint-helpers.ts ui/src/pages/chat/message-actions-helpers.ts ui/src/pages/chat/session-cards.ts ui/src/pages/chat/session-card-runtime.ts ui/src/pages/chat/components/chat-composer.ts ui/src/pages/chat/components/chat-message.ts ui/src/lib/cle-signature/stage-controller.ts"
           pnpm exec oxfmt --check --threads=1 $files || { pnpm exec oxfmt --write --threads=1 $files; git diff; exit 1; }
           pnpm exec oxlint $files
+      - name: The two timing tests on their own, three times
+        if: ${{ !cancelled() }}
+        run: |
+          for i in 1 2 3; do
+            node scripts/run-vitest.mjs run --config test/vitest/vitest.ui.config.ts ui/src/pages/chat/composer-bang-boot.test.ts ui/src/pages/chat/components/chat-timeline-render.browser.test.ts 2>&1 | grep -E "Test Files|Tests |✓|×" | sed "s/^/round $i: /" || true
+          done
