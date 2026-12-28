@@ -83,6 +83,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -149,7 +150,7 @@ internal fun ChatPane(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
-  val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  val draft = (LocalContext.current.applicationContext as NodeApp).roomDrafts.of(sessionKey, mainKey)
   val touch = remember(sessionKey) { RibbonDrag() }
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
@@ -272,6 +273,7 @@ private fun Messages(
   }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
+  val places = (LocalContext.current.applicationContext as NodeApp).roomPlaces
   // Lines already there when the chat opened stay put; only new ones rise in.
   val seen = remember(sessionKey) { HashSet<Any>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
@@ -280,8 +282,14 @@ private fun Messages(
     if (!landed && !loading && timeline.items.isNotEmpty()) {
       seen.addAll(timeline.items.map(::chatTimelineItemKey))
       landed = true
-      reader.jumpToLatest()
+      // Left while reading further up: back to that line, not to the newest.
+      val place = places.of(sessionKey)
+      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.first, place.second)
     }
+  }
+  DisposableEffect(sessionKey) {
+    val state = reader.listState
+    onDispose { if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
   }
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -301,7 +309,7 @@ private fun Messages(
             is ChatTimelineItem.Message -> {
               MessageRow(item.message)
             }
-            is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
+            is ChatTimelineItem.StreamingAssistant -> RoomReply(item.text) { PinkieText(it, streaming = true) }
             is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
             is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
             // The tool row already says what is going on; takeover replaces assistant thinking.
@@ -446,7 +454,7 @@ private fun MessageRow(message: ChatMessage) {
     else ->
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         pictures.forEach { Picture(it) }
-        if (text.isNotEmpty()) PinkieText(text, streaming = false)
+        if (text.isNotEmpty()) RoomReply(text) { PinkieText(it, streaming = false) }
       }
   }
 }
@@ -731,16 +739,17 @@ private fun Composer(
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
   val app = LocalContext.current.applicationContext as NodeApp
-  val draft = app.pinkieDraft
+  val sessionKey by viewModel.chatSessionKey.collectAsState()
+  val mainKey by viewModel.mainSessionKey.collectAsState()
+  val draft = app.roomDrafts.of(sessionKey, mainKey)
   val input = draft.text
   val attachments = draft.files
   val resolver = app.contentResolver
-  val sessionKey by viewModel.chatSessionKey.collectAsState()
   val messages by viewModel.chatMessages.collectAsState()
   LaunchedEffect(messages) { draft.confirm(messages) }
   // Android may end the app while it is in the background; the words come back with the page.
-  var kept by rememberSaveable { mutableStateOf("") }
-  LaunchedEffect(Unit) {
+  var kept by rememberSaveable(sessionKey) { mutableStateOf("") }
+  LaunchedEffect(draft) {
     if (draft.text.isEmpty()) draft.text = kept
     snapshotFlow { draft.text }.collect { kept = it }
   }

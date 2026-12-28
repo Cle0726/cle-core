@@ -4,12 +4,21 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -52,6 +61,8 @@ internal fun RoomShell(
   directMode: Boolean,
   open: Boolean,
   onOpenChange: (Boolean) -> Unit,
+  /** The user went to a conversation from here; the chat page has to be the one showing. */
+  onWent: () -> Unit,
   footer: @Composable () -> Unit,
   page: @Composable () -> Unit,
 ) {
@@ -76,15 +87,17 @@ internal fun RoomShell(
     if (connected) quietly { app.pinkieRooms.refresh() }
   }
   // Looking at a chat reads it.
-  val unread = rooms.any { it.key == key && it.unread }
+  val unread = rooms.any { it.key == key && (it.unread || it.failed) }
   LaunchedEffect(key, unread, open) {
     if (unread && !open) quietly { app.pinkieRooms.read(key) }
   }
 
   val go: (String) -> Unit = { next ->
     onOpenChange(false)
+    onWent()
     viewModel.switchChatSession(next)
   }
+  val opened by rememberUpdatedState(go)
   val actions =
     remember(app, viewModel) {
       RoomActions(
@@ -92,8 +105,7 @@ internal fun RoomShell(
         create = { title ->
           val made = app.pinkieRooms.create(title)
           viewModel.refreshChatSessions(limit = 100)
-          onOpenChange(false)
-          viewModel.switchChatSession(made.key)
+          opened(made.key)
         },
         rename = { room, title -> app.pinkieRooms.rename(room, title) },
         archive = { app.pinkieRooms.archive(it) },
@@ -132,4 +144,20 @@ internal fun RoomShell(
       page = page,
     )
   }
+}
+
+/** The menu lives at the foot of the drawer while the corner button opens side chats. */
+@Composable
+internal fun RoomMenuRow(onClick: () -> Unit) {
+  Text(
+    "菜单",
+    style = MaterialTheme.typography.bodyLarge,
+    color = LocalGlass.current.ink,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(Radii.cell)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 16.dp),
+  )
 }

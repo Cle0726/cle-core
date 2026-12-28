@@ -55,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -99,8 +99,9 @@ internal class RoomActions(
 )
 
 /**
- * The drawer lies to the left of the page: opening pushes the page aside and dims it. It follows the
- * finger back, can be caught halfway, and the system back gesture closes it.
+ * The drawer lies to the left of the page: opening pushes the whole page aside, rounded and dimmed.
+ * It follows the finger back, can be caught halfway, and the system back gesture closes it.
+ * With animations removed the drawer only fades in over the page.
  */
 @Composable
 internal fun RoomDrawerHost(
@@ -115,23 +116,20 @@ internal fun RoomDrawerHost(
   val still = stillMotion()
   LaunchedEffect(open) {
     if (open) focus.clearFocus()
-    val goal = if (open) 1f else 0f
-    if (still) shown.snapTo(goal) else shown.animateTo(goal, Motion.travel(0.001f))
+    shown.animateTo(if (open) 1f else 0f, if (still) Motion.fade() else Motion.travel(0.001f))
   }
-  val out = open || shown.value > 0f
+  val out by remember { derivedStateOf { shown.value > 0f } }
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = minOf(maxWidth * 0.84f, 340.dp)
     val width = with(LocalDensity.current) { wide.toPx() }
+    val push = if (still) 0f else width
     Box(
       Modifier
         .fillMaxSize()
-        .graphicsLayer { translationX = width * shown.value }
-        .drawWithContent {
-          drawContent()
-          if (shown.value > 0f) drawRect(Color.Black.copy(alpha = 0.18f * shown.value.coerceIn(0f, 1f)))
-        }.then(if (open) Modifier.clearAndSetSemantics {} else Modifier),
+        .then(if (still) Modifier else Modifier.receded({ shown.value }, shift = width))
+        .then(if (open) Modifier.clearAndSetSemantics {} else Modifier),
     ) { page() }
-    if (out) {
+    if (open || out) {
       PredictiveBackHandler(enabled = open) { events ->
         try {
           events.collect { shown.snapTo(1f - it.progress * 0.4f) }
@@ -145,6 +143,7 @@ internal fun RoomDrawerHost(
         Modifier.draggable(
           rememberDraggableState { delta -> scope.launch { shown.snapTo((shown.value + delta / width).coerceIn(0f, 1f)) } },
           Orientation.Horizontal,
+          onDragStarted = { shown.stop() },
           onDragStopped = { speed ->
             if (speed < -600f || (speed < 600f && shown.value < 0.6f)) {
               onClose()
@@ -159,7 +158,7 @@ internal fun RoomDrawerHost(
       Box(
         Modifier
           .fillMaxSize()
-          .graphicsLayer { translationX = width * shown.value }
+          .graphicsLayer { translationX = push * shown.value }
           .then(drag)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "关闭子聊天列表", onClick = onClose),
       )
@@ -169,8 +168,8 @@ internal fun RoomDrawerHost(
           .width(wide)
           // Comes a little slower than the page leaves, so it reads as lying underneath.
           .graphicsLayer {
-            translationX = -size.width * 0.3f * (1f - shown.value)
-            alpha = (shown.value * 2f).coerceIn(0f, 1f)
+            translationX = if (still) 0f else -size.width * 0.3f * (1f - shown.value)
+            alpha = (if (still) shown.value else shown.value * 2f).coerceIn(0f, 1f)
           }.background(LocalGlass.current.base)
           .then(drag)
           .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },

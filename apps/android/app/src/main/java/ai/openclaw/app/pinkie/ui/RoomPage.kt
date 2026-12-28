@@ -4,17 +4,12 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,16 +32,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** The strip at the left edge that takes the back pull. */
-private val EDGE = 28.dp
-
 /**
- * A side chat is a page over the main one: it comes in from the right and leaves under the finger.
- * A pull can be caught again while the page is still on its way. [room] is null on the main chat.
+ * A side chat is a page over the main one: it comes in from the right, and the system back gesture
+ * carries it out under the finger. [room] is null on the main chat; [canBack] is false while
+ * something lies over the chat.
  */
 @Composable
 internal fun RoomPage(
   room: String?,
+  canBack: Boolean,
   onBack: () -> Unit,
   content: @Composable () -> Unit,
 ) {
@@ -76,7 +70,7 @@ internal fun RoomPage(
     back()
   }
   if (room != null) {
-    PredictiveBackHandler { events ->
+    PredictiveBackHandler(enabled = canBack) { events ->
       try {
         events.collect { away.snapTo(it.progress * 0.5f) }
         leave(0f)
@@ -92,23 +86,6 @@ internal fun RoomPage(
       Text("主对话", style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.inkSoft)
     }
     Box(Modifier.fillMaxSize().graphicsLayer { translationX = width * away.value }) { content() }
-    if (room != null) {
-      Box(
-        Modifier
-          .fillMaxHeight()
-          .width(EDGE)
-          .padding(top = 96.dp, bottom = 120.dp)
-          .draggable(
-            rememberDraggableState { delta -> scope.launch { away.snapTo((away.value + delta / width).coerceIn(0f, 1f)) } },
-            Orientation.Horizontal,
-            // Catches the page where it is, also while it is still moving.
-            onDragStarted = { away.stop() },
-            onDragStopped = { speed ->
-              if (speed > 800f || (speed > -800f && away.value > 0.4f)) leave(speed) else away.animateTo(0f, Motion.travel(0.001f))
-            },
-          ),
-      )
-    }
   }
 }
 

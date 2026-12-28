@@ -8,6 +8,7 @@ import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieSharedDraft
+import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
@@ -113,6 +114,11 @@ internal fun HomeScreen(
   var fullScreen by rememberSaveable { mutableStateOf(false) }
   var plans by rememberSaveable { mutableStateOf(false) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+  var drawer by rememberSaveable { mutableStateOf(false) }
+  val roomSupport by app.pinkieRooms.support.collectAsState()
+  // With the computer off the drawer still opens, to say side chats need it.
+  val roomsEntry = if (directMode) hasComputer else roomSupport == RoomSupport.Yes
+  val here = roomHere(app, viewModel, directMode)
   val deck = rememberDeck(tab) { tab = it }
   val member by app.pinkie.membership.collectAsState()
   val running by viewModel.pendingRunCount.collectAsState()
@@ -131,7 +137,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !plans && !fullScreen && tab == HomeTab.CHAT
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && !drawer && !plans && !fullScreen && tab == HomeTab.CHAT
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -146,6 +152,7 @@ internal fun HomeScreen(
       fullScreen = false
       takeOnOpen = false
       sheet = null
+      drawer = false
       tab = HomeTab.CHAT
       openCard = null
     }
@@ -204,53 +211,60 @@ internal fun HomeScreen(
           schedule = { NextClass(table) { app.timetable.shown.value = true } },
         )
       } else {
-        ChatPane(
-          activeDesk = activeDesk,
-          expanded = expanded,
-          onFold = foldDesk,
-          schedule = { NextClass(table) { app.timetable.shown.value = true } },
-          viewModel = viewModel,
-          cards = cards,
-          answers = app.pinkieCards,
-          behind = behind,
-          onOpenCard = { openCard = it },
-          notice = {
-            Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-              if (!connection.isConnected) {
-                Text(
-                  "电脑未在线 · 点此先用手机直连聊天",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = LocalGlass.current.ink,
-                  modifier =
-                    Modifier
-                      .clip(Radii.cell)
-                      .background(LocalGlass.current.glassFallback)
-                      .clickable { preferPhoneChat = true }
-                      .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-              }
-              member?.let { UsageNotice(it, behind) { plans = true } }
-            }
-          },
-          ongoing = running > 0 || live.working != null,
-          controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
-          onChats = { sheet = HomeSheet.SESSIONS },
-          onSchedule = { app.timetable.shown.value = true },
+        val roomKey by viewModel.chatSessionKey.collectAsState()
+        RoomPage(
+          room = roomKey.takeIf { here != null },
+          canBack = tab == HomeTab.CHAT && !drawer && sheet == null && openCard == null,
+          onBack = { here?.back?.invoke() },
         ) {
-          Desk(
-            live = app.liveScreen,
-            connected = connection.isConnected,
-            watching = watching && activeDesk,
+          ChatPane(
+            activeDesk = activeDesk,
             expanded = expanded,
-            task = if (running > 0) toolStatusLabel(tools) else null,
-            onSessions = { sheet = HomeSheet.SESSIONS },
             onFold = foldDesk,
-            onOpen = { fullScreen = true },
-            onTakeOver = {
-              takeOnOpen = true
-              fullScreen = true
+            schedule = { NextClass(table) { app.timetable.shown.value = true } },
+            viewModel = viewModel,
+            cards = cards,
+            answers = app.pinkieCards,
+            behind = behind,
+            onOpenCard = { openCard = it },
+            notice = {
+              Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!connection.isConnected) {
+                  Text(
+                    "电脑未在线 · 点此先用手机直连聊天",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalGlass.current.ink,
+                    modifier =
+                      Modifier
+                        .clip(Radii.cell)
+                        .background(LocalGlass.current.glassFallback)
+                        .clickable { preferPhoneChat = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                  )
+                }
+                member?.let { UsageNotice(it, behind) { plans = true } }
+              }
             },
-          )
+            ongoing = running > 0 || live.working != null,
+            controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
+            onChats = { sheet = HomeSheet.SESSIONS },
+            onSchedule = { app.timetable.shown.value = true },
+          ) {
+            Desk(
+              live = app.liveScreen,
+              connected = connection.isConnected,
+              watching = watching && activeDesk,
+              expanded = expanded,
+              task = if (running > 0) toolStatusLabel(tools) else null,
+              onSessions = { sheet = HomeSheet.SESSIONS },
+              onFold = foldDesk,
+              onOpen = { fullScreen = true },
+              onTakeOver = {
+                takeOnOpen = true
+                fullScreen = true
+              },
+            )
+          }
         }
       }
       // The other pages, side by side with the chat; the bar and the dock stay where they are.
@@ -305,6 +319,8 @@ internal fun HomeScreen(
         onScreen = { fullScreen = true },
         onComputers = onComputers,
         onMenu = { sheet = HomeSheet.MENU },
+        onRooms = if (roomsEntry) ({ drawer = true }) else null,
+        room = here,
       )
       if (activeDesk && !expanded && watching) {
         BoxWithConstraints(
@@ -394,7 +410,25 @@ internal fun HomeScreen(
     }
   }
   CompositionLocalProvider(LocalDeck provides deck) {
-    PageStack(page = cover, onBack = uncover, under = home) { shown ->
+    val beside: @Composable () -> Unit = {
+      RoomShell(
+        app = app,
+        viewModel = viewModel,
+        connected = connection.isConnected,
+        directMode = directMode,
+        open = drawer && roomsEntry,
+        onOpenChange = { drawer = it },
+        onWent = { tab = HomeTab.CHAT },
+        footer = {
+          RoomMenuRow {
+            drawer = false
+            sheet = HomeSheet.MENU
+          }
+        },
+        page = home,
+      )
+    }
+    PageStack(page = cover, onBack = uncover, under = beside) { shown ->
       when (shown) {
         HomeCover.SCREEN -> LiveFullScreen(live = app.liveScreen, takeOnOpen = takeOnOpen, onClose = uncover)
         HomeCover.PLANS -> member?.let { PlansScreen(member = it, link = app.pinkie, onClose = uncover) }
@@ -448,6 +482,9 @@ private fun HomeBar(
   onScreen: () -> Unit,
   onComputers: () -> Unit,
   onMenu: () -> Unit,
+  /** Opens the side chats; null where there are none, and the corner stays the menu. */
+  onRooms: (() -> Unit)?,
+  room: RoomHere?,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val sessions by viewModel.chatSessions.collectAsState()
@@ -475,7 +512,7 @@ private fun HomeBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    RoundButton(PocketGlyph.Menu, "菜单", behind, onClick = onMenu)
+    RoundButton(PocketGlyph.Menu, if (onRooms == null) "菜单" else "子聊天", behind, onClick = onRooms ?: onMenu)
     val pill = remember { MutableInteractionSource() }
     AnimatedContent(
       targetState = LocalDeck.current?.selected ?: HomeTab.CHAT,
@@ -488,6 +525,8 @@ private fun HomeBar(
         Box(Modifier.height(64.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
           Text(shownTab.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalGlass.current.ink)
         }
+      } else if (room != null) {
+        RoomTitle(room.name, room.state, room.back)
       } else {
         Column(
           modifier =

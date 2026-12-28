@@ -124,8 +124,8 @@ class PinkieRooms(
   /** The dot goes at once; the computer is told after. */
   suspend fun read(key: String) {
     val room = _rooms.value.firstOrNull { it.key == key } ?: return
-    if (!room.unread) return
-    _rooms.value = _rooms.value.map { if (it.key == key) it.copy(unread = false) else it }
+    if (!room.unread && !room.failed) return
+    _rooms.value = _rooms.value.map { if (it.key == key) it.copy(unread = false, state = if (it.failed) "idle" else it.state) else it }
     change(key, "read")
   }
 
