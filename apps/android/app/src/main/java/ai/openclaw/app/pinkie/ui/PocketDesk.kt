@@ -72,6 +72,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 
 internal fun latestPhoneTask(shelf: PocketShelf?): PhoneTask? {
@@ -369,7 +373,7 @@ internal fun PocketDeskContent(
               val count = shelf?.files?.count { it.run == turn.id } ?: 0
               Column(Modifier.padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-                  Text(turn.stage, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+                  Text(turn.stage.removeSuffix(" · 已结束").ifBlank { "任务" }, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
                   Text(taskTime(turn.since), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -442,7 +446,19 @@ internal fun stepSummary(
     else -> "已结束"
   }
 
-private fun taskTime(since: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(since))
+internal fun taskTime(
+  since: Long,
+  zone: ZoneId = ZoneId.systemDefault(),
+  today: LocalDate = LocalDate.now(zone),
+): String {
+  val at = Instant.ofEpochMilli(since).atZone(zone)
+  val clock = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+  return when (at.toLocalDate()) {
+    today -> clock
+    today.minusDays(1) -> "昨天 $clock"
+    else -> "${at.monthValue} 月 ${at.dayOfMonth} 日"
+  }
+}
 
 @Composable
 internal fun DeskBlank(
@@ -463,7 +479,13 @@ internal fun DeskBlank(
 private fun DeskEmpty(onReturn: () -> Unit) {
   val gold = stationeryGold()
   Column(
-    Modifier.fillMaxWidth().letterPaper(true).padding(vertical = 40.dp, horizontal = Space.L),
+    Modifier
+      .fillMaxWidth()
+      .background(sheetPaper().copy(alpha = 0.62f), Radii.paper)
+      .drawBehind {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        drawRoundRect(gold.copy(alpha = 0.55f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(Radii.PAPER.toPx()), style = Stroke(1.dp.toPx(), pathEffect = dash))
+      }.padding(vertical = 56.dp, horizontal = Space.L),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(Space.XL),
   ) {

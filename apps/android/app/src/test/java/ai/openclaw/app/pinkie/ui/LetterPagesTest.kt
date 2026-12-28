@@ -19,6 +19,16 @@ class LetterPagesTest {
   }
 
   @Test
+  fun taskTimesLeaveRoomForTheTitleAcrossLocalMidnight() {
+    val zone = java.time.ZoneId.of("Asia/Shanghai")
+    val today = java.time.LocalDate.of(2026, 12, 28)
+    val midnight = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    assertEquals("00:00", taskTime(midnight, zone, today))
+    assertEquals("昨天 23:59", taskTime(midnight - 1, zone, today))
+    assertEquals("12 月 26 日", taskTime(midnight - 86400001, zone, today))
+  }
+
+  @Test
   fun workOnlyMentionsFailuresWhenNeeded() {
     assertEquals("已经做了 3 步", stepSummary(3, 0, true))
     assertEquals("有 1 步没成", stepSummary(3, 1, false))
