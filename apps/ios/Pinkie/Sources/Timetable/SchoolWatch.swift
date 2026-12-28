@@ -108,6 +108,7 @@ final class SchoolWatch {
             if let fill = signIn.receive(origin, message) { site?.run(fill) }
             switch pageSays(message) {
             case "form" where signIn.stuck: end.yield(.signIn)
+            case "qr": end.yield(.signIn)
             case "clear" where there:
                 importing.begin(.nothing)
                 site?.run(script)

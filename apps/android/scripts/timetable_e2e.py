@@ -147,6 +147,20 @@ set_clock('030106302027.00')  # a Monday
 open_timetable()
 wait('^从学校导入$', 60)
 shot('1-empty')
+import_from(SITE + '/qr')
+wait('^微信扫码登录后自动导入$')
+time.sleep(3)  # longer than a page needs to count as signed in
+wait('^存二维码，去微信扫$')
+shot('0-scan')
+press('^存二维码，去微信扫$')
+wait('^没有找到微信')  # the emulator has none
+assert 'pinkie-signin' in sh('ls', '/sdcard/Pictures/Pinkie'), 'the code is not in the photos'
+fake_school.scanned.append(1)
+wait('^2026-2027$')
+print('ok: a code to scan is a sign-in, and the classes follow once it is scanned')
+
+fake_school.sessions.clear()
+open_timetable()
 import_from(SITE + fake_school.HOME)
 wait('教务系统登录')
 shot('2-school-sign-in')

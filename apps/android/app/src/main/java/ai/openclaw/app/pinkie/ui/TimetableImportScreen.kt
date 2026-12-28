@@ -11,6 +11,8 @@ import ai.openclaw.app.pinkie.timetable.SchoolVisit
 import ai.openclaw.app.pinkie.timetable.TimetableImport
 import ai.openclaw.app.pinkie.timetable.matching
 import ai.openclaw.app.pinkie.timetable.pageSays
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,10 +57,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -121,6 +126,9 @@ internal fun TimetableImportScreen(
   val visit = remember { SchoolVisit(app.schools) }
   var keep by remember { mutableStateOf(app.schools.keep) }
   var signedIn by remember { mutableStateOf(false) }
+  var scanning by remember { mutableStateOf(false) }
+  var trouble by remember { mutableStateOf<String?>(null) }
+  val scope = rememberCoroutineScope()
 
   fun read(asking: TimetableImport.Asking) {
     importing.begin(asking)
@@ -132,9 +140,18 @@ internal fun TimetableImportScreen(
       importing.receive(message)
       visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
       when (pageSays(message)) {
-        "form" -> signedIn = false
+        "form" -> {
+          signedIn = false
+          scanning = false
+        }
+        "qr" -> {
+          signedIn = false
+          scanning = true
+        }
         "clear" -> {
           signedIn = true
+          scanning = false
+          trouble = null
           if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
         }
       }
@@ -183,6 +200,8 @@ internal fun TimetableImportScreen(
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
             signedIn -> state.message ?: "正在读取课表…"
+            trouble != null -> trouble.orEmpty()
+            scanning -> "微信扫码登录后自动导入"
             else -> "登录后自动导入"
           }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft, maxLines = 2)
@@ -190,6 +209,23 @@ internal fun TimetableImportScreen(
           SwitchRow("保持登录", on = keep, enabled = true) {
             keep = it
             app.schools.keep = it
+          }
+        }
+        if (scanning) {
+          MainPill(text = "存二维码，去微信扫", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) {
+            scope.launch {
+              trouble =
+                if (!page.saveCode()) {
+                  "二维码没有存成功，请截屏后用微信扫"
+                } else {
+                  try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "weixin://".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "在微信「扫一扫」里从相册选二维码"
+                  } catch (_: ActivityNotFoundException) {
+                    "没有找到微信，二维码已存到相册"
+                  }
+                }
+            }
           }
         }
         // Pages that did not give the classes by themselves: the user opens the right one and asks again.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What signin.js tells about the page: "form", "clear" or "signin".
+/// What signin.js tells about the page: "form", "qr", "clear" or "signin".
 func pageSays(_ message: String) -> String? { ((try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any])?["action"] as? String }
 
 /// What the user signed in to a school's site with. `works` is false from an attempt until the school lets them in.

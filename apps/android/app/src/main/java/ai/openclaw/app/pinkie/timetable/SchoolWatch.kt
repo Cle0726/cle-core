@@ -137,6 +137,7 @@ class SchoolWatch(
         signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
         when (pageSays(message)) {
           "form" -> if (signIn.stuck) ended.complete(Visit.SignIn)
+          "qr" -> ended.complete(Visit.SignIn)
           "clear" ->
             if (there) {
               importing.begin(TimetableImport.Asking.Nothing)
