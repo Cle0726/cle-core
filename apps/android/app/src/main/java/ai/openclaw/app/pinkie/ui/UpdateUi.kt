@@ -151,7 +151,7 @@ private fun UpdateBanner(
               }
             },
           ).fillMaxWidth()
-          .glass(behind, Radii.card, elevation = 18.dp)
+          .glass(behind, Radii.card, Material.Hero)
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { updater.open() }
           // The buttons give the offer its height; a lone line of words needs the room itself.
           .padding(horizontal = 16.dp, vertical = if (step == UpdateStep.Idle) 10.dp else 14.dp),
