@@ -88,6 +88,13 @@ final class PinkieFlowTests: XCTestCase {
         if outside.exists { outside.tap() }
     }
 
+    /// Where the computer has side chats, the menu sits at the foot of their list.
+    private func openMenu() {
+        let rooms = self.app.buttons["子聊天"]
+        if rooms.exists { rooms.tap() }
+        self.app.buttons["菜单"].tap()
+    }
+
     /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
     private func plans(_ upgrade: XCUIElement) {
         upgrade.tap()
@@ -99,7 +106,7 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("兑换码不对")
         self.shot("8-wrong-code")
         self.app.buttons["关闭"].tap()
-        self.app.buttons["菜单"].tap()
+        self.openMenu()
     }
 
     /// A chat of its own, so a second run is not answered by the first run's lines.
@@ -271,7 +278,7 @@ final class PinkieFlowTests: XCTestCase {
         self.replyShowsAsItIsWritten()
         try self.comesBackAfterMaintenance()
 
-        self.app.buttons["菜单"].tap()
+        self.openMenu()
         _ = self.see("退出登录")
         // Only a test stack that serves membership shows the usage cell.
         let upgrade = self.app.buttons["升级"]
