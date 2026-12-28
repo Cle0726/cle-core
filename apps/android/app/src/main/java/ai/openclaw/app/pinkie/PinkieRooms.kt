@@ -46,7 +46,9 @@ class PinkieRooms(
   private val json = Json { ignoreUnknownKeys = true }
 
   @Serializable
-  private data class Listed(val rooms: List<PinkieRoom> = emptyList())
+  private data class Listed(
+    val rooms: List<PinkieRoom> = emptyList(),
+  )
 
   @Serializable
   private data class One(
@@ -219,8 +221,16 @@ fun roomTime(
 ): String {
   if (at <= 0) return ""
   val gone = (now - at).coerceAtLeast(0)
-  val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-  val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+  val day =
+    java.time.Instant
+      .ofEpochMilli(at)
+      .atZone(zone)
+      .toLocalDate()
+  val today =
+    java.time.Instant
+      .ofEpochMilli(now)
+      .atZone(zone)
+      .toLocalDate()
   return when {
     gone < 60_000 -> "刚刚"
     gone < 3_600_000 -> "${gone / 60_000} 分钟"

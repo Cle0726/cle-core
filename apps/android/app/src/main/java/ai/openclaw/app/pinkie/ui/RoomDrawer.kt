@@ -181,11 +181,17 @@ internal fun RoomDrawerHost(
 private sealed interface RoomEdit {
   val key: String
 
-  data class Choose(override val key: String) : RoomEdit
+  data class Choose(
+    override val key: String,
+  ) : RoomEdit
 
-  data class Rename(override val key: String) : RoomEdit
+  data class Rename(
+    override val key: String,
+  ) : RoomEdit
 
-  data class Delete(override val key: String) : RoomEdit
+  data class Delete(
+    override val key: String,
+  ) : RoomEdit
 }
 
 /** The main conversation on top, the side chats under it, the archived ones folded at the bottom. */
@@ -336,7 +342,13 @@ internal fun RoomDrawer(
             "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
             style = MaterialTheme.typography.labelLarge,
             color = colors.inkSoft,
-            modifier = Modifier.animateItem().fillMaxWidth().clip(Radii.cell).clickable { folded = !folded }.padding(horizontal = 14.dp, vertical = 14.dp),
+            modifier =
+              Modifier
+                .animateItem()
+                .fillMaxWidth()
+                .clip(Radii.cell)
+                .clickable { folded = !folded }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
           )
         }
         if (!folded || query.isNotEmpty()) items(kept, key = { it.key }) { room -> Box(Modifier.animateItem()) { row(room) } }

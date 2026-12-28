@@ -27,7 +27,11 @@ internal fun roomName(
   rooms: List<PinkieRoom>,
   sessions: List<ChatSessionEntry>,
 ): String {
-  rooms.firstOrNull { it.key == key }?.title?.takeIf { it.isNotBlank() }?.let { return it }
+  rooms
+    .firstOrNull { it.key == key }
+    ?.title
+    ?.takeIf { it.isNotBlank() }
+    ?.let { return it }
   val auto = sessionTitle(key, mainKey, sessions)
   return if (auto == "新对话") friendlySessionName(key).take(24) else auto
 }

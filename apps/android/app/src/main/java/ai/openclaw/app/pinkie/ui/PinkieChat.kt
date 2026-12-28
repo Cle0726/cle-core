@@ -293,7 +293,10 @@ private fun Messages(
     val state = reader.listState
     onDispose {
       // Still the last layout of the chat being left.
-      val line = state.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+      val line =
+        state.layoutInfo.visibleItemsInfo
+          .firstOrNull()
+          ?.key
       if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
     }
   }
