@@ -1844,6 +1844,8 @@ type SessionsPatchResult = {
     agentRuntime?: GatewayAgentRuntime;
     thinkingLevel?: string;
     thinkingLevels?: Array<{ id: string; label: string }>;
+    /** Set while the session is busy: where a patched thinking level starts. */
+    liveThinking?: "next-step" | "next-turn";
   };
 };
 

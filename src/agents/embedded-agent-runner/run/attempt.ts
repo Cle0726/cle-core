@@ -3,6 +3,7 @@
  */
 import fs from "node:fs/promises";
 import os from "node:os";
+import { clampThinkingLevel } from "@openclaw/ai/internal/runtime";
 import { ensureSystemPromptCacheBoundary } from "@openclaw/ai/internal/shared";
 import { MAX_IMAGE_BYTES } from "@openclaw/media-core/constants";
 import { normalizeProviderId } from "@openclaw/model-catalog-core/provider-id";
@@ -289,6 +290,7 @@ import {
 } from "../extra-params.js";
 import { prepareGooglePromptCacheStreamFn } from "../google-prompt-cache.js";
 import { getHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
+import { createLiveThinking } from "../live-thinking.js";
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import {
@@ -2979,28 +2981,27 @@ export async function runEmbeddedAttempt(
         ...params.streamParams,
         fastMode: params.fastMode,
       };
-      const preparedRuntimeExtraParams = params.runtimePlan?.transport.resolveExtraParams({
-        extraParamsOverride: streamExtraParamsOverride,
-        thinkingLevel: providerThinkingLevel,
-        agentId: sessionAgentId,
-        workspaceDir: effectiveWorkspace,
-        model: params.model,
-        resolvedTransport,
-      });
       const resolvedExtraParams = resolveExtraParams({
         cfg: params.config,
         provider: params.provider,
         modelId: params.modelId,
         agentId: sessionAgentId,
       });
-      const effectiveExtraParams =
-        preparedRuntimeExtraParams ??
+      const resolveRunExtraParams = (thinkingLevel: typeof providerThinkingLevel) =>
+        params.runtimePlan?.transport.resolveExtraParams({
+          extraParamsOverride: streamExtraParamsOverride,
+          thinkingLevel,
+          agentId: sessionAgentId,
+          workspaceDir: effectiveWorkspace,
+          model: params.model,
+          resolvedTransport,
+        }) ??
         resolvePreparedExtraParams({
           cfg: params.config,
           provider: params.provider,
           modelId: params.modelId,
           extraParamsOverride: streamExtraParamsOverride,
-          thinkingLevel: providerThinkingLevel,
+          thinkingLevel,
           agentId: sessionAgentId,
           agentDir,
           workspaceDir: effectiveWorkspace,
@@ -3008,6 +3009,7 @@ export async function runEmbeddedAttempt(
           model: params.model,
           resolvedTransport,
         });
+      const effectiveExtraParams = resolveRunExtraParams(providerThinkingLevel);
       const providerStreamFn = registerProviderStreamForModel({
         model: params.model,
         cfg: params.config,
@@ -3059,23 +3061,52 @@ export async function runEmbeddedAttempt(
         senderE164: params.senderE164,
       };
 
-      applyExtraParamsToAgent(
-        activeSession.agent,
-        params.config,
-        params.provider,
-        params.modelId,
-        streamExtraParamsOverride,
-        providerThinkingLevel,
-        sessionAgentId,
-        effectiveWorkspace,
-        params.model,
-        agentDir,
-        resolvedTransport,
-        {
-          preparedExtraParams: effectiveExtraParams,
-          nativeWebSearchPolicyContext,
-        },
-      );
+      // Provider wrappers capture the thinking level, so a mid-run change rebuilds
+      // this one layer; wrappers added after it stay as they are.
+      const streamBeforeExtraParams = activeSession.agent.streamFn;
+      const applyRunExtraParams = (
+        target: Parameters<typeof applyExtraParamsToAgent>[0],
+        thinkingLevel: typeof providerThinkingLevel,
+        preparedExtraParams: typeof effectiveExtraParams,
+      ) =>
+        applyExtraParamsToAgent(
+          target,
+          params.config,
+          params.provider,
+          params.modelId,
+          streamExtraParamsOverride,
+          thinkingLevel,
+          sessionAgentId,
+          effectiveWorkspace,
+          params.model,
+          agentDir,
+          resolvedTransport,
+          { preparedExtraParams, nativeWebSearchPolicyContext },
+        );
+      applyRunExtraParams(activeSession.agent, providerThinkingLevel, effectiveExtraParams);
+      let thinkingStreamFn = activeSession.agent.streamFn;
+      activeSession.agent.streamFn = (model, context, options) =>
+        thinkingStreamFn(model, context, options);
+      const liveThinking = createLiveThinking({
+        initialLevel: params.thinkLevel,
+        model: params.model,
+      });
+      const prepareNextTurn = activeSession.agent.prepareNextTurn;
+      activeSession.agent.prepareNextTurn = async (signal) => {
+        const update = await prepareNextTurn?.(signal);
+        const level = liveThinking.take();
+        if (!level) {
+          return update;
+        }
+        const providerLevel = mapThinkingLevelForProvider(level);
+        const target = { streamFn: streamBeforeExtraParams };
+        applyRunExtraParams(target, providerLevel, resolveRunExtraParams(providerLevel));
+        thinkingStreamFn = target.streamFn;
+        const thinkingLevel = clampThinkingLevel(params.model, mapThinkingLevel(level));
+        activeSession.agent.state.thinkingLevel = thinkingLevel as typeof agentCoreThinkingLevel;
+        log.info(`embedded run thinking changed: runId=${params.runId} thinking=${level}`);
+        return { ...update, thinkingLevel: thinkingLevel as typeof agentCoreThinkingLevel };
+      };
       if (codeModeControlsEnabledForRun) {
         activeSession.agent.streamFn = createCodexNativeWebSearchWrapper(
           activeSession.agent.streamFn,
@@ -3964,6 +3995,19 @@ export async function runEmbeddedAttempt(
         isCompacting: () => subscription.isCompacting(),
         supportsTranscriptCommitWait: true,
         sourceReplyDeliveryMode: params.sourceReplyDeliveryMode,
+        setThinkingLevel: (level, selection) => {
+          const accepted = liveThinking.request(
+            level,
+            !selection ||
+              (normalizeProviderId(selection.provider) === normalizeProviderId(params.provider) &&
+                selection.model === params.modelId),
+          );
+          if (accepted) {
+            // Retries of this run start from the level the user now wants.
+            params.onThinkLevelAccepted?.(level);
+          }
+          return accepted;
+        },
         cancel: abortActiveRunExternally,
         abort: (reason) => abortActiveRunExternally(reason),
       };

@@ -2310,6 +2310,9 @@ async function runEmbeddedAgentInternal(
               ? undefined
               : startLaneProgressHeartbeat,
             onAttemptTimeout: pluginHarnessOwnsTransport ? undefined : armAttemptTimeoutRelease,
+            onThinkLevelAccepted: (next) => {
+              thinkLevel = next;
+            },
             onAttemptAbort: () => {
               attemptCancellationRequested = true;
               if (!params.abortSignal?.aborted) {
