@@ -108,8 +108,6 @@ class PinkieRoomsTest {
     val rooms = listOf(PinkieRoom(key = "agent:main:pinkie-phone-1", title = "港赛"))
     val text = "[别的](pinkie://room/gone) 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)"
     assertEquals("别的 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)", plainUnknownRooms(text, rooms))
-    assertEquals("港赛", firstRoom(text, rooms)?.title)
-    assertNull(firstRoom("[x](pinkie://room/gone)", rooms))
     assertNull(roomKeyOf("pinkie://other/1"))
   }
 

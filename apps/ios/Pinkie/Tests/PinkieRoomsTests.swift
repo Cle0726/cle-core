@@ -65,8 +65,6 @@ struct RoomListTests {
         let rooms = [PinkieRoom(key: "agent:main:pinkie-phone-1", title: "港赛")]
         let text = "[别的](pinkie://room/gone) 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)"
         #expect(plainUnknownRooms(text, rooms: rooms) == "别的 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)")
-        #expect(firstRoom(in: text, rooms: rooms)?.title == "港赛")
-        #expect(firstRoom(in: "[x](pinkie://room/gone)", rooms: rooms) == nil)
         #expect(roomKey(of: "pinkie://other/1") == nil)
     }
 }

@@ -187,20 +187,6 @@ fun roomKeyOf(destination: String): String? =
     ?.let { runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrNull() }
     ?.takeIf { it.isNotBlank() }
 
-/** The first side chat a reply points at, for the tag above its bubble. */
-fun firstRoom(
-  text: String,
-  rooms: List<PinkieRoom>,
-): PinkieRoom? {
-  if (ROOM_LINK !in text) return null
-  return roomMarkdownLink
-    .findAll(text)
-    .firstNotNullOfOrNull { found ->
-      val key = roomKeyOf(found.groupValues[2]) ?: return@firstNotNullOfOrNull null
-      rooms.firstOrNull { it.key == key }
-    }
-}
-
 /** A link to a chat that is not on the list reads as plain words. */
 fun plainUnknownRooms(
   text: String,

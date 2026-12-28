@@ -291,6 +291,15 @@ private fun Messages(
       if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.rowIn(timeline.items.map(::saidAt)), place.offset)
     }
   }
+  // What was just said is brought up and its answer followed, as on iPhone. Left to itself the reader
+  // keeps the question at the foot of the screen, with the answer out of sight below it.
+  var asked by remember(sessionKey) { mutableStateOf<String?>(null) }
+  LaunchedEffect(sessionKey, landed, timeline.latestUserMessageId) {
+    if (!landed) return@LaunchedEffect
+    val latest = timeline.latestUserMessageId.orEmpty()
+    if (asked != null && latest.isNotEmpty() && latest != asked) reader.jumpToLatest()
+    asked = latest
+  }
   DisposableEffect(sessionKey) {
     val state = reader.listState
     onDispose {

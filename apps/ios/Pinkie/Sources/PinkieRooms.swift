@@ -170,14 +170,6 @@ private func roomLinks(in text: String) -> [(range: Range<String.Index>, label: 
     }
 }
 
-/// The first side chat a reply points at, for the tag above its bubble.
-func firstRoom(in text: String, rooms: [PinkieRoom]) -> PinkieRoom? {
-    for link in roomLinks(in: text) {
-        if let room = rooms.first(where: { $0.key == link.key }) { return room }
-    }
-    return nil
-}
-
 /// A link to a chat that is not on the list reads as plain words.
 func plainUnknownRooms(_ text: String, rooms: [PinkieRoom]) -> String {
     var result = text

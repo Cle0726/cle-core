@@ -107,11 +107,10 @@ final class RoomFlowTests: XCTestCase {
         self.wait(self.app.buttons["子聊天"], "左上角的子聊天入口", 60)
 
         self.say("new room")
-        let tag = self.app.buttons["# 港赛 ›"]
-        self.wait(tag, "气泡上的标签", 150)
-        self.shot("r1-main-link")
         let link = self.app.links.matching(NSPredicate(format: "label CONTAINS '港赛'")).firstMatch
-        if link.waitForExistence(timeout: 5) { link.tap() } else { tag.tap() }
+        self.wait(link, "回答里的子聊天链接", 150)
+        self.shot("r1-main-link")
+        link.tap()
         self.wait(self.app.buttons["港赛"], "子聊天标题")
         self.shot("r2-room")
 
@@ -128,7 +127,7 @@ final class RoomFlowTests: XCTestCase {
         self.shot("r5-back")
 
         self.say("homework room")
-        let second = self.app.buttons["# 作业 ›"]
+        let second = self.app.links.matching(NSPredicate(format: "label CONTAINS '作业'")).firstMatch
         self.wait(second, "第二个子聊天", 150)
         second.tap()
         self.say("work slowly")

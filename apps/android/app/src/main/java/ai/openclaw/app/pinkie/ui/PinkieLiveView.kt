@@ -9,6 +9,7 @@ import ai.openclaw.app.pinkie.PinkiePictureQuality
 import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
+import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
@@ -94,10 +95,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -368,6 +371,21 @@ internal fun LiveFullScreen(
     onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
   }
   val back = Modifier.swipeBack(onBack = onClose)
+  // The page under it has its own status bar words: put them back on leaving, or they stay white by day.
+  val view = LocalView.current
+  DisposableEffect(view) {
+    val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+    if (bars == null) {
+      onDispose {}
+    } else {
+      val status = bars.isAppearanceLightStatusBars
+      val navigation = bars.isAppearanceLightNavigationBars
+      onDispose {
+        bars.isAppearanceLightStatusBars = status
+        bars.isAppearanceLightNavigationBars = navigation
+      }
+    }
+  }
   OpenClawSystemBarAppearance(lightAppearance = false)
   val behind = rememberHazeState()
   CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {
