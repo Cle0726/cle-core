@@ -115,6 +115,13 @@ def look():
     sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
 
 
+def online():
+    # The emulator's network comes up a while after the emulator does; a page opened before that does not load.
+    end = time.time() + 60
+    while time.time() < end and 'bytes from' not in sh('ping', '-c', '1', '-W', '2', '10.0.2.2', check=False):
+        time.sleep(2)
+
+
 def as_root():
     adb('root', check=False)
     time.sleep(3)
@@ -145,6 +152,7 @@ sh('settings', 'put', 'global', 'auto_time', '0')
 sh('settings', 'put', 'global', 'auto_time_zone', '0')
 sh('cmd', 'alarm', 'set-timezone', 'Asia/Shanghai')
 set_clock('030106302027.00')  # a Monday
+online()
 
 open_timetable()
 wait('^从学校导入$', 60)
@@ -408,5 +416,6 @@ shot('11-new-class-night')
 
 sh('cmd', 'connectivity', 'airplane-mode', 'disable')
 time.sleep(10)
+online()
 another_school()
 print('all passed')
