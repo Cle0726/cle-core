@@ -142,8 +142,21 @@ final class PhoneTodos {
     @discardableResult
     func add(_ title: String, due: Int64 = 0, timed: Bool = false, note: String = "", remind: [Int64]? = nil) throws -> TodoReceipt {
         let fields = try self.fields(title, due, timed, note, remind)
-        if let row = self.items.first(where: { !$0.done && $0.title == fields.title && $0.due == due }) { return TodoReceipt(before: row, after: row) }
-        return try self.commit(nil, Todo(fields: fields, createdAt: self.now()))
+        return try self.append([fields])[0]
+    }
+
+    private func append(_ batch: [TodoFields]) throws -> [TodoReceipt] {
+        var next = self.rows
+        let receipts = batch.map { fields -> TodoReceipt in
+            if let row = next.first(where: { !$0.deleted && !$0.done && $0.title == fields.title && $0.due == fields.due }) {
+                return TodoReceipt(before: row, after: row)
+            }
+            let todo = Todo(fields: fields, createdAt: self.now())
+            next.append(todo)
+            return TodoReceipt(before: nil, after: todo)
+        }
+        try self.save(next)
+        return receipts
     }
 
     @discardableResult
@@ -191,9 +204,9 @@ final class PhoneTodos {
         struct Asked: Decodable { let title: String; let note: String?; let due: String?; let remind: [String]? }
         self.lastSaved = []
         let body = PhoneLocal.visible(reply)
-        if body == reply { return PhoneLocal.visible(body, streaming: true) == body ? body : "没记上。" }
+        if body == reply { return PhoneLocal.visible(body, streaming: true) == body ? body : PhoneLocal.unsavedReply(body) }
         let tail = reply.dropFirst(body.count)
-        guard body.isEmpty || tail.hasPrefix("\n") else { return "没记上。" }
+        guard body.isEmpty || tail.hasPrefix("\n") else { return PhoneLocal.unsavedReply(body) }
         do {
             let parsed = try tail.split(separator: "\n").map { line -> TodoFields in
                 guard line.hasPrefix("<todo>"), line.hasSuffix("</todo>"), line.count > 13 else { throw PinkieProblem(text: "没记上。") }
@@ -208,10 +221,10 @@ final class PhoneTodos {
                 }
                 return try self.fields(asked.title, due, timed, asked.note ?? "", times)
             }
-            guard !parsed.isEmpty else { return "没记上。" }
-            self.lastSaved = try parsed.map { try self.add($0.title, due: $0.due, timed: $0.timed, note: $0.note, remind: $0.remind) }
+            guard !parsed.isEmpty else { return PhoneLocal.unsavedReply(body) }
+            self.lastSaved = try self.append(parsed)
             return body.isEmpty ? "记下了。" : body
-        } catch { return "没记上。" }
+        } catch { return PhoneLocal.unsavedReply(body) }
     }
 
     private func apply(_ seen: Todo, _ next: Todo?) throws {
