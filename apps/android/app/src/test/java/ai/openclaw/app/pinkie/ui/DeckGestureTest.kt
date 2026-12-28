@@ -1,10 +1,28 @@
 package ai.openclaw.app.pinkie.ui
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeckGestureTest {
+  @Test
+  fun tabChangeDismissesInputBeforeSwitchingAndDragTicksOnlyOnce() =
+    runTest {
+      val events = mutableListOf<String>()
+      val deck = Deck(HomeTab.CHAT, backgroundScope, { events.add(it.name) }) { events.add("tick") }
+      deck.select(HomeTab.CHAT) { events.add("hide") }
+      deck.catchPage()
+      deck.drag(0.48f)
+      assertTrue(events.isEmpty())
+      deck.drag(0.51f)
+      deck.drag(0.46f)
+      deck.drag(0.52f)
+      assertEquals(listOf("tick"), events)
+      deck.select(HomeTab.WORK) { events.add("hide") }
+      assertEquals(listOf("tick", "hide", "WORK"), events)
+    }
+
   @Test
   fun directionLocksOnlyOutsideSlopAndOutsideTheDiagonal() {
     assertEquals(DeckAxis.Pending, deckAxis(-6f, 4f, 10f))

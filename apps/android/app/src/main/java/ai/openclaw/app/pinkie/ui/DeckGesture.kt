@@ -117,8 +117,12 @@ internal class Deck(
 
   fun drag(raw: Float) = move(deckStretch(raw, origin))
 
-  fun select(tab: HomeTab) {
+  fun select(
+    tab: HomeTab,
+    beforeMove: () -> Unit = {},
+  ) {
     if (tab == selected) return
+    beforeMove()
     catchPage()
     settle(tab, 0f)
   }

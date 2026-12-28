@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -146,6 +148,8 @@ internal fun RibbonDock(
   composer: @Composable () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
+  val keyboard = LocalSoftwareKeyboardController.current
+  val focus = LocalFocusManager.current
   val deck = LocalDeck.current
   val selected = deck?.selected ?: HomeTab.CHAT
   val chat = selected == HomeTab.CHAT
@@ -227,8 +231,10 @@ internal fun RibbonDock(
             modifier = Modifier.width(cell),
             enabled = amount < 0.3f,
           ) {
-            if (tab != selected) {
-              deck?.select(tab)
+            // The folded dock can be expanded manually while the IME is still up.
+            deck?.select(tab) {
+              keyboard?.hide()
+              focus.clearFocus()
             }
           }
         }
