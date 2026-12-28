@@ -68,6 +68,16 @@ describe("permission level chip", () => {
     expect(sent(gwRequest, "chat.send")[0]).toMatchObject({ message: "照这个方案做。" });
   });
 
+  it("does not send a plan when the gateway did not confirm this session", async () => {
+    const gwRequest = open(supported("plan"));
+    await vi.waitFor(() => expect(chip()?.textContent).toBe("先出方案"));
+    gwRequest.mockResolvedValueOnce({ sessionKey: "agent:project:other", mode: "auto" });
+    chip()!.click();
+    document.querySelector<HTMLButtonElement>(".pk-perm-mode__go")!.click();
+    await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull());
+    expect(sent(gwRequest, "chat.send")).toEqual([]);
+  });
+
   it("draws nothing outside its modes or without a backend", async () => {
     const chat = open(supported("auto"), "chat");
     await new Promise((resolve) => setTimeout(resolve, 20));
