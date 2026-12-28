@@ -11,6 +11,9 @@ struct PhoneTodosTests {
         let day = try TodoTime.parse("2027-03-14", calendar: calendar).0
         let reminders = TodoTime.reminders(day, false, 0, calendar: calendar)
         #expect(reminders.map { TodoTime.formatter(true, calendar).string(from: TodoTime.date($0)) } == ["2027-03-13 20:00", "2027-03-14 09:00"])
+        let before = try TodoTime.parse("2026-12-31 23:59", calendar: calendar).0
+        let prompt = buildDirectSystemPrompt(timetable: Timetable(), now: TodoTime.date(before), calendar: calendar)
+        #expect(prompt.contains("周四") && prompt.contains("明天是2027-01-01"))
         let midnight = try TodoTime.parse("2027-01-01 00:00", calendar: calendar).0
         #expect(TodoTime.formatter(true, calendar).string(from: TodoTime.date(midnight - 60000)) == "2026-12-31 23:59")
     }
