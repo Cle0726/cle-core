@@ -453,6 +453,15 @@ describe("native output preview contract", () => {
       expect(api.isDocument(path), path).toBe(true);
     }
   });
+  it("paints no cover on a card shown as a link", () => {
+    const { api } = frameFixture();
+    const read = vi.fn(async () => text("# 内容"));
+    const card = box();
+    card.className = "pinkie-file-card pinkie-link-file";
+    api.mountCard(card, { id: "a", path: "notes.md", title: "notes.md" }, { v: 1, size: 20 }, () => {}, read);
+    expect(card.querySelector(".pinkie-cover")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
   it("mounts exactly the matching recorded delivery, preserves file actions, removes stale version covers", async () => {
     const { api, flushFrame } = frameFixture();
     const reply = box(),

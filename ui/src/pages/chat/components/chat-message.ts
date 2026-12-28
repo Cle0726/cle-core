@@ -2073,7 +2073,10 @@ function renderAssistantAttachments(
           });
         }
         return html`
-          <div class="chat-assistant-attachment-card" data-pk-attachment-path=${attachment.url}>
+          <div
+            class="chat-assistant-attachment-card pinkie-link-file"
+            data-pk-attachment-path=${attachment.url}
+          >
             <span class="chat-assistant-attachment-card__icon">${icons.paperclip}</span>
             <a
               class="chat-assistant-attachment-card__link"
@@ -2579,6 +2582,7 @@ export function renderGroupedMessage(
   const markdownRenderOptions: MarkdownRenderOptions = {
     codeBlockChrome: role === "user" ? "none" : "copy",
     fileLinks: true,
+    shortFileLinks: role !== "user",
   };
 
   // Detect pure-JSON messages and render as collapsible block

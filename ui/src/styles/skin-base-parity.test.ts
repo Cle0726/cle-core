@@ -64,6 +64,15 @@ describe("K6 W4-Prep: pinned native base skin parity", () => {
     "$name preserves the entire formatted Product source ($productBlob)",
     (item) => {
       let css = read(item.name);
+      if (item.name === "metre") {
+        // The compact links must bypass only the three full-card layout rules.
+        const full = ".pinkie-file-card:not(.pinkie-link-file)";
+        for (const suffix of ["", "__icon", "__name"]) {
+          const selector = full + (suffix ? " .pinkie-file-card" + suffix : "") + " {";
+          expect(css.split(selector)).toHaveLength(2);
+          css = css.replace(selector, ".pinkie-file-card" + suffix + " {");
+        }
+      }
       if (item.name === "sidebar-surface") {
         // 1754cddc deliberately split only the temporary peek-card radius
         // into a higher-specificity rule. Reconstruct the original block

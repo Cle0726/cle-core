@@ -775,3 +775,56 @@ html[data-pinkie-night] .laolao-delivery-card__visual {
     animation: none;
   }
 }
+
+/* 图片、视频以外的文件在聊天里是一行链接。大小和按钮悬停、键盘聚焦时出现（触屏一直显示）。 */
+.chat-bubble .laolao-delivery-card.pinkie-link-file {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+html[data-pinkie-night] .chat-bubble .laolao-delivery-card.pinkie-link-file {
+  background: none;
+}
+.chat-bubble .chat-assistant-attachments:has(> .laolao-delivery-card.pinkie-link-file) {
+  gap: 6px;
+}
+.pinkie-link-file .laolao-delivery-card__visual,
+html[data-pinkie-night] .pinkie-link-file .laolao-delivery-card__visual {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 0;
+  background: none;
+  font-size: 1em;
+}
+.pinkie-link-file .laolao-delivery-card__thumbnail {
+  display: none;
+}
+.pinkie-link-file .laolao-delivery-card__info {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+}
+.pinkie-link-file .laolao-delivery-card__name {
+  color: var(--accent, #c54a85);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .pinkie-link-file:not(.is-unavailable) .laolao-delivery-card__meta,
+  .pinkie-link-file .laolao-delivery-card__actions {
+    opacity: 0;
+  }
+  .pinkie-link-file:hover :is(.laolao-delivery-card__meta, .laolao-delivery-card__actions),
+  .pinkie-link-file:focus-within :is(.laolao-delivery-card__meta, .laolao-delivery-card__actions) {
+    opacity: 1;
+  }
+}

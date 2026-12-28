@@ -609,6 +609,54 @@ html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card {
   cursor: default;
 }
 
+/* 图片以外的文件：一行链接。大小和按钮悬停、键盘聚焦时出现（触屏一直显示）。 */
+.pinkie-file-card.pinkie-link-file {
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card.pinkie-link-file {
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+.pinkie-link-file .pinkie-file-card__icon {
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+}
+.pinkie-link-file .pinkie-file-card__icon .pinkie-art-icon {
+  width: 1.1em;
+  height: 1.1em;
+}
+.pinkie-link-file .pinkie-file-card__info {
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.pinkie-link-file .pinkie-file-card__name {
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .pinkie-link-file:not(.is-unavailable) .pinkie-file-card__meta,
+  .pinkie-link-file .pinkie-file-card__actions {
+    opacity: 0;
+  }
+  .pinkie-link-file:hover :is(.pinkie-file-card__meta, .pinkie-file-card__actions),
+  .pinkie-link-file:focus-within :is(.pinkie-file-card__meta, .pinkie-file-card__actions) {
+    opacity: 1;
+  }
+}
+
 /* P1 project settings */
 .pinkie-project-settings {
   width: min(560px, calc(100vw - 32px));
