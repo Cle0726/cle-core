@@ -2407,6 +2407,85 @@ describe("chat composer sizing", () => {
     container.remove();
   });
 
+  it("measures again only when a repaint changes what decides the height", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const props = createChatProps({ draft: "Same draft" });
+    render(renderChat(props), container);
+    const textarea = requireElement(
+      container,
+      ".agent-chat__composer-combobox > textarea",
+      "composer textarea",
+    ) as HTMLTextAreaElement;
+    let reads = 0;
+    Object.defineProperties(textarea, {
+      scrollHeight: {
+        configurable: true,
+        get: () => {
+          reads += 1;
+          return 42;
+        },
+      },
+      clientHeight: { configurable: true, value: 42 },
+    });
+    await Promise.resolve();
+    expect(textarea.style.height).toBe("42px");
+
+    reads = 0;
+    render(renderChat(props), container);
+    await Promise.resolve();
+    expect(reads).toBe(0);
+
+    render(renderChat({ ...props, draft: "Another draft" }), container);
+    await Promise.resolve();
+    expect(reads).toBeGreaterThan(0);
+    container.remove();
+  });
+
+  it("measures again when the textarea becomes narrower or wider", async () => {
+    let resizeCallback: ResizeObserverCallback | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): ResizeObserverEntry[] {
+        return [];
+      }
+    }
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+      run(0);
+      return 0;
+    });
+    const container = renderChatView({ draft: "A draft that wraps" });
+    document.body.append(container);
+    const textarea = requireElement(
+      container,
+      ".agent-chat__composer-combobox > textarea",
+      "composer textarea",
+    ) as HTMLTextAreaElement;
+    let scrollHeight = 42;
+    Object.defineProperties(textarea, {
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+      clientHeight: { configurable: true, get: () => scrollHeight },
+    });
+    await Promise.resolve();
+    const resized = (width: number) =>
+      resizeCallback?.(
+        [{ contentRect: { width } } as unknown as ResizeObserverEntry],
+        {} as ResizeObserver,
+      );
+    resized(400);
+    scrollHeight = 88;
+    resized(200);
+
+    expect(textarea.style.height).toBe("88px");
+    container.remove();
+  });
+
   it("shows the textarea scrollbar only when the draft overflows", () => {
     const container = renderChatView({});
     const textarea = requireElement(

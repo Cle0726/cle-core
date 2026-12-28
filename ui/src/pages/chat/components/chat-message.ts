@@ -109,6 +109,11 @@ type ChatTimestampDisplay = {
   dateTime: string;
 };
 
+// Every repaint formats the time under every message, and toLocaleString builds a
+// formatter per call. The text only depends on these three, so keep it.
+const chatTimestampCache = new Map<string, ChatTimestampDisplay>();
+const CHAT_TIMESTAMP_CACHE_LIMIT = 2_000;
+
 export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampDisplay {
   const date = new Date(timestamp);
   if (!Number.isFinite(date.getTime())) {
@@ -120,7 +125,15 @@ export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampD
   }
 
   const hourCycle = resolveUiHourCycleOptions();
-  return {
+  const key = `${timestamp}|${date.getTimezoneOffset()}|${JSON.stringify(hourCycle)}`;
+  const cached = chatTimestampCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  if (chatTimestampCache.size >= CHAT_TIMESTAMP_CACHE_LIMIT) {
+    chatTimestampCache.clear();
+  }
+  const display = {
     label: date.toLocaleString([], {
       ...hourCycle,
       month: "short",
@@ -142,6 +155,8 @@ export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampD
     }),
     dateTime: date.toISOString(),
   };
+  chatTimestampCache.set(key, display);
+  return display;
 }
 
 function renderChatTimestamp(timestamp: number, interactive = false) {

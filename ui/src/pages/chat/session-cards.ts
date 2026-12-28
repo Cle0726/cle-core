@@ -4,6 +4,8 @@
 // gateway calls, no window globals -- the caller supplies the card /
 // message data and renders the result with its own real component.
 
+import { historyCandidates } from "../../lib/chat/history-dom-index.ts";
+
 export type SessionCardKind = "proposal" | "manage" | "metre-role-draft" | "report";
 export type SessionCardState = "pending" | "expired" | "dismissed" | "here" | "started";
 
@@ -180,19 +182,7 @@ export function forkEntryId(messageId: string, history: readonly ForkHistoryEntr
   if (!domId.startsWith("msg:") || !Array.isArray(history)) {
     return "";
   }
-  const candidates = history.filter((item) => {
-    const direct = [item?.id, item?.messageId].filter(
-      (value): value is string => typeof value === "string" && Boolean(value),
-    );
-    if (direct.length) {
-      return direct.some((value) => domId === "msg:" + value);
-    }
-    if (typeof item?.timestamp !== "number") {
-      return false;
-    }
-    const prefix = `msg:${item.role || "unknown"}:${item.timestamp}:`;
-    return domId.startsWith(prefix) && /^\d+$/.test(domId.slice(prefix.length));
-  });
+  const candidates = historyCandidates(history, domId);
   const openclawId = candidates.length === 1 ? candidates[0]?.["__openclaw"]?.id : undefined;
   return typeof openclawId === "string" ? openclawId : "";
 }
