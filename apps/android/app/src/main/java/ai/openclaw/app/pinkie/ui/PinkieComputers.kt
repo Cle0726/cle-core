@@ -213,7 +213,15 @@ private fun Monitor(picture: ImageBitmap?) {
   val stand = lerp(frame, Color.White, 0.24f)
   val glow = Brush.linearGradient(listOf(Color(0xFFF9E6DD), Color(0xFFD6E3F0)))
   Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(frame, Radii.tag).padding(6.dp).clip(Radii.paper).background(glow)) {
+    Box(
+      Modifier
+        .fillMaxWidth()
+        .aspectRatio(16f / 9f)
+        .background(frame, Radii.tag)
+        .padding(6.dp)
+        .clip(Radii.paper)
+        .background(glow),
+    ) {
       if (picture != null) Image(picture, "电脑画面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     }
     Box(Modifier.size(64.dp, 14.dp).background(stand))

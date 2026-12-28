@@ -76,7 +76,12 @@ internal fun latestLetter(messages: List<ChatMessage>): DailyLetter? {
   var pending: String? = null
   var latest: DailyLetter? = null
   for (message in messages) {
-    val text = message.content.filter { it.type == "text" }.mapNotNull { it.text }.joinToString("\n").trim()
+    val text =
+      message.content
+        .filter { it.type == "text" }
+        .mapNotNull { it.text }
+        .joinToString("\n")
+        .trim()
     when (message.role) {
       "user" ->
         pending =
@@ -106,10 +111,11 @@ internal fun letterFromHistory(raw: String): DailyLetter? {
         when (val body = item["content"]) {
           is JsonPrimitive -> body.content
           is JsonArray ->
-            body.mapNotNull { part ->
-              val block = part as? JsonObject ?: return@mapNotNull null
-              if (block["type"]?.jsonPrimitive?.content == "text") block["text"]?.jsonPrimitive?.content else null
-            }.joinToString("\n")
+            body
+              .mapNotNull { part ->
+                val block = part as? JsonObject ?: return@mapNotNull null
+                if (block["type"]?.jsonPrimitive?.content == "text") block["text"]?.jsonPrimitive?.content else null
+              }.joinToString("\n")
           else -> ""
         }
       ChatMessage(i.toString(), role, listOf(ChatMessageContent(text = text)), item["timestamp"]?.jsonPrimitive?.longOrNull)
@@ -183,7 +189,13 @@ internal fun BriefingScreen(
     }
   }
   Backdrop {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = Space.L)) {
+    Column(
+      Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(horizontal = Space.L),
+    ) {
       LetterHeader("早晚报", "Post", pull, close)
       Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.L), verticalArrangement = Arrangement.spacedBy(Space.XL)) {
         box.letter?.let { LetterEnvelope(it) }
@@ -277,7 +289,14 @@ private fun LetterEnvelope(letter: DailyLetter) {
   val front = lerp(sheetPaper(), gold, 0.12f)
   var open by remember(letter) { mutableStateOf(false) }
   Column(Modifier.fillMaxWidth().clickable { open = !open }.animateContentSize()) {
-    Column(Modifier.padding(horizontal = Space.M).fillMaxWidth().letterPaper().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    Column(
+      Modifier
+        .padding(horizontal = Space.M)
+        .fillMaxWidth()
+        .letterPaper()
+        .padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(Space.M),
+    ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(letter.title, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
         letter.time?.let { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall) }

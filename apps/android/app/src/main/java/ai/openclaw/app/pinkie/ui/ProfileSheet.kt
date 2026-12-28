@@ -137,7 +137,13 @@ internal fun ProfileSheet(
   val username = session?.username.orEmpty().ifBlank { "我的账号" }
   val colors = LocalGlass.current
   Backdrop {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = Space.L)) {
+    Column(
+      Modifier
+        .fillMaxSize()
+        .safeDrawingPadding()
+        .imePadding()
+        .padding(horizontal = Space.L),
+    ) {
       LetterHeader("资料", "Profile", pull, onClose)
       Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L)) {
         key(active, session?.deviceId) {

@@ -496,6 +496,16 @@ private fun WorkPrint(
       }
   }
   picture?.let {
-    Image(it, null, Modifier.rotate(3f).size(56.dp).lift(Radii.paper).background(sheetPaper()).padding(Space.XS), contentScale = ContentScale.Crop)
+    Image(
+      it,
+      null,
+      Modifier
+        .rotate(3f)
+        .size(56.dp)
+        .lift(Radii.paper)
+        .background(sheetPaper())
+        .padding(Space.XS),
+      contentScale = ContentScale.Crop,
+    )
   }
 }

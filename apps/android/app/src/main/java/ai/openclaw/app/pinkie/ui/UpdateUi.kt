@@ -308,7 +308,13 @@ private fun UpdateParcel(
   val kraft = if (isSystemInDarkTheme()) Color(0xFF705565) else Color(0xFFEBD5B8)
   val length by animateFloatAsState(wrapFraction(step, update.size), tween(460), label = "wrapping")
   val knot by animateFloatAsState(if (step is UpdateStep.Downloading || step == UpdateStep.Installing) 0f else 1f, tween(320), label = "knot")
-  Box(Modifier.fillMaxWidth(0.84f).aspectRatio(1.28f).lift(Radii.paper).background(kraft, Radii.paper)) {
+  Box(
+    Modifier
+      .fillMaxWidth(0.84f)
+      .aspectRatio(1.28f)
+      .lift(Radii.paper)
+      .background(kraft, Radii.paper),
+  ) {
     Canvas(Modifier.matchParentSize()) {
       val width = 5.dp.toPx()
       val tied = ribbon.copy(alpha = 0.8f)
@@ -328,7 +334,14 @@ private fun UpdateParcel(
         drawPath(loop, ribbon, style = Stroke(3.dp.toPx()))
       }
     }
-    Column(Modifier.padding(Space.L).rotate(-5f).widthIn(max = 116.dp).letterPaper().padding(Space.S)) {
+    Column(
+      Modifier
+        .padding(Space.L)
+        .rotate(-5f)
+        .widthIn(max = 116.dp)
+        .letterPaper()
+        .padding(Space.S),
+    ) {
       Text("SUPER PINKIE", color = LocalGlass.current.inkSoft, fontSize = 10.sp)
       Text(update.version, color = LocalGlass.current.ink, fontFamily = songti, fontWeight = FontWeight.Bold)
     }

@@ -147,7 +147,13 @@ internal fun ClippingDesk(
     } else {
       SearchLine(query, "搜本次对话或文件名") { query = it }
       if (filter == ClipFilter.FILES) Text("分享时只包含附件名", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
-      LazyColumn(Modifier.weight(1f).fillMaxWidth().letterPaper().padding(horizontal = Space.L)) {
+      LazyColumn(
+        Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .letterPaper()
+          .padding(horizontal = Space.L),
+      ) {
         if (matches.isEmpty()) {
           item { Text(if (clips.isEmpty()) "聊过之后，就能在这里摘录。" else "没有匹配的消息", color = colors.inkSoft) }
         }

@@ -166,12 +166,22 @@ internal fun PlansScreen(
       action.run {
         link.redeem(typed)
         code = ""
-        note = "已开通 " + link.membership.value?.name.orEmpty()
+        note = "已开通 " +
+          link.membership.value
+            ?.name
+            .orEmpty()
       }
     }
   }
   Backdrop {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = Space.L)) {
+    Column(
+      Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
+        .padding(horizontal = Space.L),
+    ) {
       LetterHeader("会员", "Member", pull, onClose)
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
         if (member == null) {
@@ -181,7 +191,14 @@ internal fun PlansScreen(
           MembershipCard(member)
           Spacer(Modifier.height(Space.M))
           member.plans.forEachIndexed { index, plan ->
-            PlanTicket(plan, plan.id == member.plan, member.plans.getOrNull(index - 1)?.models.orEmpty())
+            PlanTicket(
+              plan,
+              plan.id == member.plan,
+              member.plans
+                .getOrNull(index - 1)
+                ?.models
+                .orEmpty(),
+            )
           }
           if (member.plans.isEmpty()) QuietPill("刷新档位", Modifier.fillMaxWidth(), busy = action.busy) { action.run { link.refreshMembership() } }
         }

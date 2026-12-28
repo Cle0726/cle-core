@@ -98,7 +98,7 @@ private data class TodosAt(
 )
 
 /** What covers the whole screen on top of the chat. */
-private enum class HomeCover { SCREEN }
+private enum class HomeCover { SCREEN, }
 
 @Composable
 internal fun HomeScreen(
