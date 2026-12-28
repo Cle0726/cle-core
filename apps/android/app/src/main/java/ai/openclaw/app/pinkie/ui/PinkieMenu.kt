@@ -71,6 +71,7 @@ internal fun AccountMenu(
   onMemory: () -> Unit,
   onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
+  onBriefing: (GrowFrom) -> Unit,
   onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
 ) {
@@ -169,9 +170,17 @@ internal fun AccountMenu(
     SkinRow()
     StitchLine()
     var saving by remember { mutableStateOf("") }
-    SwitchRow("每日早晚报", on = briefing, enabled = !action.busy, saving = action.busy && saving == "briefing") { wanted ->
-      saving = "briefing"
-      action.run { app.pinkieCards.setBriefing(wanted) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text("每日早晚报 ›", Modifier.weight(1f).letterEntry(onBriefing).padding(Space.L), fontFamily = songti, color = colors.ink)
+      briefing?.let { on ->
+        Box(
+          Modifier
+            .clickable(enabled = !action.busy, role = Role.Switch) {
+              saving = "briefing"
+              action.run { app.pinkieCards.setBriefing(!on) }
+            }.padding(Space.S),
+        ) { PinkieSwitch(on, action.busy && saving == "briefing") }
+      }
     }
     StitchLine()
     val known = trust.takeIf { connected && !reading }

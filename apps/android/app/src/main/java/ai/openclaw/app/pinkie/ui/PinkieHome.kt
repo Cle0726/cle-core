@@ -125,6 +125,8 @@ internal fun HomeScreen(
   // Open while this is set: where the to-do page grew from, and the one it was opened for.
   var todosAt by remember { mutableStateOf<TodosAt?>(null) }
   val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val postbox = remember(gateway) { Postbox() }
+  var post by remember { mutableStateOf<GrowFrom?>(null) }
   // One per computer: another computer's list must never show.
   val todos = remember(gateway) { PinkieTodos { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
@@ -148,7 +150,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && plans == null && !fullScreen && tab == HomeTab.CHAT
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && post == null && plans == null && !fullScreen && tab == HomeTab.CHAT
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -160,6 +162,7 @@ internal fun HomeScreen(
   LaunchedEffect(shared) {
     if (shared != null) {
       plans = null
+      post = null
       fullScreen = false
       takeOnOpen = false
       sheet = null
@@ -412,6 +415,10 @@ internal fun HomeScreen(
                   sheet = null
                   plans = it
                 },
+                onBriefing = {
+                  sheet = null
+                  post = it
+                },
                 onTodos = { from ->
                   sheet = null
                   todosAt = TodosAt(from, "")
@@ -423,6 +430,11 @@ internal fun HomeScreen(
               )
             }
           HomeSheet.GUIDE -> Unit
+        }
+      }
+      Presence(post) { from ->
+        GrowingPage(from, { post = null }) { pull ->
+          BriefingScreen(app, postbox, connection.isConnected, pull, onComputers) { post = null }
         }
       }
       Presence(plans) { from ->
@@ -870,6 +882,7 @@ private fun MenuSheet(
   onMemory: () -> Unit,
   onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
+  onBriefing: (GrowFrom) -> Unit,
   onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
   chats: (@Composable () -> Unit)? = null,
@@ -878,7 +891,7 @@ private fun MenuSheet(
   val from = remember { opener }
   var menu by remember { mutableStateOf<GrowFrom?>(null) }
   val body: @Composable () -> Unit = {
-    AccountMenu(app, viewModel, connected, onClose, onProfile, onMemory, onPlans, onGuide, onTodos, onComputers)
+    AccountMenu(app, viewModel, connected, onClose, onProfile, onMemory, onPlans, onGuide, onBriefing, onTodos, onComputers)
   }
   GlassDrawer(behind = behind, from = from, onClose = onClose, title = "Pinkie") {
     if (chats == null) {

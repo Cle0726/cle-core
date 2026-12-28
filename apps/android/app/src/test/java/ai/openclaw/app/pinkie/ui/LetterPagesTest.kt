@@ -27,4 +27,20 @@ class LetterPagesTest {
     assertEquals("多了 B", modelHighlight(listOf("A", "B"), listOf("A")))
     assertEquals("A", modelHighlight(listOf("A"), emptyList()))
   }
+
+  @Test
+  fun onlyTheReplyToADailyPromptMayAppearInAnEnvelope() {
+    val history =
+      """
+      {"messages":[
+        {"role":"user","content":"【每日早报】"},
+        {"role":"assistant","content":[{"type":"text","text":"带书"}]},
+        {"role":"user","content":"【每日晚报】"},
+        {"role":"user","content":"普通聊天"},
+        {"role":"assistant","content":"别的回复"}
+      ]}
+      """.trimIndent()
+    assertEquals(DailyLetter("早报", "带书", null), letterFromHistory(history))
+    assertEquals(null, letterFromHistory("""{"messages":[]}"""))
+  }
 }
