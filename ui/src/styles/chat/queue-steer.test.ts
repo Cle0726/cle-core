@@ -99,4 +99,15 @@ describe("chat/queue-steer.css", () => {
     );
     expect(night).toContain("color: color-mix(in srgb, var(--accent) 75%, #fff)");
   });
+
+  it("keeps the toggle on the input row, off the model and effort controls", () => {
+    const theme = readFileSync(path.resolve(here, "../skin-theme.css"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\s+/g, " ");
+    // The generic "second row" rule carries more weight than a plain selector,
+    // so the toggle needs the same id weight the send and stop buttons use.
+    expect(theme).toContain(
+      "button.laolao-followup-mode-btn:not(#__p1):not(#__p2):not(#__p3) { grid-row: 1; }",
+    );
+  });
 });

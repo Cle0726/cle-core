@@ -7947,6 +7947,13 @@ html:not([data-laolao-plain-composer])
   button.laolao-followup-mode-btn {
   margin: 0 89px 0 0;
 }
+/* 「立即追加」/「结束后发」在容器里的按钮默认排到第 2 行（上面那条通用规则更重），
+   会盖住模型 / 思考档位；这里用同样的 id 权重把它留在输入框那一行。 */
+html:not([data-laolao-plain-composer])
+  .agent-chat__input
+  button.laolao-followup-mode-btn:not(#__p1):not(#__p2):not(#__p3) {
+  grid-row: 1;
+}
 /* 运行中多出的「立即追加」/ 停止 / 发送都跨 9–12 列靠右放：不撑宽第 12 列，
    输入框下面的模型 / 思考强度 / 容量圈在运行前后位置一样。文字给按钮让出位置。 */
 html:not([data-laolao-plain-composer])
