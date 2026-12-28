@@ -46,11 +46,12 @@ jobs:
           code=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/(metre-web|android|ios)/|apps/shared/Pinkie|tools/pr-shots/|docs/)|\.md$'; then
               m='[{"os":'"$lin"',"label":"linux"}]'
             fi
-            # Kernel or UI code changed? Docs, screenshot scripts and metre-web do not count.
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(apps/metre-web/|tools/pr-shots/|docs/)|\.md$'; then
+            # Kernel or UI code changed? Docs, screenshot scripts, metre-web and the phone apps do not
+            # count: the phone apps have their own Android and iOS workflows.
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(apps/(metre-web|android|ios)/|apps/shared/Pinkie|tools/pr-shots/|docs/)|\.md$'; then
               code=false
             fi
           fi
