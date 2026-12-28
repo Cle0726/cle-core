@@ -13,8 +13,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -52,9 +52,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +72,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -128,8 +127,9 @@ private fun UpdateBanner(
     val update = state.available ?: return@AnimatedVisibility
     val step = state.step
     val colors = LocalGlass.current
-    val scope = rememberCoroutineScope()
-    val lifted = remember { Animatable(0f) }
+    // Counted as the finger moves, not through an animation that catches up later: a quick swipe is only a
+    // few events long, and it has to have its distance when it is let go.
+    var lifted by remember { mutableFloatStateOf(0f) }
     val threshold = with(LocalDensity.current) { 36.dp.toPx() }
     Column(
       modifier =
@@ -137,17 +137,17 @@ private fun UpdateBanner(
           .statusBarsPadding()
           // Below the page's own top bar, whose buttons stay usable.
           .padding(start = 12.dp, end = 12.dp, top = 66.dp)
-          .offset { IntOffset(0, lifted.value.roundToInt()) }
+          .offset { IntOffset(0, lifted.roundToInt()) }
           // Follows the finger upwards; let go early and it comes back.
           .draggable(
-            rememberDraggableState { delta -> scope.launch { lifted.snapTo((lifted.value + delta).coerceAtMost(0f)) } },
+            rememberDraggableState { delta -> lifted = (lifted + delta).coerceAtMost(0f) },
             Orientation.Vertical,
             onDragStopped = { velocity ->
               val dismissible = step == UpdateStep.Idle || step is UpdateStep.Failed
-              if (dismissible && (lifted.value < -threshold || velocity < -900f)) {
+              if (dismissible && (lifted < -threshold || velocity < -900f)) {
                 updater.later()
               } else {
-                lifted.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f))
+                animate(lifted, 0f, velocity, spring(dampingRatio = 0.7f, stiffness = 500f)) { at, _ -> lifted = at }
               }
             },
           ).fillMaxWidth()
