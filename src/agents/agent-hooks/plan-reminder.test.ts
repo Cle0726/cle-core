@@ -69,6 +69,7 @@ describe("wantsPlanReminder", () => {
       "agent:unrestricted:main",
       "agent:roles:main",
       "agent:main:subagent:abc",
+      "agent:metre:pinkie-child:abc",
       "agent:main:cron:nightly",
       undefined,
     ]) {
