@@ -40,7 +40,8 @@ internal enum class UpdateProblem(
   OLDER("安装包不比现在的版本新，已删除"),
   INSTALL_ABORTED("安装已取消"),
   INSTALL_BLOCKED("系统拦截了安装"),
-  INSTALL_CONFLICT("和手机上的版本冲突，装不上"),
+  INSTALL_CONFLICT("和手机上已装的版本冲突，要先卸载再装新版，本机数据会清空"),
+  INSTALL_UNSUPPORTED("这台手机装不了这个版本"),
   INSTALL_INVALID("系统认为安装包无效"),
   INSTALL_FAILED("安装没有成功"),
 }

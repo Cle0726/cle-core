@@ -56,14 +56,14 @@ internal data class UpdateState(
   val laterCode: Long = 0,
   val sheetOpen: Boolean = false,
 ) {
-  /** The reminder stays for a download under way, and for a new version not yet put off. */
+  /** The reminder stays for a download under way or gone wrong, and for a new version not yet put off. */
   val banner: Boolean
     get() =
       available != null &&
         !sheetOpen &&
         when (step) {
           UpdateStep.Idle -> available.versionCode != laterCode
-          is UpdateStep.Downloading, UpdateStep.Verifying, UpdateStep.Ready -> true
+          is UpdateStep.Downloading, UpdateStep.Verifying, UpdateStep.Ready, is UpdateStep.Failed -> true
           else -> false
         }
 }

@@ -25,8 +25,10 @@ class Stand:
         self.rate = 0            # bytes a second for release files; 0 is as fast as it goes
         self.tamper = False      # serve release files with one byte changed
         self.stop_at = 0         # stall a release file here until set back to 0
+        self.drop_at = 0         # cut the connection here, as a network that goes away would
         self.sent = 0            # how far the release file being served has got
         self.asked = []          # (path, Range header) of every release file request
+        self.looked = 0          # how often the manifest was asked for
 
     def serve(self):
         stand = self
@@ -56,6 +58,7 @@ class Stand:
                 path = self.path.split('?')[0]
                 if path == '/releases/latest/download/phone-latest.json':
                     manifest = stand.folder / 'phone-latest.json'
+                    stand.looked += 1
                     return self.reply(200, manifest.read_bytes()) if manifest.is_file() else self.reply(404)
                 if path.startswith('/releases/download/'):
                     return self.asset(path)
@@ -96,6 +99,9 @@ class Stand:
                     for at in range(start, len(data), piece):
                         while stand.stop_at and at >= stand.stop_at:
                             time.sleep(0.2)
+                        if stand.drop_at and at >= stand.drop_at:
+                            self.close_connection = True  # the body stays short of what was announced
+                            return
                         self.wfile.write(data[at:at + piece])
                         stand.sent = at + piece
                         if stand.rate:

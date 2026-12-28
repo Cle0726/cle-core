@@ -23,12 +23,17 @@ internal class SystemInstaller(
 ) : Installer {
   private var waiting: ((UpdateProblem?) -> Unit)? = null
 
+  /** The session being waited for. Dropping an older one answers too, and that answer is not about this one. */
+  @Volatile
+  private var current = 0
+
   private val receiver =
     object : BroadcastReceiver() {
       override fun onReceive(
         context: Context,
         intent: Intent,
       ) {
+        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, current) != current) return
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
           PackageInstaller.STATUS_PENDING_USER_ACTION -> confirm(intent)
           else -> finish(problemOf(status))
@@ -68,6 +73,7 @@ internal class SystemInstaller(
   private fun commit(apk: File) {
     val installer = context.packageManager.packageInstaller
     // A dialog the user walked away from leaves its session behind.
+    current = 0
     installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
     val params =
       PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -76,6 +82,7 @@ internal class SystemInstaller(
         setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
       }
     val id = installer.createSession(params)
+    current = id
     installer.openSession(id).use { session ->
       session.openWrite("base.apk", 0, apk.length()).use { out ->
         apk.inputStream().use { it.copyTo(out) }
@@ -118,7 +125,8 @@ internal fun problemOf(status: Int): UpdateProblem? =
     PackageInstaller.STATUS_SUCCESS -> null
     PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateProblem.INSTALL_ABORTED
     PackageInstaller.STATUS_FAILURE_BLOCKED -> UpdateProblem.INSTALL_BLOCKED
-    PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateProblem.INSTALL_CONFLICT
+    PackageInstaller.STATUS_FAILURE_CONFLICT -> UpdateProblem.INSTALL_CONFLICT
+    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> UpdateProblem.INSTALL_UNSUPPORTED
     PackageInstaller.STATUS_FAILURE_INVALID -> UpdateProblem.INSTALL_INVALID
     PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateProblem.NO_SPACE
     else -> UpdateProblem.INSTALL_FAILED

@@ -142,7 +142,8 @@ private fun UpdateBanner(
             rememberDraggableState { delta -> scope.launch { lifted.snapTo((lifted.value + delta).coerceAtMost(0f)) } },
             Orientation.Vertical,
             onDragStopped = { velocity ->
-              if (step == UpdateStep.Idle && (lifted.value < -threshold || velocity < -900f)) {
+              val dismissible = step == UpdateStep.Idle || step is UpdateStep.Failed
+              if (dismissible && (lifted.value < -threshold || velocity < -900f)) {
                 updater.later()
               } else {
                 lifted.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f))
@@ -161,6 +162,7 @@ private fun UpdateBanner(
         }
         UpdateStep.Verifying -> Text("正在核对安装包", style = MaterialTheme.typography.titleSmall, color = colors.ink)
         UpdateStep.Ready -> Text("${update.version} 已下好，点这里安装", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+        is UpdateStep.Failed -> Text(step.problem.words, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
         else -> {
           Text("新版本 ${update.version}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.ink)
           update.notes.take(3).forEach {
@@ -242,7 +244,8 @@ private fun UpdateActions(
       }
       is UpdateStep.Failed -> {
         Text(step.problem.words, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        if (step.problem == UpdateProblem.SIGNATURE) {
+        // Nothing can go over what is installed: the way on is the download page, not another try.
+        if (step.problem == UpdateProblem.SIGNATURE || step.problem == UpdateProblem.INSTALL_CONFLICT) {
           MainPill("打开下载页", Modifier.fillMaxWidth()) { openDownloadPage(context, update.version) }
         } else {
           MainPill("重试", Modifier.fillMaxWidth()) {

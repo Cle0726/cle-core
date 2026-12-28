@@ -165,7 +165,7 @@ jobs:
           python3 -c 'import PIL' 2>/dev/null || pip install --quiet pillow
           mkdir -p out
           cat > sheets.py <<'PY'
-          import json, pathlib, subprocess, tempfile
+          import json, pathlib, re, subprocess, tempfile
           from PIL import Image, ImageDraw, ImageFont
 
           font = ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 20)
@@ -188,7 +188,7 @@ jobs:
               page.save(out, quality=88)
 
           android = pathlib.Path('in/update-android')
-          sheet([(p.stem, p) for p in sorted(android.glob('*.png'), key=lambda p: (int(p.stem.split('-')[0].rstrip('b')) if p.stem[0].isdigit() else 99, p.stem))], 'out/android-stills.jpg', 360, 5)
+          sheet([(p.stem, p) for p in sorted(android.glob('*.png'), key=lambda p: (int(re.match(r'\d+', p.stem).group()) if p.stem[0].isdigit() else 99, p.stem))], 'out/android-stills.jpg', 360, 5)
           for look in ('light', 'dark'):
               folder = pathlib.Path('in/update-ios/shots') / look
               listed = folder / 'manifest.json'
@@ -197,7 +197,7 @@ jobs:
                               for test in json.loads(listed.read_text()) for a in test['attachments']
                               if a['exportedFileName'].endswith('.png')]
                   sheet(sorted(pictures), f'out/ios-{look}-stills.jpg', 360, 4)
-          films = [('android-upgrade', android / 'upgrade.mp4'), ('ios-light', pathlib.Path('in/update-ios/shots/light.mp4')),
+          films = [(f'android-{p.stem}', p) for p in sorted(android.glob('*.mp4'))] + [('ios-light', pathlib.Path('in/update-ios/shots/light.mp4')),
                    ('ios-dark', pathlib.Path('in/update-ios/shots/dark.mp4'))]
           for name, film in films:
               if not film.is_file():

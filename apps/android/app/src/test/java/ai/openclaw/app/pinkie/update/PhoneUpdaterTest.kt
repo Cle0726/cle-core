@@ -212,6 +212,9 @@ class PhoneUpdaterTest {
     updater.start()
     assertEquals(UpdateProblem.DAMAGED, updater.awaitStep<UpdateStep.Failed>().problem)
     assertTrue(handed.isEmpty())
+    assertTrue("a failure nobody was looking at is still said", updater.state.value.banner)
+    updater.later()
+    assertFalse(updater.state.value.banner)
   }
 
   @Test

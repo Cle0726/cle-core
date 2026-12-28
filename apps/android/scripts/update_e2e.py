@@ -82,8 +82,31 @@ def shot(name):
     print('shot', name, flush=True)
 
 
+filming = None
+
+
+def film(name):
+    """One film a part: the recorder stops by itself after three minutes."""
+    global filming
+    filming = name, subprocess.Popen(['adb', 'shell', 'screenrecord', '--size', '720x1600', '--bit-rate', '3000000',
+                                      '--time-limit', '175', f'/sdcard/{name}.mp4'])
+    time.sleep(1)
+
+
+def cut():
+    global filming
+    if not filming:
+        return
+    name, recorder = filming
+    filming = None
+    sh('pkill', '-2', 'screenrecord', check=False)
+    recorder.wait(timeout=30)
+    adb('pull', f'/sdcard/{name}.mp4', str(shots / f'{name}.mp4'), check=False)
+
+
 def fail(why):
     shot('failed')
+    cut()
     print('on the page:', [label(n) for n in nodes() if label(n)])
     print(adb('logcat', '-d', '-t', '250', '*:W', check=False)[-9000:])
     raise SystemExit(why)
@@ -167,6 +190,17 @@ adb('uninstall', APP, check=False)
 adb('install', '-g', str(packages / 'old.apk'))
 assert version() == '2.5.59', version()
 
+def nothing_newer(shown):
+    """The app looks, finds nothing to offer, and says nothing."""
+    forget_updates()
+    before = stand.looked
+    start()
+    wait(SAID, 60)
+    until(lambda: stand.looked > before, 'the app looking for a new version')
+    absent('^新版本', 6)
+    shot(shown)
+
+
 # The first package on offer is changed on the way down.
 size = publish('2.5.60', 2032005060, 'new.apk')
 stand.tamper = True
@@ -189,13 +223,21 @@ sh('input', 'keyevent', 'KEYCODE_ESCAPE')
 print('signed in and said something', flush=True)
 
 wait('^新版本 2.5.60$', 60)
+film('permission')
 shot('1-reminder-day')
 press('^更新$')
 wait('^去设置$')
 shot('2-needs-permission')
 press('^去设置$')
-toggle = wait('Allow from this source', 30)
+wait('Allow from this source', 30)
 shot('2b-system-permission')
+sh('input', 'keyevent', 'KEYCODE_BACK')  # back without allowing it
+wait('^去设置$')
+wait('先允许 Pinkie 安装应用')
+assert not stand.asked, 'it fetched before it was allowed to install'
+shot('2c-still-not-allowed')
+press('^去设置$')
+toggle = wait('Allow from this source', 30)
 tap(toggle)
 time.sleep(1)
 sh('input', 'keyevent', 'KEYCODE_BACK')
@@ -205,6 +247,7 @@ if label(found) == '更新':  # the system restarted the app when the permission
     tap(found)
     wait('校验没通过', 90)
 shot('3-tampered-refused')
+cut()
 assert not sh('ls', f'{DATA}/cache/updates', check=False).strip(), 'the damaged package was kept'
 assert version() == '2.5.59'
 print('a changed package is refused', flush=True)
@@ -233,6 +276,13 @@ shot('4b-old-signature')
 assert not stand.asked, 'it fetched a package that could never install'
 print('an old signature is said before anything is fetched', flush=True)
 
+# What the system itself says to a package signed with another key: nothing goes over the installed app.
+said = subprocess.run(['adb', 'install', '-r', str(packages / 'other-key.apk')], capture_output=True, timeout=180)
+said = (said.stdout + said.stderr).decode(errors='replace')
+print(said.strip(), flush=True)
+assert 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' in said, said
+assert version() == '2.5.59'
+
 # The real upgrade, in the dark, filmed.
 forget_updates()
 size = publish('2.5.60', 2032005060, 'new.apk')
@@ -241,8 +291,7 @@ stand.rate = size // 9
 stand.stop_at = size * 2 // 5
 stand.sent = 0
 stand.asked.clear()
-film = subprocess.Popen(['adb', 'shell', 'screenrecord', '--size', '720x1600', '--bit-rate', '3000000', '--time-limit', '175', '/sdcard/upgrade.mp4'])
-time.sleep(1)
+film('download')
 start()
 wait('^新版本 2.5.60$', 60)
 time.sleep(1)
@@ -259,9 +308,41 @@ until(lambda: len(stand.asked) >= 2 and stand.sent >= stand.stop_at, 'the downlo
 assert (stand.asked[-1][1] or '').startswith('bytes='), f'it started over: {stand.asked}'
 time.sleep(1)
 shot('8-resumed-night')
+
+# The network goes away with the sheet closed: the reminder stays and says so.
+sh('input', 'keyevent', 'KEYCODE_BACK')
+wait('^正在下载 2.5.60')
+shot('8b-behind-the-page')
+stand.drop_at = size * 85 // 100
 stand.stop_at = 0
-confirm = wait('^(Update|UPDATE|Install|INSTALL)$', 120)
+interrupted = wait('^下载中断', 60)
+time.sleep(1)
+shot('8c-interrupted')
+tap(interrupted)
+wait('^重试$')
+shot('8d-interrupted-sheet')
+stand.drop_at = 0
+fetches = len(stand.asked)
+press('^重试$')
+until(lambda: len(stand.asked) > fetches, 'the retry')
+assert (stand.asked[-1][1] or '').startswith('bytes='), f'it started over: {stand.asked}'
+wait('^(Update|UPDATE|Install|INSTALL)$', 120)
+cut()
+
+# The system's own dialog: walked away from, asked for again, refused, asked for again, accepted.
+film('install')
+sh('input', 'keyevent', 'KEYCODE_HOME')
+time.sleep(2)
+start()
+press('^重新打开安装$')
+wait('^(Update|UPDATE|Install|INSTALL)$', 60)
 shot('9-system-dialog')
+press('^(Cancel|CANCEL)$')
+wait('^安装已取消$', 60)
+shot('9b-install-cancelled')
+press('^重试$')
+confirm = wait('^(Update|UPDATE|Install|INSTALL)$', 120)
+assert version() == '2.5.59'
 tap(confirm)
 until(lambda: version() == '2.5.60', 'the new version installed', 120)
 until(lambda: '已更新到 2.5.60' in notices(), 'the new version saying so', 60)
@@ -275,9 +356,7 @@ absent('^账号或邮箱$', 3)
 absent('^新版本', 3)
 time.sleep(1)
 shot('11-after-night')
-sh('pkill', '-2', 'screenrecord', check=False)
-film.wait(timeout=30)
-adb('pull', '/sdcard/upgrade.mp4', str(shots / 'upgrade.mp4'))
+cut()
 assert not sh('ls', f'{DATA}/cache/updates', check=False).strip(), 'the used package was left behind'
 sh('cmd', 'uimode', 'night', 'no')
 stop()
@@ -285,6 +364,13 @@ start()
 wait(SAID, 60)
 shot('12-after-day')
 print('upgraded: still signed in, the conversation is still there', flush=True)
+
+# No newer version: the same one on offer, then a release with no phone package at all.
+publish('2.5.60', 2032005060, 'new.apk')
+nothing_newer('12b-nothing-newer')
+(release / 'phone-latest.json').unlink()
+nothing_newer('12c-no-phone-package')
+print('nothing newer is not mentioned', flush=True)
 
 # Put off means put off, for that version.
 forget_updates()
