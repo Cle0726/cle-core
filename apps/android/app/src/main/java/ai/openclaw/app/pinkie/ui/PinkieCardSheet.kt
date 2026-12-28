@@ -344,7 +344,16 @@ internal fun CommandCard(
       .heightIn(max = 140.dp)
       .verticalScroll(rememberScrollState())
       .padding(12.dp)
-  Column(modifier = Modifier.fillMaxWidth().glass(behind, Radii.paper).background(sheetPaper()).airmail().padding(Space.L), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .glass(behind, Radii.paper)
+        .background(sheetPaper())
+        .airmail()
+        .padding(Space.L),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     Text("想运行这条命令", fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
     SelectionContainer { Text(request.commandText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = command) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
