@@ -121,7 +121,7 @@ internal fun DirectChatPane(
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
-    HomePaper(modifier = Modifier.hazeSource(behind))
+    HomePaper(modifier = Modifier.hazeSource(behind).deckPaper())
     // The conversation runs up under the top bar and fades there.
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
     var chip by remember { mutableIntStateOf(0) }
@@ -310,7 +310,12 @@ private fun DirectComposer(
       maxLines = 6,
       textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
       cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-      modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
+      modifier =
+        Modifier
+          .weight(1f)
+          .keepHorizontal()
+          .align(Alignment.CenterVertically)
+          .padding(vertical = 10.dp),
       decorationBox = { field ->
         Box {
           if (input.isEmpty()) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)

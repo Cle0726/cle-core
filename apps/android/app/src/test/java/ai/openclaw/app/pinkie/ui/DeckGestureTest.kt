@@ -1,0 +1,43 @@
+package ai.openclaw.app.pinkie.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeckGestureTest {
+  @Test
+  fun directionLocksOnlyOutsideSlopAndOutsideTheDiagonal() {
+    assertEquals(DeckAxis.Pending, deckAxis(-6f, 4f, 10f))
+    assertEquals(DeckAxis.Child, deckAxis(11f, 10f, 10f))
+    assertEquals(DeckAxis.Child, deckAxis(3f, -11f, 10f))
+    assertEquals(DeckAxis.Page, deckAxis(-20f, 6f, 10f))
+  }
+
+  @Test
+  fun releaseUsesPositionAndSignedVelocityWithoutSkipping() {
+    assertEquals(0, deckTarget(0, 0.47f, 0f))
+    assertEquals(1, deckTarget(0, 0.53f, 0f))
+    assertEquals(1, deckTarget(0, 0.09f, 2f))
+    assertEquals(0, deckTarget(1, 0.81f, -2f))
+    assertEquals(1, deckTarget(0, 1f, 9f))
+    assertEquals(1, deckTarget(1, 1.27f, -2f))
+    assertEquals(2, deckTarget(2, 2.1f, 7f))
+    assertEquals(0, deckTarget(0, -0.1f, -7f))
+  }
+
+  @Test
+  fun wideMarkdownKeepsTheGestureEvenAtItsScrollLimit() {
+    assertTrue(ownsHorizontal("示例\n```kt\nval x = 1\n```"))
+    assertTrue(ownsHorizontal("a | b\n--- | ---\na | b"))
+    assertTrue(ownsHorizontal("![图](photo)"))
+    assertEquals(false, ownsHorizontal("普通回答"))
+  }
+
+  @Test
+  fun boundariesYieldWithoutStretchingTheMiddle() {
+    assertEquals(0.45f, deckStretch(0.45f, 1), 0f)
+    assertEquals(1f, deckStretch(1.5f, 0), 0f)
+    assertTrue(deckStretch(-1f, 0) in -0.12f..-0.01f)
+    assertTrue(deckStretch(3f, 2) in 2.01f..2.12f)
+  }
+}

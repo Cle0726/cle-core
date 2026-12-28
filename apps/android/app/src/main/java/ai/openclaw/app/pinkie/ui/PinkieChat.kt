@@ -163,7 +163,7 @@ internal fun ChatPane(
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    HomePaper(modifier = Modifier.hazeSource(behind))
+    HomePaper(modifier = Modifier.hazeSource(behind).deckPaper())
     // The conversation runs up under the top bar and fades there; with the computer on top it starts below it.
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
     val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
@@ -188,7 +188,7 @@ internal fun ChatPane(
         enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(160)),
         exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(110)),
       ) {
-        desk()
+        Box(Modifier.keepHorizontal()) { desk() }
       }
       MistTray(activeDesk, expanded, wordy, onFold) {
         val top = if (activeDesk) 0.dp else bar
@@ -537,6 +537,7 @@ internal fun PinkieText(
     Box(
       modifier =
         Modifier
+          .then(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier)
           .widthIn(max = 390.dp)
           .padding(horizontal = 6.dp, vertical = 7.dp),
     ) {
@@ -553,7 +554,7 @@ internal fun PinkieText(
 @Composable
 private fun Picture(base64: String) {
   rememberBase64ImageState(base64).image?.let { image ->
-    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.heightIn(max = 260.dp).clip(Radii.cell))
+    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.keepHorizontal().heightIn(max = 260.dp).clip(Radii.cell))
   }
 }
 
@@ -905,7 +906,12 @@ private fun Composer(
         maxLines = 6,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 12.dp),
+        modifier =
+          Modifier
+            .weight(1f)
+            .keepHorizontal()
+            .align(Alignment.CenterVertically)
+            .padding(vertical = 12.dp),
         decorationBox = { field ->
           Box {
             if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)

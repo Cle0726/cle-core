@@ -211,7 +211,15 @@ internal fun HomeScreen(
   }
   val home: @Composable () -> Unit = {
     Box(modifier = Modifier.fillMaxSize()) {
-      Box(modifier = Modifier.fillMaxSize().outOfFocus(sheets)) {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .deckGesture(sheet == null && cover == null && openCard == null && todosAt == null && live.control == null) { open ->
+              menuFrom = null
+              sheet = if (open) HomeSheet.MENU else null
+            }.outOfFocus(sheets),
+      ) {
         BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
         if (directMode) {
           DirectChatPane(

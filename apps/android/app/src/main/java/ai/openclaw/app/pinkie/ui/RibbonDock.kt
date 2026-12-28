@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class RibbonZone { END, BETWEEN, FAR }
@@ -150,7 +151,7 @@ internal fun RibbonDock(
   val chat = selected == HomeTab.CHAT
   val typing = WindowInsets.isImeVisible
   // Only the chat has something to make room for.
-  var folded by remember(session, reading, typing, ongoing, chat) { mutableStateOf(chat && (reading || typing || ongoing)) }
+  var folded by remember(session, reading, typing, ongoing) { mutableStateOf(reading || typing || ongoing) }
   val density = LocalDensity.current.density
   var pulled by remember(session, typing) { mutableStateOf<Float?>(null) }
   val pull =
@@ -169,12 +170,8 @@ internal fun RibbonDock(
     },
     label = "ribbon",
   )
-  var previous by remember(session) { mutableStateOf(folded) }
-  LaunchedEffect(folded) {
-    if (previous != folded && !typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    previous = folded
-  }
-  val amount = (follow ?: progress).coerceIn(0f, 1f)
+  val position = deck?.position ?: 0f
+  val amount = (follow ?: progress).coerceIn(0f, 1f) * (1f - position).coerceIn(0f, 1f)
   BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
     val open = maxWidth - DOCK - DOCK_GAP
     val cell = (open - 8.dp) / HomeTab.entries.size
@@ -217,26 +214,26 @@ internal fun RibbonDock(
           .width(open)
           .height(DOCK)
           // Folding brings the chosen one to the middle of the circle.
-          .offset { IntOffset(-((4.dp + cell * selected.ordinal + cell / 2 - DOCK / 2) * amount).roundToPx(), 0) }
+          .offset { IntOffset(-((4.dp + cell * position + cell / 2 - DOCK / 2) * amount).roundToPx(), 0) }
           .padding(horizontal = 4.dp),
       ) {
         for (tab in HomeTab.entries) {
           DockCell(
             tab = tab,
             chosen = tab == selected,
+            weight = (1f - abs(position - tab.ordinal)).coerceIn(0f, 1f),
             folding = amount,
             busy = ongoing && tab == if (chat) HomeTab.WORK else HomeTab.CHAT,
             modifier = Modifier.width(cell),
-            enabled = !folded && amount < 0.3f,
+            enabled = amount < 0.3f,
           ) {
             if (tab != selected) {
-              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              deck?.select?.invoke(tab)
+              deck?.select(tab)
             }
           }
         }
       }
-      if (folded) {
+      if (folded && chat && amount > 0.3f) {
         Box(
           Modifier
             .matchParentSize()
@@ -266,6 +263,7 @@ internal fun RibbonDock(
 private fun DockCell(
   tab: HomeTab,
   chosen: Boolean,
+  weight: Float,
   folding: Float,
   busy: Boolean,
   modifier: Modifier,
@@ -276,14 +274,17 @@ private fun DockCell(
   val showLabel = LocalDensity.current.fontScale <= 1.3f
   val ink = LocalGlass.current.ink
   // The others leave as the dock closes; the chosen one stays.
-  val presence = if (chosen) 1f else (1f - folding * 2f).coerceAtLeast(0f)
+  val presence = 1f - (1f - weight) * (folding * 2f).coerceAtMost(1f)
   Row(
     modifier
       .height(DOCK)
       .jelly(press, down = 0.91f)
       .clip(CircleShape)
-      .graphicsLayer { alpha = presence }
-      .semantics { selected = chosen }
+      .graphicsLayer {
+        alpha = presence
+        scaleX = 1f + 0.18f * weight * (1f - weight)
+        scaleY = scaleX
+      }.semantics { selected = chosen }
       .clickable(press, LocalIndication.current, enabled = enabled, onClick = onClick),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
