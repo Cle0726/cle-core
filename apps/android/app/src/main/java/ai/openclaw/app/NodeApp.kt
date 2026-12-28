@@ -10,6 +10,7 @@ import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieMemory
+import ai.openclaw.app.pinkie.PinkieRooms
 import ai.openclaw.app.pinkie.PinkieShareInbox
 import ai.openclaw.app.pinkie.timetable.ClassReminders
 import ai.openclaw.app.pinkie.timetable.NoticeReader
@@ -17,6 +18,8 @@ import ai.openclaw.app.pinkie.timetable.SchoolMemory
 import ai.openclaw.app.pinkie.timetable.SchoolWatch
 import ai.openclaw.app.pinkie.timetable.SchoolWatchJob
 import ai.openclaw.app.pinkie.timetable.TimetableStore
+import ai.openclaw.app.pinkie.ui.RoomDrafts
+import ai.openclaw.app.pinkie.ui.RoomPlaces
 import android.app.Application
 import android.os.StrictMode
 import androidx.room.withTransaction
@@ -40,6 +43,12 @@ class NodeApp : Application() {
 
   /** Renames and deletes conversations on the connected computer. */
   val pinkieChats: PinkieChats by lazy { PinkieChats { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
+  /** The side chats of the connected computer, and what each keeps on this phone. */
+  val pinkieRooms: PinkieRooms by lazy { PinkieRooms { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+  internal val roomDrafts: RoomDrafts by lazy { RoomDrafts(pinkieDraft) }
+  internal val roomPlaces = RoomPlaces()
+  var roomComputer: String? = null
 
   /** Isolated phone-only long-term memory and saved computer playbooks on the connected computer. */
   val pinkieMemory: PinkieMemory by lazy { PinkieMemory { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
