@@ -25,6 +25,13 @@ struct DirectChatTests {
         #expect(await collector.chunks == ["你好，", "碧琪在手机上！"])
         #expect(FakeWeb.calls.first?.headers["Authorization"] == "Bearer key")
 
+        let piece = #"data: {"choices":[{"delta":{"content":"<remember>测试</remember>"}}]}"#
+        let interrupted = FakeWeb.api(["POST /v1/chat/completions": (200, piece + "\n\n")])
+        let incomplete = await #expect(throws: PinkieProblem.self) {
+            try await interrupted.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "记住测试")], onDelta: { _ in })
+        }
+        #expect(incomplete?.text == "回复中断，没记上。")
+
         let unauthApi = FakeWeb.api(["POST /v1/chat/completions": (401, #"{"error":{"code":"UNAUTHORIZED","message":"登录已失效"}}"#)])
         let err = await #expect(throws: PinkieProblem.self) {
             try await unauthApi.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "hi")], onDelta: { _ in })

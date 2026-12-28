@@ -28,6 +28,8 @@ class LocalMemoryTest {
     val mark = "好\n<remember>喜欢蓝色</remember>"
     assertEquals("没记上。", memory.finish("说个故事", mark) { it })
     assertEquals("没记上。", memory.finish("记住", "记下了\n<remember>半句") { it })
+    assertEquals("明天放假。", memory.finish("记住", "明天放假。\n<remember>半截") { it })
+    assertEquals("明天放假。\n没记上。", memory.finish("记住", "明天放假。记住了。\n<remember>半截") { it })
     assertTrue(memory.records.value.isEmpty())
     assertEquals("好", memory.finish("记住我喜欢蓝色", mark) { it })
     memory.save("简短回答", pinned = true)

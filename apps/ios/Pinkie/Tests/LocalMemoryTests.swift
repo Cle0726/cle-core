@@ -12,6 +12,8 @@ struct LocalMemoryTests {
         let reply = "好\n<remember>喜欢蓝色</remember>"
         #expect(memory.finish("说个故事", reply) { $0 } == "没记上。")
         #expect(memory.finish("记住", "记下了\n<remember>半截") { $0 } == "没记上。")
+        #expect(memory.finish("记住", "明天放假。\n<remember>半截") { $0 } == "明天放假。")
+        #expect(memory.finish("记住", "明天放假。记住了。\n<remember>半截") { $0 } == "明天放假。\n没记上。")
         #expect(memory.records.isEmpty)
         #expect(memory.finish("记住我喜欢蓝色", reply) { $0 } == "好")
         try memory.save(text: "简短回答", pinned: true)

@@ -43,6 +43,33 @@ struct PhoneTodosTests {
         #expect(store.items.first?.remoteId == "one")
     }
 
+    @Test func malformedActionKeepsTheAnswerWithoutClaimingSuccess() {
+        let store = PhoneTodos()
+        #expect(store.keepFrom("明天是周二。\n<todo>{}</todo>") == "明天是周二。")
+        #expect(store.keepFrom("明天是周二。 已记下了。\n<todo>{") == "明天是周二。\n没记上。")
+        #expect(store.keepFrom("可以记下这个公式。") == "可以记下这个公式。")
+        #expect(store.items.isEmpty && store.lastSaved.isEmpty)
+    }
+
+    @Test func oneReplyIsOneDurableChange() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PhoneTodos()
+        store.bind(dir)
+        var writes = 0
+        store.onChange = { _ in writes += 1 }
+        let first = #"<todo>{"title":"一"}</todo>"#
+        let second = #"<todo>{"title":"二"}</todo>"#
+        _ = store.keepFrom(first + "\n<todo>{}</todo>")
+        #expect(writes == 0)
+        _ = store.keepFrom(first + "\n" + second)
+        #expect(writes == 1)
+        #expect(store.lastSaved.count == 2)
+        let reopened = PhoneTodos()
+        reopened.bind(dir)
+        #expect(Set(reopened.items.map { $0.title }) == Set(["一", "二"]))
+    }
+
     @Test func sameTitleAtDifferentTimesOnlyHidesTheDeliveredLine() throws {
         let at = try TodoTime.parse("2027-03-01 13:00").0
         let due = try TodoTime.parse("2027-03-01 15:00").0

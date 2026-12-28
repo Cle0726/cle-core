@@ -88,13 +88,13 @@ final class LocalMemory {
         let suffix = reply.dropFirst(body.count)
         let tag = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard body.isEmpty || suffix.hasPrefix("\n"), tag.hasPrefix("<remember>"), tag.hasSuffix("</remember>"), tag.count > 21,
-              user.range(of: "(?i)记住|记一下|记得|记下来|记下|记着|以后|偏好|称呼我|叫我|remember", options: .regularExpression) != nil else { return "没记上。" }
+              user.range(of: "(?i)记住|记一下|记得|记下来|记下|记着|以后|偏好|称呼我|叫我|remember", options: .regularExpression) != nil else { return PhoneLocal.unsavedReply(body) }
         let text = String(tag.dropFirst(10).dropLast(11))
-        guard text.rangeOfCharacter(from: CharacterSet(charactersIn: "<>\r\n")) == nil else { return "没记上。" }
+        guard text.rangeOfCharacter(from: CharacterSet(charactersIn: "<>\r\n")) == nil else { return PhoneLocal.unsavedReply(body) }
         do {
             try self.save(text: text)
             return body.isEmpty ? "记住了。" : body
-        } catch { return "没记上。" }
+        } catch { return PhoneLocal.unsavedReply(body) }
     }
 
     func sync(_ request: PinkieRequest) async throws {
