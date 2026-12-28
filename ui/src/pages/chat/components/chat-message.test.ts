@@ -609,6 +609,7 @@ describe("grouped chat rendering", () => {
     expect(markdownRenderMock).toHaveBeenCalledWith(markdown, {
       codeBlockChrome: "none",
       fileLinks: true,
+      shortFileLinks: false,
     });
   });
 
@@ -625,6 +626,7 @@ describe("grouped chat rendering", () => {
     expect(markdownRenderMock).toHaveBeenCalledWith(markdown, {
       codeBlockChrome: "copy",
       fileLinks: true,
+      shortFileLinks: true,
     });
   });
 
@@ -1113,6 +1115,7 @@ describe("grouped chat rendering", () => {
     expect(streamingMarkdownRenderMock).toHaveBeenCalledWith("**live**\nreply", {
       codeBlockChrome: "copy",
       fileLinks: true,
+      shortFileLinks: true,
     });
     const text = container.querySelector(".streaming-markdown");
     expect(text?.textContent).toBe("**live**\nreply");

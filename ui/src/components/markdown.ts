@@ -77,6 +77,7 @@ const allowedAttrs = [
   "data-code-encoding",
   "data-file-line",
   "data-file-path",
+  "data-file-short",
   "type",
   "aria-label",
 ];
@@ -87,6 +88,8 @@ const sanitizeOptions = {
 };
 
 let hooksInstalled = false;
+const LONG_BARE_URL_CHARS = 48;
+const BARE_URL_TEXT_RE = /^(?:https?:\/\/|www\.)\S+$/i;
 const MARKDOWN_CHAR_LIMIT = 140_000;
 const MARKDOWN_PARSE_LIMIT = 40_000;
 const MARKDOWN_CACHE_LIMIT = 200;
@@ -103,16 +106,19 @@ const FILE_EXTENSION_SOURCE = "[A-Za-z0-9]{1,8}";
 const FILE_LINE_SUFFIX_SOURCE = ":\\d{1,6}(?::\\d{1,6})?";
 const FILE_NAME_SOURCE = `${FILE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`;
 const PREFIXED_FILE_SOURCE = `(?:~\\/|\\.\\.\\/|\\.\\/|\\/)(?:${FILE_SEGMENT_SOURCE}\\/)*${FILE_NAME_SOURCE}`;
+const UNICODE_SEGMENT_SOURCE = "[\\p{L}\\p{N}_.@#+-]+";
+const ABSOLUTE_UNICODE_FILE_SOURCE = `(?:[A-Za-z]:[\\\\/]|~\\/|\\/(?:Users|home)\\/)(?:${UNICODE_SEGMENT_SOURCE}[\\\\/])*${UNICODE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`;
+const ABSOLUTE_PATH_RE = /^(?:~?\/|[A-Za-z]:[\\/])/;
 const UNPREFIXED_FILE_SOURCE = `${FILE_SEGMENT_SOURCE}(?:\\/${FILE_SEGMENT_SOURCE})*\\/${FILE_NAME_SOURCE}`;
 const WINDOWS_ABSOLUTE_FILE_SOURCE = `[A-Za-z]:[\\\\/](?:${FILE_SEGMENT_SOURCE}[\\\\/])*${FILE_NAME_SOURCE}`;
-const MULTI_SEGMENT_FILE_SOURCE = `(?:${PREFIXED_FILE_SOURCE}|${WINDOWS_ABSOLUTE_FILE_SOURCE}|${UNPREFIXED_FILE_SOURCE})(?:${FILE_LINE_SUFFIX_SOURCE})?`;
+const MULTI_SEGMENT_FILE_SOURCE = `(?:${ABSOLUTE_UNICODE_FILE_SOURCE}|${PREFIXED_FILE_SOURCE}|${WINDOWS_ABSOLUTE_FILE_SOURCE}|${UNPREFIXED_FILE_SOURCE})(?:${FILE_LINE_SUFFIX_SOURCE})?`;
 const BARE_FILE_WITH_LINE_SOURCE = `${FILE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}${FILE_LINE_SUFFIX_SOURCE}`;
-const MULTI_SEGMENT_FILE_RE = new RegExp(`^${MULTI_SEGMENT_FILE_SOURCE}$`);
+const MULTI_SEGMENT_FILE_RE = new RegExp(`^${MULTI_SEGMENT_FILE_SOURCE}$`, "u");
 const BARE_FILE_WITH_LINE_RE = new RegExp(`^${BARE_FILE_WITH_LINE_SOURCE}$`);
 const BARE_FILENAME_RE = new RegExp(`^${FILE_SEGMENT_SOURCE}\\.(${FILE_EXTENSION_SOURCE})$`, "i");
 const FILE_LINK_SCAN_RE = new RegExp(
   `${MULTI_SEGMENT_FILE_SOURCE}|${BARE_FILE_WITH_LINE_SOURCE}`,
-  "g",
+  "gu",
 );
 const FILE_LINE_SUFFIX_RE = /:(\d{1,6})(?::\d{1,6})?$/;
 const BARE_FILE_EXTENSIONS = new Set([
@@ -404,11 +410,14 @@ type MarkdownCodeBlockChrome = "copy" | "none";
 export type MarkdownRenderOptions = {
   codeBlockChrome?: MarkdownCodeBlockChrome;
   fileLinks?: boolean;
+  /** 聊天正文里把绝对路径链接的文字缩成文件名（文档预览保持原文）。 */
+  shortFileLinks?: boolean;
 };
 
 type MarkdownRenderEnv = {
   codeBlockChrome: MarkdownCodeBlockChrome;
   fileLinks: boolean;
+  shortFileLinks: boolean;
 };
 
 // CJK character ranges for URL boundary detection (RFC 3986: CJK is not valid in raw URLs).
@@ -443,6 +452,7 @@ function normalizeMarkdownRenderOptions(options: MarkdownRenderOptions = {}): Ma
   return {
     codeBlockChrome: options.codeBlockChrome ?? "copy",
     fileLinks: options.fileLinks ?? false,
+    shortFileLinks: options.shortFileLinks ?? false,
   };
 }
 
@@ -663,6 +673,11 @@ function installHooks() {
 
     node.setAttribute("rel", "noreferrer noopener");
     node.setAttribute("target", "_blank");
+    const text = node.textContent ?? "";
+    if (text.length > LONG_BARE_URL_CHARS && BARE_URL_TEXT_RE.test(text)) {
+      node.classList.add("markdown-bare-url");
+      node.setAttribute("title", text);
+    }
     if (normalizeLowercaseStringOrEmpty(href).includes("tail")) {
       node.classList.add(TAIL_LINK_BLUR_CLASS);
     }
@@ -1335,12 +1350,12 @@ md.core.ruler.after("linkify", "linkify-cjk-trim", (state) => {
 
 function isFileLinkBoundaryBefore(value: string, index: number): boolean {
   const char = value[index - 1];
-  return char === undefined || /\s/.test(char) || "([{<\"'`".includes(char);
+  return char === undefined || /\s/.test(char) || "([{<\"'`（「『《【：，。；、".includes(char);
 }
 
 function isFileLinkBoundaryAfter(value: string, index: number): boolean {
   const char = value[index];
-  return char === undefined || /\s/.test(char) || ".,;:!?)]}>\"'".includes(char);
+  return char === undefined || /\s/.test(char) || ".,;:!?)]}>\"'）」』》】：，。；、！？".includes(char);
 }
 
 md.core.ruler.after("linkify", "file-links", (state) => {
@@ -1441,9 +1456,17 @@ md.core.ruler.after("linkify", "file-links", (state) => {
           replacements.push(leading);
         }
         const label = new state.Token("text", "", 0);
+        const action = openFileAction(target);
         label.content = matched;
+        if (env.shortFileLinks === true && ABSOLUTE_PATH_RE.test(target.path)) {
+          label.content = matched.slice(
+            Math.max(matched.lastIndexOf("/"), matched.lastIndexOf("\\")) + 1,
+          );
+          action.attrSet("title", matched);
+          action.attrSet("data-file-short", "1");
+        }
         replacements.push(
-          openFileAction(target),
+          action,
           label,
           new state.Token("file_preview_close", "button", -1),
         );
@@ -1615,7 +1638,7 @@ export function toSanitizedMarkdownHtml(
   }
   installHooks();
   const renderInput = isMarkdownBlockArtText(rawInput) ? rawInput : input;
-  const cacheKey = `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderInput}`;
+  const cacheKey = `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderOptions.shortFileLinks}\0${renderInput}`;
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
     const cached = getCachedMarkdown(cacheKey);
     if (cached !== null) {
