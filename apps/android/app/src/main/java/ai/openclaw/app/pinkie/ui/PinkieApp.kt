@@ -97,6 +97,7 @@ fun PinkieApp(viewModel: MainViewModel) {
             }
             while (true) {
               runCatching { local.todos.sync(computer, request) }
+              runCatching { local.memories.sync(request) }
               delay(30_000)
             }
           }

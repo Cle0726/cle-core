@@ -67,6 +67,7 @@ class PinkieDirectChat(
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
   private val clock: () -> LocalDateTime = { LocalDateTime.now() },
   private val todos: PhoneTodos? = null,
+  private val memories: LocalMemory? = null,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val _state = MutableStateFlow(DirectChatState())
@@ -130,9 +131,9 @@ class PinkieDirectChat(
 
     val turns =
       buildList {
-        val prompt = buildDirectSystemPrompt(timetable, clock())
+        val prompt = buildDirectSystemPrompt(timetable, clock()) + memories?.let { "\n" + it.prompt(text) }.orEmpty()
         add(DirectChatTurn(role = "system", content = if (todos == null) prompt else "$prompt\n\n$TODO_PROMPT"))
-        history.forEach { msg -> add(DirectChatTurn(role = msg.role, content = msg.text)) }
+        history.forEach { msg -> add(DirectChatTurn(role = msg.role, content = visibleReply(msg.text))) }
       }
 
     val run = ++generation
@@ -149,8 +150,10 @@ class PinkieDirectChat(
           coroutineContext.ensureActive()
           if (run != generation) return@launch
           val said = reply.trim().ifEmpty { partial.toString().trim() }
+
           // Only a reply that arrived whole may write things down.
-          val finalText = if (history.any { visibleReply(it.text) != it.text.trimEnd() }) visibleReply(said) else todos?.keepFrom(said) ?: visibleReply(said)
+          fun settle(body: String) = todos?.keepFrom(body) ?: visibleReply(body)
+          val finalText = if (visibleReply(text) != text) streamingReply(said) else memories?.finish(text, said, ::settle) ?: settle(said)
           if (finalText.isNotEmpty()) {
             val assistantMessage =
               DirectChatMessage(
