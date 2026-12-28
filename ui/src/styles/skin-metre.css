@@ -3472,7 +3472,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-art-page__t
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
   :is(
-    .pinkie-art-note,
     .pinkie-art-empty,
     .pinkie-art-status,
     .pinkie-art-loading,

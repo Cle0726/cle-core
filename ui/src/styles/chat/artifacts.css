@@ -151,11 +151,6 @@ html[data-pinkie-platform="windows"] .pinkie-art-page__head {
   overflow: auto;
   padding: 16px 32px 40px;
 }
-.pinkie-art-note {
-  margin: 0 0 14px;
-  color: var(--pa-muted);
-  font-size: 12.5px;
-}
 .pinkie-art-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
