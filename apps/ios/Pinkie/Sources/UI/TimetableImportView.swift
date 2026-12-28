@@ -126,15 +126,17 @@ struct SchoolSiteView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            SiteView(site: self.site).overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
+            SiteView(site: self.site)
+                .overlay { if self.site.unreachable { Glass.base } }
+                .overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
-                Text(self.line).font(.subheadline).foregroundStyle(self.importing.trouble == nil ? Glass.inkSoft : Color.red).lineLimit(2)
+                Text(self.line).font(.subheadline).foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red).lineLimit(2)
                 if self.importing.reading {
                     ProgressView().frame(maxWidth: .infinity)
                     Button { self.importing.cancel("已取消") } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
                 }
-                if self.importing.trouble != nil {
-                    Button { self.site.view.reload() } label: { Text("重试").frame(maxWidth: .infinity) }
+                if self.importing.trouble != nil || self.site.unreachable {
+                    Button { self.site.retry() } label: { Text("重试").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
                 Toggle("保持登录", isOn: self.$keep)
@@ -142,12 +144,12 @@ struct SchoolSiteView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
                     .cell()
-                if self.scanning {
+                if self.scanning, !self.site.unreachable {
                     Button { self.scan() } label: { Text("存二维码，去微信扫").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
                 // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-                if self.signedIn, self.importing.needsSetup == nil, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
+                if self.signedIn, !self.site.unreachable, self.importing.needsSetup == nil, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
                     Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
@@ -215,6 +217,7 @@ struct SchoolSiteView: View {
     }
 
     private var line: String {
+        if self.site.unreachable { return "网页打不开" }
         if self.importing.reading { return "找到课表，正在读…" }
         if let trouble = self.importing.trouble { return trouble }
         // Saved, and about to leave this page: nothing left to read or to press.

@@ -87,6 +87,15 @@ struct TableWatch {
     var proposed: @MainActor (_ table: String, _ timetable: Timetable) -> Void
 }
 
+/// What to say instead when a script or the system passes on an English error; nil when `said` can be shown.
+func plainTrouble(_ said: String) -> String? {
+    func has(_ pattern: String) -> Bool { said.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+    if has("failed to fetch|load failed|networkerror|network request failed|network connection was lost|appears to be offline|timed out|could not connect") { return "网络不通，没有读到课表" }
+    // Three words in a row: a sentence of the browser's, not a menu's name or an address inside a Chinese one.
+    if has("[A-Za-z']+( +[A-Za-z']+){2,}") { return "这一页没读出来，换到课表页再试" }
+    return nil
+}
+
 /// Answers the school's script and keeps what it finds. `answer` runs JavaScript in the page.
 @MainActor
 @Observable
@@ -158,12 +167,12 @@ final class TimetableImport {
         let id = message["id"] as? String
         let title = Self.text(data["title"]), said = Self.text(data["text"])
         switch (action, id) {
-        case ("toast", _): self.message = said
+        case ("toast", _): self.tell(said)
         case ("done", _): self.finish()
         case let ("alert", id?):
-            guard self.asking == .everything else {
+            guard self.asking == .everything, plainTrouble(said) == nil else {
                 // Nearly always "sign in first, then go on"; when it is a complaint, the user can read it.
-                self.message = said
+                self.tell(said)
                 return self.resolve(id, true, "true")
             }
             let confirm = Self.text(data["confirm"])
@@ -268,7 +277,8 @@ final class TimetableImport {
             switch result {
             case let .success(said): self.resolve(id, true, Self.quoted(said))
             case let .failure(error):
-                self.trouble = error is TooSlow ? "等了太久，没有读出来" : error.localizedDescription
+                let why = error is TooSlow ? "等了太久，没有读出来" : error.localizedDescription
+                self.trouble = plainTrouble(why) ?? why
                 self.watch?.failed()
                 self.resolve(id, true, "null")
             }
@@ -291,6 +301,16 @@ final class TimetableImport {
         self.message = nil
         let confirm = Self.text(data["confirm"])
         self.question = ImportQuestion(id: id, title: Self.text(data["title"]), text: Self.text(data["text"]), kind: .review(confirm: confirm.isEmpty ? "存下来" : confirm))
+    }
+
+    /// What the script says; a failure in the browser's own words becomes a state the user can try again from.
+    private func tell(_ said: String) {
+        guard let trouble = plainTrouble(said) else {
+            self.message = said
+            return
+        }
+        NSLog("PinkieTimetable: %@", said)
+        self.trouble = trouble
     }
 
     private func reply(_ question: ImportQuestion, _ value: String) {

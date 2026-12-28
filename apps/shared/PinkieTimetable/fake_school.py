@@ -6,7 +6,8 @@
 
 /other/ is a school Pinkie has no script for, and /model stands in for the phone's model on it: /model/slow makes the
 next reading take a while, /model/refuse makes it fail, /model/count says how often it was asked. /other/move moves a
-class there; /other/lock stops taking the password, /other/unlock takes it again.
+class there; /other/lock stops taking the password, /other/unlock takes it again. /down cuts the reading of the
+classes off, as a lost network does, until /up.
 """
 import http.server
 import json
@@ -28,6 +29,7 @@ refuse = []
 other_moved = []
 locked = []
 viewed = []
+down = []
 
 HEAD = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>教务系统</title>'
 # The real pages load a library that replaces these; scripts have to live with it.
@@ -147,6 +149,16 @@ class School(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/other/'):
             return self.other()
+        if self.path == '/down':
+            down.append(1)
+            return self.page('好', kind='text/plain')
+        if self.path == '/up':
+            down.clear()
+            return self.page('好', kind='text/plain')
+        # The network drops in the middle of a reading: the question gets no answer at all.
+        if down and 'cxXskbcxIndex' in self.path:
+            self.close_connection = True
+            return
         if self.path == '/model/slow':
             slow.append(1)
             return self.page('好', kind='text/plain')
