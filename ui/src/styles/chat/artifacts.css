@@ -950,6 +950,9 @@ html[data-pinkie-night] .pinkie-shortcuts__row dd {
 }
 
 /* 点选修改：按钮保持按下，预览上盖一层描出鼠标下的那一块。 */
+.pinkie-art-btn.pinkie-art-pick:active:not(:disabled) {
+  transform: translateY(1px);
+}
 .pinkie-art-btn.pinkie-art-pick[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent, #d6568f) 18%, transparent);
   border-color: var(--accent, #d6568f);

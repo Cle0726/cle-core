@@ -81,3 +81,10 @@
   color: var(--danger, #d33);
   font-size: 12px;
 }
+.pk-perm-mode :is(.pk-perm-mode__chip, .pk-perm-mode__item, .pk-perm-mode__go):active:not(:disabled) {
+  transform: translateY(1px);
+}
+.pk-perm-mode :is(.pk-perm-mode__chip, .pk-perm-mode__item, .pk-perm-mode__go):focus-visible {
+  outline: 2px solid var(--accent, #d6568f);
+  outline-offset: -2px;
+}
