@@ -1,0 +1,238 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.gateway.GatewayRequestRejected
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** A side chat of the one main conversation, as the computer lists it. */
+@Serializable
+data class PinkieRoom(
+  val key: String,
+  val title: String = "",
+  val about: String = "",
+  /** "idle", "working", "waiting" or "failed". */
+  val state: String = "idle",
+  val last: String = "",
+  val unread: Boolean = false,
+  val archived: Boolean = false,
+  val createdAt: Long = 0,
+  val updatedAt: Long = 0,
+) {
+  val working: Boolean get() = state == "working"
+  val waiting: Boolean get() = state == "waiting"
+  val failed: Boolean get() = state == "failed"
+}
+
+/** Whether the connected computer knows side chats at all. */
+enum class RoomSupport { Unknown, Yes, No }
+
+/** The longest title the computer takes. */
+const val ROOM_TITLE_MAX = 24
+
+/** The `pinkie.rooms.*` methods on the connected computer. [request] is the same operator RPC [PinkieCards] uses. */
+class PinkieRooms(
+  private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
+) {
+  private companion object {
+    const val TIMEOUT_MS = 20_000L
+  }
+
+  private val json = Json { ignoreUnknownKeys = true }
+
+  @Serializable private data class Listed(val rooms: List<PinkieRoom> = emptyList())
+
+  @Serializable private data class One(
+    val room: PinkieRoom? = null,
+    val existed: Boolean = false,
+  )
+
+  private val _rooms = MutableStateFlow<List<PinkieRoom>>(emptyList())
+
+  /** Current and archived side chats; most recently busy first. */
+  val rooms: StateFlow<List<PinkieRoom>> = _rooms.asStateFlow()
+
+  private val _support = MutableStateFlow(RoomSupport.Unknown)
+  val support: StateFlow<RoomSupport> = _support.asStateFlow()
+
+  // Changes with every computer, so a late answer from the last one is dropped.
+  private var owner = 0
+
+  /** Another computer: nothing from the last one carries over. */
+  fun reset() {
+    owner++
+    _rooms.value = emptyList()
+    _support.value = RoomSupport.Unknown
+  }
+
+  /** Asks again; an old computer without side chats is remembered as [RoomSupport.No] and is not an error. */
+  suspend fun refresh() {
+    val asked = owner
+    try {
+      val current = list(archived = false)
+      val archived = list(archived = true)
+      if (asked != owner) return
+      _rooms.value = (current + archived).distinctBy { it.key }.sortedByDescending { it.updatedAt }
+      _support.value = RoomSupport.Yes
+    } catch (err: GatewayRequestRejected) {
+      if (!unknownMethod(err.gatewayError.message)) throw PinkieException(err.gatewayError.message)
+      if (asked == owner) {
+        _rooms.value = emptyList()
+        _support.value = RoomSupport.No
+      }
+    }
+  }
+
+  /** A new side chat, or the one already open under this name. */
+  suspend fun create(
+    title: String,
+    about: String = "",
+  ): PinkieRoom {
+    val answer =
+      send(
+        "pinkie.rooms.create",
+        buildJsonObject {
+          put("title", title.trim().take(ROOM_TITLE_MAX))
+          if (about.isNotBlank()) put("about", about.trim())
+        },
+      )
+    val room = json.decodeFromString<One>(answer).room ?: throw PinkieException("没有建成，请再试一次。")
+    put(room)
+    return room
+  }
+
+  suspend fun rename(
+    key: String,
+    title: String,
+  ) = change(key, "rename", title.trim().take(ROOM_TITLE_MAX))
+
+  suspend fun archive(key: String) = change(key, "archive")
+
+  suspend fun restore(key: String) = change(key, "restore")
+
+  /** Takes the chat off the list only; deleting the conversation itself is [PinkieChats.delete]. */
+  suspend fun remove(key: String) {
+    change(key, "remove")
+    _rooms.value = _rooms.value.filterNot { it.key == key }
+  }
+
+  /** The dot goes at once; the computer is told after. */
+  suspend fun read(key: String) {
+    val room = _rooms.value.firstOrNull { it.key == key } ?: return
+    if (!room.unread) return
+    _rooms.value = _rooms.value.map { if (it.key == key) it.copy(unread = false) else it }
+    change(key, "read")
+  }
+
+  private suspend fun change(
+    key: String,
+    action: String,
+    title: String? = null,
+  ) {
+    val answer =
+      send(
+        "pinkie.rooms.change",
+        buildJsonObject {
+          put("key", key)
+          put("action", action)
+          if (title != null) put("title", title)
+        },
+      )
+    json.decodeFromString<One>(answer).room?.let(::put)
+  }
+
+  private fun put(room: PinkieRoom) {
+    val rest = _rooms.value.filterNot { it.key == room.key }
+    _rooms.value = (rest + room).sortedByDescending { it.updatedAt }
+  }
+
+  private suspend fun list(archived: Boolean): List<PinkieRoom> {
+    val params = buildJsonObject { if (archived) put("archived", true) }
+    val answer = request("pinkie.rooms.list", params.toString(), TIMEOUT_MS)
+    return json.decodeFromString<Listed>(answer).rooms.filter { it.archived == archived }
+  }
+
+  private suspend fun send(
+    method: String,
+    params: JsonObject,
+  ): String =
+    try {
+      request(method, params.toString(), TIMEOUT_MS)
+    } catch (err: GatewayRequestRejected) {
+      // The computer words these for the user.
+      throw PinkieException(err.gatewayError.message)
+    }
+
+  private fun unknownMethod(message: String): Boolean = "unknown method" in message.lowercase()
+}
+
+private const val ROOM_LINK = "pinkie://room/"
+
+private val roomMarkdownLink = Regex("\\[([^\\[\\]\\n]*)]\\((pinkie://room/[^\\s)]*)\\)")
+
+/** The chat a link points at, or null for any other link. */
+fun roomKeyOf(destination: String): String? =
+  destination
+    .takeIf { it.startsWith(ROOM_LINK) }
+    ?.removePrefix(ROOM_LINK)
+    ?.let { runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrNull() }
+    ?.takeIf { it.isNotBlank() }
+
+/** The first side chat a reply points at, for the tag above its bubble. */
+fun firstRoom(
+  text: String,
+  rooms: List<PinkieRoom>,
+): PinkieRoom? {
+  if (ROOM_LINK !in text) return null
+  return roomMarkdownLink
+    .findAll(text)
+    .firstNotNullOfOrNull { found ->
+      val key = roomKeyOf(found.groupValues[2]) ?: return@firstNotNullOfOrNull null
+      rooms.firstOrNull { it.key == key }
+    }
+}
+
+/** A link to a chat that is not on the list reads as plain words. */
+fun plainUnknownRooms(
+  text: String,
+  rooms: List<PinkieRoom>,
+): String {
+  if (ROOM_LINK !in text) return text
+  return roomMarkdownLink.replace(text) { found ->
+    val key = roomKeyOf(found.groupValues[2])
+    if (key != null && rooms.any { it.key == key }) found.value else found.groupValues[1]
+  }
+}
+
+/** "刚刚", "5 分钟", "3 小时", "昨天", then the date. */
+fun roomTime(
+  at: Long,
+  now: Long,
+  zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): String {
+  if (at <= 0) return ""
+  val gone = (now - at).coerceAtLeast(0)
+  val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+  val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+  return when {
+    gone < 60_000 -> "刚刚"
+    gone < 3_600_000 -> "${gone / 60_000} 分钟"
+    day == today -> "${gone / 3_600_000} 小时"
+    day == today.minusDays(1) -> "昨天"
+    else -> "${day.monthValue}月${day.dayOfMonth}日"
+  }
+}
+
+/** The one word a row shows for what a chat is doing. */
+fun roomStateLabel(room: PinkieRoom): String? =
+  when {
+    room.waiting -> "等你确认"
+    room.working -> "在干活"
+    room.failed -> "没做成"
+    else -> null
+  }

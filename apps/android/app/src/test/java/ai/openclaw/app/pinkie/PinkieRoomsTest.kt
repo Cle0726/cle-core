@@ -1,0 +1,125 @@
+package ai.openclaw.app.pinkie
+
+import ai.openclaw.app.gateway.GatewayRequestRejected
+import ai.openclaw.app.gateway.GatewaySession
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.ZoneId
+
+class PinkieRoomsTest {
+  private val asked = mutableListOf<String>()
+
+  private fun rooms(answer: (String) -> String) =
+    PinkieRooms { method, params, _ ->
+      val line = "$method $params"
+      asked += line
+      answer(line)
+    }
+
+  private fun refusal(message: String): Nothing = throw GatewayRequestRejected(GatewaySession.ErrorShape("INVALID_REQUEST", message))
+
+  private fun listed(vararg rows: String) = """{"rooms":[${rows.joinToString(",")}]}"""
+
+  private fun row(
+    key: String,
+    title: String,
+    at: Long = 1,
+    extra: String = "",
+  ) = """{"key":"$key","title":"$title","updatedAt":$at$extra}"""
+
+  @Test
+  fun currentAndArchivedAreBothListedNewestFirst() =
+    runTest {
+      val rooms =
+        rooms { line ->
+          if ("archived" in line) {
+            listed(row("c", "旧", 5, ""","archived":true"""))
+          } else {
+            listed(row("a", "港赛", 1), row("b", "作业", 9, ""","state":"working","unread":true"""))
+          }
+        }
+      rooms.refresh()
+      assertEquals(listOf("b", "c", "a"), rooms.rooms.value.map { it.key })
+      assertEquals(RoomSupport.Yes, rooms.support.value)
+      assertEquals("在干活", roomStateLabel(rooms.rooms.value.first()))
+    }
+
+  @Test
+  fun anOldComputerIsNotAnError() =
+    runTest {
+      val rooms = rooms { refusal("unknown method: pinkie.rooms.list") }
+      rooms.refresh()
+      assertEquals(RoomSupport.No, rooms.support.value)
+      assertEquals(emptyList<PinkieRoom>(), rooms.rooms.value)
+    }
+
+  @Test
+  fun theComputersOwnWordsAreShown() =
+    runTest {
+      val rooms = rooms { refusal("子聊天太多了。") }
+      val problem = runCatching { rooms.create("港赛") }.exceptionOrNull()
+      assertEquals("子聊天太多了。", problem?.message)
+    }
+
+  @Test
+  fun creatingTrimsTheTitleAndAddsTheRow() =
+    runTest {
+      val rooms = rooms { """{"room":${row("k", "港赛")},"existed":false}""" }
+      val made = rooms.create("  港赛  ")
+      assertEquals("k", made.key)
+      assertEquals("""pinkie.rooms.create {"title":"港赛"}""", asked.single())
+      assertEquals(listOf("k"), rooms.rooms.value.map { it.key })
+    }
+
+  @Test
+  fun readingClearsTheDotOnceAndRemovingTakesTheRowAway() =
+    runTest {
+      val rooms =
+        rooms { line ->
+          when {
+            "list" in line && "archived" !in line -> listed(row("a", "港赛", extra = ""","unread":true"""))
+            "list" in line -> listed()
+            else -> """{"room":null}"""
+          }
+        }
+      rooms.refresh()
+      asked.clear()
+      rooms.read("a")
+      rooms.read("a")
+      assertEquals(listOf("""pinkie.rooms.change {"key":"a","action":"read"}"""), asked)
+      rooms.remove("a")
+      assertEquals(emptyList<PinkieRoom>(), rooms.rooms.value)
+    }
+
+  @Test
+  fun anotherComputerStartsEmpty() =
+    runTest {
+      val rooms = rooms { listed(row("a", "港赛")) }
+      rooms.refresh()
+      rooms.reset()
+      assertEquals(RoomSupport.Unknown, rooms.support.value)
+      assertEquals(emptyList<PinkieRoom>(), rooms.rooms.value)
+    }
+
+  @Test
+  fun onlyKnownChatsStayLinks() {
+    val rooms = listOf(PinkieRoom(key = "agent:main:pinkie-phone-1", title = "港赛"))
+    val text = "[别的](pinkie://room/gone) 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)"
+    assertEquals("别的 和 [港赛](pinkie://room/agent:main:pinkie-phone-1) 还有 [网页](https://example.com)", plainUnknownRooms(text, rooms))
+    assertEquals("港赛", firstRoom(text, rooms)?.title)
+    assertNull(firstRoom("[x](pinkie://room/gone)", rooms))
+    assertNull(roomKeyOf("pinkie://other/1"))
+  }
+
+  @Test
+  fun timesReadShort() {
+    val zone = ZoneId.of("UTC")
+    val now = 1_800_000_000_000L
+    assertEquals("刚刚", roomTime(now - 10_000, now, zone))
+    assertEquals("5 分钟", roomTime(now - 300_000, now, zone))
+    assertEquals("昨天", roomTime(now - 86_400_000, now, zone))
+    assertEquals("", roomTime(0, now, zone))
+  }
+}
