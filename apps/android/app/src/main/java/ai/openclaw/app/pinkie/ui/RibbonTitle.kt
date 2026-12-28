@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ internal fun RibbonTitle(
   val title = InkTitle(state, scope?.let { state.caption(it, tool) }.orEmpty())
   val stage = remember(cue) { InkStage(title) }
   var frame by remember(stage) { mutableStateOf(stage.frame) }
+  val shown by remember(stage) { derivedStateOf { frame.title } }
   var dragging by remember(stage) { mutableStateOf(false) }
   var written by remember(cue) { mutableFloatStateOf(if (working || scale <= 0f) 1f else 0f) }
   val width = (points * 3.52f).dp
@@ -113,16 +115,16 @@ internal fun RibbonTitle(
           last = SystemClock.uptimeMillis()
           stage.advance(0f, last)
         } else {
-          val now = withFrameNanos { SystemClock.uptimeMillis() }
-          stage.advance((now - last) / scale, now)
-          last = now
+          val now = withFrameNanos { it / 1_000_000L }
+          stage.advanceFrame((now - last) / scale, SystemClock.uptimeMillis())
+          last = maxOf(now, last)
           frame = stage.frame
         }
       }
     }
   }
 
-  val caption = frame.title.caption
+  val caption = shown.caption
   Box(
     Modifier
       .size(width, (points * 1.37f).dp)
@@ -155,7 +157,7 @@ internal fun RibbonTitle(
   ) {
     if (failed) Text("Pinkie", fontFamily = cormorant, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, fontSize = points.sp, color = color)
     if (art != null) {
-      val picture = frame.title.picture
+      val picture = shown.picture
       val pointer = if (picture == Signature.Pointer) painterResource(R.drawable.pinkie_curl) else null
       var motionMs by remember(picture) { mutableFloatStateOf(0f) }
       // Only a live action moves after the pen stops. Read its clock in draw, never in composition.
@@ -193,15 +195,16 @@ internal fun RibbonTitle(
       }
     }
   }
-  if (scope != null) InkCaption(frame, width, color)
+  if (scope != null) InkCaption({ frame }, width, color)
 }
 
 @Composable
 private fun InkCaption(
-  frame: InkFrame,
+  current: () -> InkFrame,
   width: Dp,
   color: Color,
 ) {
+  val frame = current()
   Box(Modifier.size(width, 17.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
     if (frame.title.caption.isNotEmpty()) {
       Text(

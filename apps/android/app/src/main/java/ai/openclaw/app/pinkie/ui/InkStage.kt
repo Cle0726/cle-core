@@ -5,6 +5,10 @@ import kotlin.math.abs
 internal const val INK_HOLD_MS = 700L
 private const val RETRACT_MS = 240f
 private const val WRITE_MS = 340f
+private const val TRAVEL = 0.22f
+
+// Even one delayed frame must not jump over the entire travel through the knot (128 ms).
+private const val MAX_FRAME_MS = 96f
 
 internal data class InkTitle(
   val picture: Signature,
@@ -18,8 +22,8 @@ internal data class InkFrame(
   val captionY: Float = 0f,
 ) {
   val captionAlpha: Float get() = 1f - abs(captionY)
-  val travel: Float get() = inkEase(progress / 0.22f)
-  val drawn: Float get() = ((progress - 0.22f) / 0.78f).coerceIn(0f, 1f)
+  val travel: Float get() = inkEase(progress / TRAVEL)
+  val drawn: Float get() = ((progress - TRAVEL) / (1f - TRAVEL)).coerceIn(0f, 1f)
   val trail: Float get() = 1f - inkEase(drawn / 0.46f)
   val rest: Float get() = if (title.picture == Signature.Name) inkEase(progress) else 0f
 }
@@ -103,6 +107,11 @@ internal class InkStage(
     change = InkChange(frame, title)
     elapsed = 0f
   }
+
+  fun advanceFrame(
+    deltaMs: Float,
+    now: Long,
+  ) = advance(deltaMs.coerceIn(0f, MAX_FRAME_MS), now)
 
   fun advance(
     deltaMs: Float,

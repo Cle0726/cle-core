@@ -43,6 +43,32 @@ class InkStageTest {
   }
 
   @Test
+  fun stalledFramesCannotSkipTheInkBetweenTwoPictures() {
+    for ((old, new) in listOf(name to thinking, waiting to name, done to waiting)) {
+      val stage = InkStage(old)
+      stage.request(new, 0)
+      var now = 0L
+      var withdrawn = false
+      var knot = false
+      var writing = false
+      for (gap in listOf(450, 30, 220, 20, 340, 160, 170, 300, 100)) {
+        now += gap
+        stage.advanceFrame(gap.toFloat(), now)
+        val frame = stage.frame
+        if (frame.title == old && frame.drawn in 0.1f..0.9f) withdrawn = true
+        if (frame.drawn == 0f && frame.trail == 1f) knot = true
+        if (frame.title == new && frame.drawn > 0f) {
+          assertTrue(withdrawn && knot)
+          if (frame.drawn < 1f) writing = true
+        }
+      }
+      assertTrue(writing)
+      assertEquals(InkFrame(new), stage.frame)
+      assertFalse(stage.moving)
+    }
+  }
+
+  @Test
   fun ordinaryChangesFinishWritingThenHoldForSevenHundredMilliseconds() {
     val stage = InkStage(name)
     stage.request(thinking, 0)
