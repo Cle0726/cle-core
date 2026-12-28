@@ -58,6 +58,13 @@ internal fun deckTarget(
   return page.coerceIn(start - 1, start + 1).coerceIn(0, HomeTab.entries.lastIndex)
 }
 
+// On a busy UI thread the UP can be much farther along than the last delivered MOVE.
+internal fun deckSample(
+  initial: Float,
+  displacement: Float,
+  width: Float,
+): Float = initial - displacement / width
+
 internal fun deckStretch(
   raw: Float,
   start: Int,
@@ -182,22 +189,18 @@ internal fun Modifier.deckGesture(
         while (true) {
           val event = awaitPointerEvent()
           val change = event.changes.singleOrNull() ?: break
-          if (change.id != down.id || change.isConsumed || (!opening && !allowed)) break
+          if (change.id != down.id || (!opening && !allowed)) break
+          if (change.isConsumed && (change.pressed || axis != DeckAxis.Page)) break
           tracking.addPosition(change.uptimeMillis, change.position)
-          if (!change.pressed) {
-            if (axis == DeckAxis.Page) {
-              change.consume()
-              speed = tracking.calculateVelocity().x / width
-              released = true
-            }
-            break
-          }
           val delta = change.position - down.position
           if (axis == DeckAxis.Pending) {
             if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
             axis = deckAxis(delta.x, delta.y, viewConfiguration.touchSlop)
             if (axis == DeckAxis.Child) break
-            if (axis == DeckAxis.Pending) continue
+            if (axis == DeckAxis.Pending) {
+              if (!change.pressed) break
+              continue
+            }
             keyboard?.hide()
             focus.clearFocus()
             opening = initial <= 0.001f && delta.x > 0f && drawer != null
@@ -210,7 +213,12 @@ internal fun Modifier.deckGesture(
           if (opening) {
             deck.drawer = (delta.x / (width * DRAWER_WIDTH)).coerceIn(0f, 1f)
           } else {
-            deck.drag(initial - delta.x / width)
+            deck.drag(deckSample(initial, delta.x, width))
+          }
+          if (!change.pressed) {
+            speed = tracking.calculateVelocity().x / width
+            released = true
+            break
           }
         }
       } finally {

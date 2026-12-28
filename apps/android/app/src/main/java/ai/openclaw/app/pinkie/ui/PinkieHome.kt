@@ -248,7 +248,7 @@ internal fun HomeScreen(
             },
             openedCard = openCard?.id,
             notice = {
-              Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!connection.isConnected) {
                   Text(
                     "电脑未在线 · 点此先用手机直连聊天",
@@ -256,6 +256,7 @@ internal fun HomeScreen(
                     color = LocalGlass.current.ink,
                     modifier =
                       Modifier
+                        .onPage(HomeTab.CHAT)
                         .clip(Radii.cell)
                         .background(LocalGlass.current.glassFallback)
                         .clickable { preferPhoneChat = true }

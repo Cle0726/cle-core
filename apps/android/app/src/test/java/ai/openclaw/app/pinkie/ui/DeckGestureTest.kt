@@ -26,6 +26,15 @@ class DeckGestureTest {
   }
 
   @Test
+  fun sparseFlingUsesTheLiftCoordinateEvenIfVelocityHasExpired() {
+    val move = deckSample(0f, -410f, 1080f)
+    val up = deckSample(0f, -692f, 1080f)
+    assertEquals(0, deckTarget(0, move, 0f))
+    assertEquals(1, deckTarget(0, up, 0f))
+    assertEquals(0, deckTarget(1, deckSample(0.7f, 560f, 1080f), 0f))
+  }
+
+  @Test
   fun wideMarkdownKeepsTheGestureEvenAtItsScrollLimit() {
     assertTrue(ownsHorizontal("示例\n```kt\nval x = 1\n```"))
     assertTrue(ownsHorizontal("a | b\n--- | ---\na | b"))
