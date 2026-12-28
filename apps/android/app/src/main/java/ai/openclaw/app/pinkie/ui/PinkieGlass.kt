@@ -162,28 +162,31 @@ internal val dayGlass: GlassColors
     )
 
 internal val nightGlass: GlassColors
-  get() =
-    GlassColors(
-      base = Color(0xFF121923),
-      glass = Color(0xFF222D3D).copy(alpha = 0.67f),
-      glassFallback = Color(0xFF222D3D).copy(alpha = 0.95f),
+  get() {
+    // By night the neutrals are the skin's own dusk, so the panels belong to the sky behind them.
+    val dusk = Color(PinkieSkin.light.dusk)
+    return GlassColors(
+      base = lerp(dusk, Color.Black, 0.36f),
+      glass = dusk.copy(alpha = 0.67f),
+      glassFallback = dusk.copy(alpha = 0.95f),
       hairline = Color.White.copy(alpha = 0.13f),
-      cell = Color(0xFF212A3A),
-      fill = Color(0xFF45526A),
+      cell = lerp(dusk, Color.White, 0.08f),
+      fill = lerp(dusk, Color.White, 0.2f),
       mine = Color(PinkieSkin.light.ink),
       onMine = Color.White,
       // By night the one main key carries the skin's glint: a lamp, not a white slab.
       primary = accent(true),
       onPrimary = Color(PinkieSkin.light.dusk),
       picked = accent(true).copy(alpha = 0.14f),
-      ink = Color(0xFFF2F5FC),
-      inkSoft = Color(0xFFBCC8DA),
+      ink = Color(0xFFF3E7DF),
+      inkSoft = Color(0xFFCDBBBF),
       line = Color.White.copy(alpha = 0.1f),
       ok = Color(0xFF70DFAC),
       shadow = Color.Black.copy(alpha = 0.44f),
       scrim = Color.Black.copy(alpha = 0.54f),
-      float = Color(0xFF303B51),
+      float = lerp(dusk, Color.White, 0.04f),
     )
+  }
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 

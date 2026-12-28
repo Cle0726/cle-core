@@ -6,7 +6,6 @@ import ai.openclaw.app.pinkie.PinkieMembership
 import ai.openclaw.app.pinkie.PinkiePlan
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,7 +58,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -151,38 +149,6 @@ private fun UsageBar(
       },
   ) {
     Box(Modifier.fillMaxHeight().fillMaxWidth(share).background(fill))
-  }
-}
-
-/** What the account menu shows: the tier, this week's usage and the way to the plans page. */
-@Composable
-internal fun MembershipCell(
-  member: PinkieMembership,
-  onUpgrade: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  GlassGroup {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(member.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        val press = remember { MutableInteractionSource() }
-        Box(
-          Modifier
-            .keycap(press, CircleShape, edge = lerp(colors.primary, Color.Black, 0.36f), depth = 3.dp, tone = colors.primary)
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button, onClick = onUpgrade)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-        ) {
-          Text("升级", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        }
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(usageText(member.usedPercent), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(dates(member), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-      }
-      UsageBar(member.usedPercent, track = colors.line, fill = MaterialTheme.colorScheme.primary)
-    }
   }
 }
 

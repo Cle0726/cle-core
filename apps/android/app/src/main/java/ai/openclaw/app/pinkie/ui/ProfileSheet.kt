@@ -3,7 +3,6 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DesktopProfile
-import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneUsage
 import ai.openclaw.app.pinkie.formatTokenUsage
 import android.graphics.Bitmap
@@ -14,22 +13,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,8 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,15 +70,15 @@ internal fun ProfileCrest(
   avatar: String = "",
   size: Dp = 46.dp,
 ) {
-  val colors = LocalGlass.current
   val accent = MaterialTheme.colorScheme.primary
   Box(
     modifier =
       Modifier
-        .size(size)
-        .clip(CircleShape)
-        .background(colors.picked)
-        .border(1.dp, accent.copy(alpha = 0.28f), CircleShape),
+        .size(width = size, height = size * 1.17f)
+        .stamp(sheetPaper())
+        .padding(size * 0.12f)
+        .background(accent.copy(alpha = 0.10f))
+        .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
     contentAlignment = Alignment.Center,
   ) {
     val photo =
@@ -100,12 +95,12 @@ internal fun ProfileCrest(
         }
       }
     if (photo != null) {
-      Image(photo, "我的头像", Modifier.size(size))
+      Image(photo, "我的头像", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
       Text(
         monogram,
         fontFamily = cormorant,
-        fontSize = (size.value * 0.52f).sp,
+        fontSize = (size.value * 0.56f).sp,
         fontWeight = FontWeight.Medium,
         color = accent,
       )
@@ -113,50 +108,7 @@ internal fun ProfileCrest(
   }
 }
 
-/** Compact typographic entry card at the top of the menu sheet. */
-@Composable
-internal fun ProfileHeaderCard(
-  username: String,
-  avatar: String,
-  tierName: String?,
-  hostName: String?,
-  connected: Boolean,
-  onClick: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  val source = remember { MutableInteractionSource() }
-  val subtitle =
-    buildList {
-      tierName?.takeIf { it.isNotBlank() }?.let(::add)
-      add(if (connected) "已连线 · ${hostName?.takeIf { it.isNotBlank() } ?: "当前电脑"}" else "等待连线电脑")
-    }.joinToString(" · ")
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .jelly(source, down = 0.97f)
-        .clip(Radii.cell)
-        .background(colors.cell)
-        .border(1.dp, colors.hairline, Radii.cell)
-        .clickable(interactionSource = source, indication = LocalIndication.current, onClickLabel = "用户信息", onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    ProfileCrest(profileMonogram(username), avatar, 46.dp)
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(username.ifBlank { "我的账号" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatusDot(connected)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-    Text("个人资料", style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
-    Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
-  }
-}
-
-/** Dedicated user profile & account overview sheet in the same Folio glass language. */
+/** Who the user is: the picture and name shared with the computer, and what the last reply used. */
 @Composable
 internal fun ProfileSheet(
   app: NodeApp,
@@ -164,145 +116,37 @@ internal fun ProfileSheet(
   connected: Boolean,
   behind: HazeState,
   onClose: () -> Unit,
-  onPlans: () -> Unit,
-  onMemory: () -> Unit,
-  onComputers: () -> Unit,
-  onTimetable: () -> Unit,
-  onGuide: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
-  val member by app.pinkie.membership.collectAsState()
-  val uninvited by app.pinkie.uninvited.collectAsState()
-  val trust by app.pinkieCards.fullTrust.collectAsState()
-  val memories by app.pinkieMemory.records.collectAsState()
-  val memoryState by app.pinkieMemory.state.collectAsState()
-  val table by app.timetable.state.collectAsState()
   val computer by viewModel.serverName.collectAsState()
-  val action = rememberAction()
-  var confirmSignOut by remember { mutableStateOf(false) }
-
-  LaunchedEffect(connected, computer) {
-    if (connected) {
-      quietly { app.pinkieCards.refreshTrust() }
-      quietly { app.pinkieMemory.refresh() }
-    }
-  }
-  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
-
   val profile by app.pinkieMemory.profile.collectAsState()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val username = session?.username.orEmpty().ifBlank { "我的账号" }
-  val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
   val deviceTag = shortDeviceTag(session?.deviceId)
-  val memorySummary =
-    when {
-      !connected -> "连上电脑后可查看"
-      memoryState == MemoryLoadState.UNSUPPORTED -> "待升级电脑端"
-      memoryState == MemoryLoadState.READY -> if (memories.size >= 200) "200+ 条手机记忆" else "${memories.size} 条手机记忆"
-      memoryState == MemoryLoadState.LOADING -> "正在同步记忆…"
-      else -> "点此查看与管理"
-    }
-  val trustSummary =
-    when {
-      !connected -> "未连接"
-      trust == true -> "$host · 完全访问已开启"
-      trust == false -> "$host · 关键步骤确认"
-      else -> host
-    }
-  val tableSummary =
-    if (table.courses.isEmpty()) {
-      "尚未导入课表"
-    } else {
-      val school = table.school.ifBlank { "已导入课表" }
-      "$school · ${table.courses.size} 门课"
-    }
 
-  GlassSheet(behind = behind, onClose = onClose, title = "用户信息") {
+  GlassSheet(behind = behind, onClose = onClose, title = "我的资料") {
     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       androidx.compose.runtime.key(active, connected, session?.deviceId) {
         ProfileEditor(app, if (connected) profile else null, username, connected)
       }
       GlassGroup {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("登录账号 · $username", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              StatusDot(connected)
-              Text(if (connected) "已连线 · $host" else "当前未连线电脑", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
-            }
-            if (deviceTag.isNotEmpty()) {
-              Text("本机设备 · #$deviceTag", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
-            }
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("登录账号 · $username", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatusDot(connected)
+            Text(
+              if (connected) "已连线 · ${computer?.takeIf { it.isNotBlank() } ?: "当前电脑"}" else "当前未连线电脑",
+              style = MaterialTheme.typography.bodySmall,
+              color = LocalGlass.current.inkSoft,
+            )
+          }
+          if (deviceTag.isNotEmpty()) {
+            Text("本机设备 · #$deviceTag", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
           }
         }
       }
-
       if (connected) profile?.latestUsage?.let { UsageCell(it) }
-      member?.let { MembershipCell(it, onPlans) }
-      uninvited?.let {
-        GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
-      }
-
-      GlassGroup {
-        ProfileInfoRow("我的电脑", trustSummary, onComputers)
-        GroupLine()
-        ProfileInfoRow("手机记忆", memorySummary, onMemory)
-        GroupLine()
-        ProfileInfoRow("大学课表", tableSummary, onTimetable)
-      }
-      GlassGroup {
-        SkinRow()
-        GroupLine()
-        PhotoRow()
-      }
-
-      GlassGroup {
-        ProfileInfoRow("使用引导", "随时重温手势与接管练习", onGuide)
-        GroupLine()
-        if (confirmSignOut) {
-          Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("退出后需要重新输入账号登录，确定退出吗？", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) { confirmSignOut = false }
-              MainPill(text = "确认退出", busy = action.busy, modifier = Modifier.weight(1f)) { action.run { app.pinkie.signOut() } }
-            }
-          }
-        } else {
-          ProfileInfoRow("退出登录", "从这台手机退出当前账号") { confirmSignOut = true }
-        }
-      }
-      Problem(action.problem)
     }
-  }
-}
-
-@Composable
-private fun ProfileInfoRow(
-  title: String,
-  detail: String,
-  onClick: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  val source = remember { MutableInteractionSource() }
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .jelly(source, down = 0.97f)
-        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(title, style = MaterialTheme.typography.bodyLarge)
-      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-    Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
   }
 }
 
