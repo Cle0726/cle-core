@@ -38,16 +38,13 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -933,18 +930,7 @@ internal fun SwitchRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-    if (on != null) {
-      Switch(
-        checked = on,
-        onCheckedChange = null,
-        thumbContent =
-          if (saving) {
-            { CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp) }
-          } else {
-            null
-          },
-      )
-    }
+    if (on != null) PinkieSwitch(checked = on, saving = saving)
   }
 }
 

@@ -12,16 +12,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -115,6 +114,8 @@ internal data class GlassColors(
   val shadow: Color,
   val scrim: Color,
   val bubble: Color = cell,
+  /** A surface that floats: nearly solid, told apart by its shadow. */
+  val float: Color = cell,
 )
 
 internal val dayGlass: GlassColors
@@ -124,8 +125,9 @@ internal val dayGlass: GlassColors
       glass = Color.White.copy(alpha = 0.61f),
       glassFallback = Color(0xFFF6F8FC).copy(alpha = 0.92f),
       hairline = Color(0xFF26354E).copy(alpha = 0.10f),
-      cell = Color(0xFFFAFBFE),
-      fill = Color(0xFFE6EAF1),
+      // A shade under a floating surface, so a card inside a card needs no outline.
+      cell = Color(0xFFF5F3F4),
+      fill = Color(0xFFEAE7EA),
       mine = Color(PinkieSkin.light.ink),
       onMine = Color.White,
       primary = Color(PinkieSkin.light.ink),
@@ -136,8 +138,9 @@ internal val dayGlass: GlassColors
       line = Color(0xFF26354E).copy(alpha = 0.10f),
       ok = Color(0xFF167856),
       shadow = Color(0xFF24345B).copy(alpha = 0.15f),
-      scrim = Color(0xFF13233E).copy(alpha = 0.3f),
-      bubble = Color.White.copy(alpha = 0.83f),
+      scrim = Color(0xFF13233E).copy(alpha = 0.18f),
+      bubble = Color.White.copy(alpha = 0.92f),
+      float = Color(0xFFFEFDFD),
     )
 
 internal val nightGlass: GlassColors
@@ -147,8 +150,8 @@ internal val nightGlass: GlassColors
       glass = Color(0xFF222D3D).copy(alpha = 0.67f),
       glassFallback = Color(0xFF222D3D).copy(alpha = 0.95f),
       hairline = Color.White.copy(alpha = 0.13f),
-      cell = Color(0xFF222C3A),
-      fill = Color(0xFF303D4E),
+      cell = Color(0xFF1F2836),
+      fill = Color(0xFF354256),
       mine = Color(PinkieSkin.light.ink),
       onMine = Color.White,
       primary = Color(0xFFF2F5FC),
@@ -159,14 +162,16 @@ internal val nightGlass: GlassColors
       line = Color.White.copy(alpha = 0.1f),
       ok = Color(0xFF70DFAC),
       shadow = Color.Black.copy(alpha = 0.44f),
-      scrim = Color.Black.copy(alpha = 0.45f),
+      scrim = Color.Black.copy(alpha = 0.42f),
+      float = Color(0xFF2A3446),
     )
 
 internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
 internal object Radii {
-  val sheet = RoundedCornerShape(32.dp)
-  val card = RoundedCornerShape(26.dp)
+  // Outer corner = inner corner + the space between them.
+  val sheet = RoundedCornerShape(36.dp)
+  val card = RoundedCornerShape(30.dp)
   val cell = RoundedCornerShape(18.dp)
 }
 
@@ -222,26 +227,27 @@ private fun PaperCharm(
   }
 }
 
-/** Frosted panel over whatever [behind] draws, with a hairline edge and a soft shadow. */
+/** A floating surface over whatever [behind] draws: nearly solid, two soft shadows, light along the top. */
 @Composable
 internal fun Modifier.glass(
   behind: HazeState,
   shape: Shape,
   elevation: Dp = 12.dp,
+  level: Lift = if (elevation >= 16.dp) Lift.Raised else Lift.Resting,
 ): Modifier {
   val colors = LocalGlass.current
   val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val style =
     HazeStyle(
       backgroundColor = colors.base,
-      tint = HazeTint(if (canBlur) colors.glass else colors.glassFallback),
-      blurRadius = if (canBlur) 30.dp else 0.dp,
-      noiseFactor = if (canBlur) 0.045f else 0f,
+      tint = HazeTint(if (canBlur) colors.float.copy(alpha = 0.9f) else colors.float),
+      blurRadius = if (canBlur) 24.dp else 0.dp,
+      noiseFactor = 0f,
     )
-  return shadow(elevation = elevation, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow, clip = false)
+  return lift(shape, level)
     .clip(shape)
     .hazeEffect(state = behind, style = style)
-    .border(1.dp, glassRim(colors), shape)
+    .topLight(shape)
 }
 
 /** Soft blur under the floating top bar that fades out downwards, so messages never collide with it. */
@@ -271,8 +277,7 @@ internal fun GlassGroup(
       modifier
         .fillMaxWidth()
         .clip(Radii.cell)
-        .background(colors.cell)
-        .border(1.dp, glassRim(colors), Radii.cell),
+        .background(colors.cell),
     content = content,
   )
 }
@@ -292,12 +297,13 @@ internal fun RoundButton(
   onClick: () -> Unit,
 ) {
   val source = remember { MutableInteractionSource() }
+  val pressed by source.collectIsPressedAsState()
   Box(
     modifier =
       Modifier
         .size(46.dp)
         .jelly(source, down = 0.91f)
-        .glass(behind, CircleShape)
+        .glass(behind, CircleShape, level = if (pressed) Lift.Pressed else Lift.Resting)
         .glint()
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
@@ -322,13 +328,13 @@ internal fun MainPill(
   val source = remember { MutableInteractionSource() }
   // While it works the button keeps its full colour, so the spinner reads as progress, not as off.
   val working = busy || done
+  val pressed by source.collectIsPressedAsState()
   val sheen =
-    if (forward && (enabled || working)) {
+    if (enabled || working) {
       Modifier
-        .shadow(8.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.primary.copy(alpha = 0.3f))
+        .lift(CircleShape, if (pressed) Lift.Pressed else Lift.Resting, tone = colors.primary)
         .background(colors.primary, CircleShape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.15f), Color.Transparent)), CircleShape)
-        .border(1.dp, glassRim(colors), CircleShape)
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.Black.copy(alpha = 0.08f))), CircleShape)
     } else {
       Modifier
     }
@@ -338,9 +344,9 @@ internal fun MainPill(
     shape = CircleShape,
     colors =
       ButtonDefaults.buttonColors(
-        containerColor = if (forward) Color.Transparent else colors.primary,
+        containerColor = Color.Transparent,
         contentColor = colors.onPrimary,
-        disabledContainerColor = if (working) colors.primary else colors.fill,
+        disabledContainerColor = if (working) Color.Transparent else colors.fill,
         disabledContentColor = if (working) colors.onPrimary else colors.inkSoft,
       ),
     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -379,7 +385,7 @@ internal fun QuietPill(
     enabled = enabled && !busy,
     shape = CircleShape,
     colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.fill, contentColor = colors.ink),
-    border = BorderStroke(1.dp, glassRim(colors)),
+    border = null,
     contentPadding = PaddingValues(horizontal = 20.dp),
     interactionSource = source,
     modifier = modifier.jelly(source).heightIn(min = 50.dp),
@@ -486,7 +492,7 @@ internal fun GlassSheet(
     HazeStyle(
       backgroundColor = colors.base,
       tint = HazeTint(colors.scrim),
-      blurRadius = if (canBlur) 10.dp else 0.dp,
+      blurRadius = if (canBlur) 16.dp else 0.dp,
       noiseFactor = 0f,
     )
   val leaving = LocalLeaving.current

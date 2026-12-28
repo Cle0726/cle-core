@@ -1,5 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
+import android.app.ActivityManager
+import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -16,6 +18,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,9 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -180,23 +189,56 @@ internal fun <T : Any> Arrival(
   }
 }
 
+/** How solid a line is on its way out, along a curve that has no visible start or end. */
+private val EDGE_CURVE = floatArrayOf(0f, 0.156f, 0.5f, 0.844f, 1f)
+
+private fun edgeStops(out: Boolean): Array<Pair<Float, Color>> = Array(EDGE_CURVE.size) { at -> at / 4f to Color.Black.copy(alpha = EDGE_CURVE[if (out) 4 - at else at]) }
+
 /**
- * Lines scrolled past the top thin out instead of being cut, and none show through the composer
- * lying [bottom] high over the end of the list.
+ * Lines scrolled past the top thin out instead of being cut: gone above [topClear], whole again
+ * [topFade] below that. At the other end they are gone before the composer lying [bottom] high.
  */
-internal fun Modifier.fadeEdges(bottom: Dp): Modifier =
+internal fun Modifier.fadeEdges(
+  topClear: Dp,
+  topFade: Dp,
+  bottom: Dp,
+): Modifier =
   graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
-    val top = 16.dp.toPx()
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = top), size = Size(size.width, top), blendMode = BlendMode.DstIn)
+    val start = topClear.toPx()
+    val end = start + topFade.toPx()
+    drawRect(Brush.verticalGradient(*edgeStops(out = false), startY = start, endY = end), size = Size(size.width, end), blendMode = BlendMode.DstIn)
     val floor = size.height - bottom.toPx()
-    if (bottom > 0.dp && floor > top) {
-      val from = floor - 18.dp.toPx()
+    val from = floor - 56.dp.toPx()
+    if (bottom > 0.dp && from > end) {
       drawRect(
-        Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = from, endY = floor + 10.dp.toPx()),
+        Brush.verticalGradient(*edgeStops(out = true), startY = from, endY = floor + 4.dp.toPx()),
         topLeft = Offset(0f, from),
         size = Size(size.width, size.height - from),
         blendMode = BlendMode.DstIn,
       )
     }
   }
+
+/**
+ * Blur over [lines] that grows towards the edge where they fade out. Android 13 and up on phones with
+ * memory to spare; the others keep the fade alone, which costs nothing.
+ */
+@Composable
+internal fun EdgeBlur(
+  lines: HazeState,
+  height: Dp,
+  top: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  if (Build.VERSION.SDK_INT < 33 || height <= 0.dp) return
+  val context = LocalContext.current
+  val modest = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
+  if (modest) return
+  val style = HazeStyle(backgroundColor = Color.Transparent, tints = emptyList(), blurRadius = 14.dp, noiseFactor = 0f)
+  Box(
+    modifier.fillMaxWidth().height(height).hazeEffect(lines, style) {
+      progressive = HazeProgressive.verticalGradient(startIntensity = if (top) 1f else 0f, endIntensity = if (top) 0f else 1f)
+    },
+  )
+}

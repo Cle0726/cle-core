@@ -9,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -97,10 +95,10 @@ internal fun Desk(
         Modifier
           .fillMaxWidth()
           .graphicsLayer { translationY = pull }
-          .shadow(10.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+          .lift(shape)
           .clip(shape)
-          .background(colors.glass)
-          .border(1.dp, glassRim(colors), shape)
+          .background(colors.float.copy(alpha = 0.94f))
+          .topLight(shape)
           .animateContentSize(spring(dampingRatio = 0.88f, stiffness = 520f))
           .pointerInput(expanded) {
             var travel = 0f

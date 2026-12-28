@@ -5,7 +5,6 @@ import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.timetable.Timetable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +14,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imeNestedScroll
@@ -22,7 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** Standalone phone conversation that works with zero computer paired or online. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -121,26 +123,33 @@ internal fun DirectChatPane(
 
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
+    // The conversation runs up under the top bar and fades there.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    var chip by remember { mutableIntStateOf(0) }
     Column(
       modifier =
         Modifier
           .onPage(HomeTab.CHAT)
-          .fillMaxSize()
-          .statusBarsPadding()
-          .padding(top = 68.dp),
+          .fillMaxSize(),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      MistTray(behind, activeDesk = false, expanded = false, onFold = {}) {
-        schedule()
+      MistTray(activeDesk = false, expanded = false, wordy = !isEmpty, onFold = {}) {
         Box(modifier = Modifier.fillMaxSize()) {
           val bottomDp = with(LocalDensity.current) { floating.toDp() }
+          val top = bar + with(LocalDensity.current) { chip.toDp() }
+          val lines = rememberHazeState()
           val reversed = remember(state.messages) { state.messages.asReversed() }
           LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.fillMaxSize().fadeEdges(bottomDp).imeNestedScroll(),
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .hazeSource(lines)
+                .fadeEdges(bar - 44.dp, 60.dp, bottomDp)
+                .imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottomDp + 12.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottomDp + 12.dp),
           ) {
             if (state.sending && state.streamingText.isNullOrBlank()) {
               item(key = "direct-thinking") {
@@ -156,6 +165,9 @@ internal fun DirectChatPane(
               DirectMessageRow(msg)
             }
           }
+          EdgeBlur(lines, bar + 16.dp, top = true, modifier = Modifier.align(Alignment.TopCenter))
+          if (bottomDp > 56.dp) EdgeBlur(lines, 56.dp, top = false, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomDp - 4.dp))
+          Box(Modifier.align(Alignment.TopCenter).padding(top = bar).onSizeChanged { chip = it.height }) { schedule() }
           if (isEmpty) {
             DirectEmptyStage(
               hasTimetable = timetable.courses.isNotEmpty(),
@@ -262,9 +274,9 @@ private fun QuickChip(
     color = colors.ink,
     modifier =
       Modifier
+        .lift(CircleShape, Lift.Pressed)
         .clip(CircleShape)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, CircleShape)
+        .background(colors.float)
         .clickable(onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 9.dp),
   )

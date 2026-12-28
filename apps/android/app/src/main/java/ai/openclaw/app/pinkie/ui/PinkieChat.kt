@@ -27,6 +27,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -52,6 +54,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +66,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -109,6 +113,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -158,13 +163,17 @@ internal fun ChatPane(
   }
   Box(modifier = Modifier.fillMaxSize()) {
     HomePaper(modifier = Modifier.hazeSource(behind))
+    // The conversation runs up under the top bar and fades there; with the computer on top it starts below it.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
+    var chip by remember { mutableStateOf(0) }
+    val wordy = viewModel.chatMessages.collectAsState().value.isNotEmpty()
     Column(
       modifier =
         Modifier
           .onPage(HomeTab.CHAT)
           .fillMaxSize()
-          .statusBarsPadding()
-          .padding(top = 68.dp)
+          .padding(top = under)
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -175,9 +184,24 @@ internal fun ChatPane(
       ) {
         desk()
       }
-      MistTray(behind, activeDesk, expanded, onFold) {
-        if (!activeDesk || expanded) schedule()
-        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
+      MistTray(activeDesk, expanded, wordy, onFold) {
+        val top = if (activeDesk) 0.dp else bar
+        val shown = !activeDesk || expanded
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+          Messages(
+            viewModel = viewModel,
+            controlLabel = controlLabel,
+            sessionKey = sessionKey,
+            mainKey = mainKey,
+            top = top + if (shown) with(LocalDensity.current) { chip.toDp() } else 0.dp,
+            clear = if (activeDesk) 0.dp else bar - 44.dp,
+            bottom = with(LocalDensity.current) { floating.toDp() },
+            onChats = onChats,
+            touch = touch,
+            onReading = { reading = it },
+          )
+          if (shown) Box(Modifier.padding(top = top).onSizeChanged { chip = it.height }) { schedule() }
+        }
       }
     }
     Column(
@@ -239,6 +263,10 @@ private fun Messages(
   viewModel: MainViewModel,
   sessionKey: String,
   mainKey: String,
+  /** Where the newest screenful may start: below whatever floats at the top. */
+  top: Dp,
+  /** Nothing of a line is left above this. */
+  clear: Dp,
   bottom: Dp,
   onChats: () -> Unit,
   touch: RibbonDrag,
@@ -283,14 +311,21 @@ private fun Messages(
       reader.jumpToLatest()
     }
   }
+  val lines = rememberHazeState()
+  val fade = if (clear > 0.dp) 60.dp else 36.dp
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
       reverseLayout = true,
       // Swiping down on the conversation takes the keyboard with it.
-      modifier = Modifier.fillMaxSize().fadeEdges(bottom).imeNestedScroll(),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .hazeSource(lines)
+          .fadeEdges(clear, fade, bottom)
+          .imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
-      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
+      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottom + 12.dp),
     ) {
       itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
@@ -310,6 +345,8 @@ private fun Messages(
         }
       }
     }
+    EdgeBlur(lines, clear + fade, top = true, modifier = Modifier.align(Alignment.TopCenter))
+    if (bottom > 56.dp) EdgeBlur(lines, 56.dp, top = false, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - 4.dp))
     if (timeline.items.isEmpty()) {
       if (loading) {
         ChatLoadingStage(
@@ -349,8 +386,7 @@ private fun Messages(
         interactionSource = jumpPress,
         shape = CircleShape,
         color = LocalGlass.current.glassFallback,
-        shadowElevation = 6.dp,
-        modifier = Modifier.jelly(jumpPress, down = 0.92f).border(1.dp, LocalGlass.current.hairline, CircleShape),
+        modifier = Modifier.jelly(jumpPress, down = 0.92f).lift(CircleShape),
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -460,9 +496,9 @@ private fun SentFile(name: String) {
     modifier =
       Modifier
         .widthIn(max = 300.dp)
+        .lift(Radii.cell, Lift.Pressed)
         .clip(Radii.cell)
         .background(colors.bubble)
-        .border(1.dp, glassRim(colors), Radii.cell)
         .padding(horizontal = 14.dp, vertical = 10.dp),
   ) {
     Icon(PocketGlyph.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
@@ -537,9 +573,9 @@ internal fun ChatLoadingStage(
     modifier =
       modifier
         .fillMaxWidth()
+        .lift(Radii.card)
         .clip(Radii.card)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, Radii.card)
+        .background(colors.float)
         .padding(18.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -594,9 +630,9 @@ internal fun Working(
   Row(
     modifier =
       Modifier
+        .lift(CircleShape, Lift.Pressed)
         .clip(CircleShape)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, CircleShape)
+        .background(colors.float)
         .padding(horizontal = 12.dp, vertical = 7.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
