@@ -126,6 +126,8 @@ class TimetableRefreshTest {
 
   private fun store() = TimetableStore(File(folder.root, "timetable.json")) {}
 
+  private val TimetableStore.courses get() = state.value.courses
+
   private fun TimetableImport.send(
     action: String,
     data: Map<String, String>,
@@ -159,7 +161,7 @@ class TimetableRefreshTest {
       assertEquals("true, ${JsonPrimitive("读了 课表")}", answered)
       // A page that skips the check keeps nothing.
       importing.send("courses", mapOf("json" to found))
-      assertTrue(store.state.value.courses.isEmpty())
+      assertTrue(store.courses.isEmpty())
 
       importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
       val review = importing.state.value.question as ImportQuestion.Review
@@ -167,12 +169,12 @@ class TimetableRefreshTest {
       assertEquals("true, false", answered)
       assertEquals("没有保存", importing.state.value.trouble)
       importing.send("courses", mapOf("json" to found))
-      assertTrue(store.state.value.courses.isEmpty())
+      assertTrue(store.courses.isEmpty())
 
       importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
       importing.reply(importing.state.value.question!!, JsonPrimitive(true))
       importing.send("courses", mapOf("json" to found))
-      assertEquals(listOf("大学英语"), store.state.value.courses.map { it.name })
+      assertEquals(listOf("大学英语"), store.courses.map { it.name })
       assertNotNull(importing.table)
     }
 
@@ -240,6 +242,7 @@ class TimetableRefreshTest {
             proposed = timetable
           }
         }
+
       suspend fun look() {
         val importing =
           importing(store, watch) {
@@ -258,7 +261,7 @@ class TimetableRefreshTest {
       }
       look()
       assertEquals(listOf("大学英语"), proposed!!.courses.map { it.name })
-      assertEquals(listOf("高等数学"), store.state.value.courses.map { it.name })
+      assertEquals(listOf("高等数学"), store.courses.map { it.name })
       look()
       assertEquals(1, asked)
     }

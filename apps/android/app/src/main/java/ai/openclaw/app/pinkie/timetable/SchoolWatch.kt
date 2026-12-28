@@ -160,7 +160,12 @@ class SchoolWatch(
     print: String,
     proposed: Timetable,
   ) {
-    fun classes(table: Timetable) = table.courses.filterNot { it.mine }.map { listOf(it.name, it.day, it.from, it.to, it.start, it.weeks, it.room) }.toSet()
+    fun classes(table: Timetable): Set<List<Any?>> {
+      val school = table.courses.filterNot { it.mine }
+      return school
+        .map { listOf(it.name, it.day, it.from, it.to, it.start, it.weeks, it.room) }
+        .toSet()
+    }
     if (classes(old) == classes(proposed)) return memory.read(print)
     val changes = changesBetween(old, proposed, LocalDate.now())
     remember(changes)
