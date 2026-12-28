@@ -74,6 +74,22 @@ class SendFlightTest {
     }
 
   @Test
+  fun photoAndCaptionFitTheSameMovingBoundsAndLandAtNativeSize() {
+    val shell = Rect(0f, 600f, 300f, 700f)
+    val photo = Rect(80f, 100f, 280f, 500f)
+    assertEquals(0f, attachmentScale(shell, Rect.Zero), 0f)
+    assertEquals(0.25f, attachmentScale(shell, photo), 0f)
+    assertEquals(1f, attachmentScale(photo, photo), 0f)
+    val draft = PinkieDraft()
+    draft.text = "caption"
+    draft.files.add(PendingAttachment("p", "photo.jpg", "image/jpeg", "YQ=="))
+    draft.files.add(PendingAttachment("f", "notes.txt", "text/plain", "Yg=="))
+    val post = draft.posts.take(draft, "phone", "pc", null)!!
+    assertEquals(listOf("text", "image", "file"), post.echo().content.map { it.type })
+    assertTrue(draft.files.isEmpty())
+  }
+
+  @Test
   fun lateAckAndRetryReuseOneRowAndKeepNewDraft() =
     runTest {
       val draft = PinkieDraft()

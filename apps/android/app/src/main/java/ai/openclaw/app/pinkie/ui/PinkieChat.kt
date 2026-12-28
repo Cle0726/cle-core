@@ -100,6 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -550,10 +551,14 @@ private fun MessageRow(
     mine -> {
       Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val attached = pictures.isNotEmpty() || files.isNotEmpty()
-        Column(Modifier.flightTarget(flight?.takeIf { attached }, attachments = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          pictures.forEach { Picture(it) }
-          files.forEach { SentFile(it) }
-          if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }
+        val images = pictures.map { rememberBase64ImageState(it) }
+        // A file or caption alone is not the landing rect of a row with a decoding photo.
+        if (flight == null || images.all { it.image != null || it.failed }) {
+          Column(Modifier.flightTarget(flight?.takeIf { attached }, attachments = true), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            images.forEach { state -> state.image?.let { Picture(it) } }
+            files.forEach { SentFile(it) }
+            if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }
+          }
         }
         if (retry != null) RetrySend(flight, retry)
       }
@@ -561,7 +566,7 @@ private fun MessageRow(
 
     else -> {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        pictures.forEach { Picture(it) }
+        pictures.forEach { data -> rememberBase64ImageState(data).image?.let { Picture(it) } }
         if (text.isNotEmpty()) PinkieText(text, streaming = false)
       }
     }
@@ -631,10 +636,8 @@ internal fun PinkieText(
 }
 
 @Composable
-private fun Picture(base64: String) {
-  rememberBase64ImageState(base64).image?.let { image ->
-    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.keepHorizontal().heightIn(max = 260.dp).clip(Radii.cell))
-  }
+private fun Picture(image: ImageBitmap) {
+  Image(bitmap = image, contentDescription = "图片", modifier = Modifier.keepHorizontal().heightIn(max = 260.dp).clip(Radii.cell))
 }
 
 @Composable

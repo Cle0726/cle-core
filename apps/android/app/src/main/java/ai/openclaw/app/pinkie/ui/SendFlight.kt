@@ -92,6 +92,11 @@ internal class SendFlights {
 // Let the original glass and the morphing send key show through as the paper lifts.
 internal fun liftFill(progress: Float): Float = (progress / 0.25f).coerceIn(0f, 1f)
 
+internal fun attachmentScale(
+  bounds: Rect,
+  target: Rect,
+): Float = if (target.isEmpty) 0f else minOf(1f, bounds.width / target.width, bounds.height / target.height)
+
 internal class Flight(
   val id: String,
   val field: Rect,
@@ -178,7 +183,7 @@ internal fun FlightOverlay(flights: SendFlights) {
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
           if (flight.attachments) {
             // Keep a tall photo and its caption together, without stretching either axis.
-            val fit = minOf(1f, bounds.width / flight.target.width, bounds.height / flight.target.height)
+            val fit = attachmentScale(bounds, flight.target)
             translate(bounds.right - flight.target.width * fit, bounds.bottom - flight.target.height * fit) {
               scale(fit, fit, Offset.Zero) { drawLayer(layer) }
             }
