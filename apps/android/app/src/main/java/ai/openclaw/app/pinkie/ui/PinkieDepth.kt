@@ -20,14 +20,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -69,22 +69,21 @@ internal fun Modifier.lift(
   return drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val inside = Path().apply { addOutline(outline) }
+    val cast = inside.asAndroidPath()
     val layers =
       listOf(
         Triple(near.toPx(), 1.dp.toPx(), (if (dark) 0.30f else 0.07f) * weight),
         Triple(far.toPx(), drop.toPx(), (if (dark) 0.38f else 0.11f) * weight),
       ).map { (blur, down, alpha) ->
-        Paint().apply {
-          asFrameworkPaint().apply {
-            color = android.graphics.Color.TRANSPARENT
-            setShadowLayer(blur.coerceAtLeast(0.1f), 0f, down, shade.copy(alpha = alpha.coerceIn(0f, 1f)).toArgb())
-          }
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+          color = android.graphics.Color.TRANSPARENT
+          setShadowLayer(blur.coerceAtLeast(0.1f), 0f, down, shade.copy(alpha = alpha.coerceIn(0f, 1f)).toArgb())
         }
       }
     onDrawBehind {
       // Only outside the shape: a see-through surface must not show its own shadow.
       clipPath(inside, ClipOp.Difference) {
-        drawIntoCanvas { canvas -> layers.forEach { canvas.drawOutline(outline, it) } }
+        drawIntoCanvas { canvas -> layers.forEach { canvas.nativeCanvas.drawPath(cast, it) } }
       }
     }
   }
