@@ -147,7 +147,7 @@ struct SchoolSiteView: View {
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
                 // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-                if self.signedIn, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
+                if self.signedIn, self.importing.needsSetup == nil, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
                     Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
@@ -217,6 +217,8 @@ struct SchoolSiteView: View {
     private var line: String {
         if self.importing.reading { return "找到课表，正在读…" }
         if let trouble = self.importing.trouble { return trouble }
+        // Saved, and about to leave this page: nothing left to read or to press.
+        if self.importing.needsSetup != nil { return "已导入" }
         if self.signedIn { return self.importing.message ?? "正在读取课表…" }
         return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
     }
