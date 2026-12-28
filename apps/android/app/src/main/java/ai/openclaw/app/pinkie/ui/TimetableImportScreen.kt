@@ -65,7 +65,6 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
@@ -251,12 +250,20 @@ internal fun TimetableImportScreen(
       }
     }
     state.question?.let { question ->
-      fun said(answer: JsonPrimitive) {
-        importing.reply(question, answer)
-        // Looked at and turned down: the saved classes stay, and this page is not brought up again.
-        if (question is ImportQuestion.Review && answer.content == "false") app.schoolWatch.dismissChange()
-      }
-      QuestionSheet(question, behind, onDismiss = { said(JsonPrimitive(false).takeIf { question is ImportQuestion.Review || question is ImportQuestion.Say } ?: JsonNull) }, onAnswer = ::said)
+      // The callbacks name the question themselves: one kept from the sheet before would answer nothing.
+      QuestionSheet(
+        question,
+        behind,
+        onDismiss = {
+          importing.dismiss(question)
+          // Looked at and turned down: the saved classes stay, and this page is not brought up again.
+          if (question is ImportQuestion.Review) app.schoolWatch.dismissChange()
+        },
+        onAnswer = { answer ->
+          importing.reply(question, answer)
+          if (question is ImportQuestion.Review && answer.content == "false") app.schoolWatch.dismissChange()
+        },
+      )
     }
     if (page.untrusted != null) {
       GlassSheet(behind = behind, onClose = { page.trust(false) }, title = "这个网站的安全证书有问题") {
