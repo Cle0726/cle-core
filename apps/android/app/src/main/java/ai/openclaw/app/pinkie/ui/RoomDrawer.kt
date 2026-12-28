@@ -246,7 +246,7 @@ internal fun RoomDrawer(
     }
     val live = roomRows(rooms, archived = false, query = query, name = name)
     val kept = roomRows(rooms, archived = true, query = query, name = name)
-    if (rooms.size > 5 || query.isNotEmpty()) {
+    if (rooms.isNotEmpty() || query.isNotEmpty()) {
       GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(top = 8.dp))
     }
     Problem(problem ?: doing.problem, Modifier.fillMaxWidth().padding(top = 8.dp))

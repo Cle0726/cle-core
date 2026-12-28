@@ -156,7 +156,7 @@ struct RoomDrawer<Footer: View>: View {
     @ViewBuilder private var list: some View {
         let live = roomRows(self.store.rooms, archived: false, query: self.query, name: self.label)
         let kept = roomRows(self.store.rooms, archived: true, query: self.query, name: self.label)
-        if self.store.rooms.count > 5 || !self.query.isEmpty { Field(label: "搜索", text: self.$query).padding(.top, 4) }
+        if !self.store.rooms.isEmpty || !self.query.isEmpty { Field(label: "搜索", text: self.$query).padding(.top, 4) }
         Problem(text: self.problem ?? self.doing.problem)
         ScrollView {
             LazyVStack(spacing: 2) {
