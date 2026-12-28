@@ -27,6 +27,9 @@ final class WelcomeFlowTests: XCTestCase {
         let start = headline.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
         let end = headline.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
         start.press(forDuration: 0.12, thenDragTo: end)
+        // A tap during the page turn is lost, and a slow simulator takes seconds to turn it.
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: headline)
+        XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: 40), .completed, "第一页没翻过去")
         for (note, frame) in [("试试轻点画面", "full"), ("向外甩或轻点，收成拉手", "small"), ("轻点拉手，回到大画面", "edge")] {
             let button = self.app.buttons[note]
             self.waitFor(button, frame)
