@@ -77,6 +77,14 @@
     showSingleSelection: function (title, items, selected) {
       return ask('select', { title: text(title), items: json(items), selected: typeof selected === 'number' ? selected : -1 });
     },
+    // For Pinkie's own script only: the phone's model reads a table taken off the page.
+    readTimetable: function (table) {
+      return ask('read', { text: text(table) });
+    },
+    // Unlike an alert, always waits for the user, and hears a no.
+    confirmTimetable: function (title, body, confirm) {
+      return ask('check', { title: text(title), text: text(body), confirm: text(confirm) });
+    },
     saveImportedCourses: function (value) {
       return ask('courses', { json: json(value) });
     },
