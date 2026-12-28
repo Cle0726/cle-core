@@ -10,16 +10,21 @@ import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
+import ai.openclaw.app.pinkie.byteCount
 import ai.openclaw.app.pinkie.captionOf
 import ai.openclaw.app.pinkie.loadPickedFiles
 import ai.openclaw.app.pinkie.sentFiles
 import ai.openclaw.app.ui.chat.ChatMarkdown
+import ai.openclaw.app.ui.chat.ChatPaper
 import ai.openclaw.app.ui.chat.ChatTimelineItem
+import ai.openclaw.app.ui.chat.LocalChatPaper
+import ai.openclaw.app.ui.chat.PendingAttachment
 import ai.openclaw.app.ui.chat.buildChatTimeline
 import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -48,6 +53,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,12 +73,18 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -80,12 +92,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -98,16 +110,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -231,7 +247,7 @@ internal fun ChatPane(
       // Words that did not go are still in the composer: say so.
       val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
       val problem = draft.refusal ?: unsent ?: "这条没有完成，请重试。".takeIf { !error.isNullOrBlank() }
-      Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
+      Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
       val command = approvals.firstOrNull()
       val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
       Arrival(waitingCard, Modifier.onPage(HomeTab.CHAT), identity = Waiting::id) { shown ->
@@ -336,7 +352,9 @@ private fun Messages(
         // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
         val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
         val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
-        Box(Modifier.animateItem().riseIn(fresh)) {
+        val reply = item is ChatTimelineItem.StreamingAssistant || (item is ChatTimelineItem.Message && item.message.role == "assistant")
+        val motion = if (reply) Modifier else Modifier.animateItem().riseIn(fresh)
+        Box(motion) {
           when (item) {
             is ChatTimelineItem.Message -> {
               MessageRow(item.message)
@@ -482,48 +500,41 @@ private fun MessageRow(message: ChatMessage) {
         files.forEach { SentFile(it) }
         if (text.isNotEmpty()) SelectionContainer { MyWords(text) }
       }
-    else ->
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        pictures.forEach { Picture(it) }
-        if (text.isNotEmpty()) PinkieText(text, streaming = false)
-      }
+    else -> PinkieText(text, streaming = false, pictures = pictures)
   }
 }
 
 @Composable
 private fun SentFile(name: String) {
-  val colors = LocalGlass.current
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-    modifier =
-      Modifier
-        .widthIn(max = 300.dp)
-        .lift(Radii.cell, Lift.Pressed)
-        .clip(Radii.cell)
-        .background(colors.bubble)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-  ) {
-    Icon(PocketGlyph.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
-    Text(name, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-  }
+  Text(
+    name,
+    Modifier.widthIn(min = 126.dp, max = bubbleWidth()).parcelTag().padding(start = 34.dp, end = Space.L, top = Space.M, bottom = Space.M),
+    fontFamily = songti,
+    color = LocalGlass.current.ink,
+  )
+}
+
+internal fun bubbleWidthFor(window: Dp): Dp = (window * 0.82f).coerceAtMost(520.dp)
+
+@Composable
+private fun bubbleWidth(): Dp {
+  val pixels = LocalWindowInfo.current.containerSize.width
+  return with(LocalDensity.current) { bubbleWidthFor(pixels.toDp()) }
 }
 
 @Composable
 internal fun MyWords(text: String) {
-  val colors = LocalGlass.current
-  val shape = Radii.cell
+  val dark = isSystemInDarkTheme()
+  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, 5.dp, Radii.CELL)
   Text(
     text,
-    color = colors.ink,
+    color = if (dark) Color(0xFFFBE9EE) else LocalGlass.current.onPrimary,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
-        .widthIn(max = 300.dp)
-        .clip(shape)
-        .background(colors.cell, shape)
-        .background(colors.picked, shape)
-        .padding(horizontal = 16.dp, vertical = 11.dp),
+        .widthIn(max = bubbleWidth())
+        .background(if (dark) Color(0xFF7D4456) else LocalGlass.current.primary, shape)
+        .padding(horizontal = 15.dp, vertical = Space.M),
   )
 }
 
@@ -531,29 +542,73 @@ internal fun MyWords(text: String) {
 internal fun PinkieText(
   text: String,
   streaming: Boolean,
+  pictures: List<String> = emptyList(),
 ) {
   val colors = LocalGlass.current
-  Box {
-    Box(
-      modifier =
-        Modifier
-          .widthIn(max = 390.dp)
-          .padding(horizontal = 6.dp, vertical = 7.dp),
-    ) {
-      if (streaming) {
-        ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
-      } else {
-        SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
-      }
+  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, Radii.CELL, 5.dp)
+  val dark = isSystemInDarkTheme()
+  val code = if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFFBB8547).copy(alpha = 0.13f)
+  val wine = if (dark) Color(0xFFFFB0C7) else Color(0xFF892543)
+  Column(
+    Modifier
+      .widthIn(max = bubbleWidth())
+      .lift(shape, Lift.Resting)
+      .background(sheetPaper(), shape)
+      .padding(horizontal = 15.dp, vertical = Space.M),
+    verticalArrangement = Arrangement.spacedBy(Space.S),
+  ) {
+    CompositionLocalProvider(LocalChatPaper provides ChatPaper(code, colors.ink, wine)) {
+      if (text.isNotEmpty()) SelectionContainer { ChatMarkdown(text, textColor = colors.ink, isStreaming = streaming) }
+      pictures.forEach { Picture(it) }
     }
-    if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
   }
 }
 
 @Composable
 private fun Picture(base64: String) {
-  rememberBase64ImageState(base64).image?.let { image ->
-    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.heightIn(max = 260.dp).clip(Radii.cell))
+  val state = rememberBase64ImageState(base64)
+  state.image?.let { image ->
+    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.widthIn(max = bubbleWidth()).heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)))
+  }
+  if (state.failed) Text("图片没能打开", color = LocalGlass.current.inkSoft)
+}
+
+@Composable
+internal fun ReturnedLetter(message: String) {
+  Row(Modifier.widthIn(max = bubbleWidth()).letterPaper().padding(Space.S), verticalAlignment = Alignment.CenterVertically) {
+    Postmark("!", "退回")
+    Text(message, Modifier.weight(1f, fill = false).heightIn(max = 96.dp).verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+  }
+}
+
+@Composable
+private fun AttachmentPrint(
+  file: PendingAttachment,
+  remove: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  Box(Modifier.padding(Space.S)) {
+    val image = if (file.mimeType.startsWith("image/")) rememberBase64ImageState(file.base64).image else null
+    if (image != null) {
+      Image(
+        image,
+        file.fileName,
+        Modifier
+          .rotate(-3f)
+          .size(76.dp, 86.dp)
+          .letterPaper()
+          .padding(Space.XS),
+        contentScale = ContentScale.Crop,
+      )
+    } else {
+      Column(Modifier.width(178.dp).parcelTag().padding(start = 32.dp, end = Space.L, top = Space.M, bottom = Space.M)) {
+        Text(file.fileName, color = colors.ink, fontFamily = songti, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(Formatter.formatShortFileSize(LocalContext.current, file.byteCount().toLong()), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+      }
+    }
+    IconButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd).offset(x = Space.M, y = -Space.M).size(36.dp)) {
+      Icon(PocketGlyph.Close, "移除 " + file.fileName, Modifier.size(22.dp).background(colors.primary, CircleShape).padding(Space.XS), tint = colors.onPrimary)
+    }
   }
 }
 
@@ -564,55 +619,14 @@ internal fun ChatLoadingStage(
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGlass.current
-  val pulse = rememberInfiniteTransition(label = "folio-load")
-  val alpha by
-    pulse.animateFloat(
-      initialValue = 0.34f,
-      targetValue = 0.78f,
-      animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-      label = "shimmer",
-    )
   Column(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .lift(Radii.card)
-        .clip(Radii.card)
-        .background(colors.float)
-        .padding(18.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier.widthIn(max = 286.dp).letterPaper().padding(20.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = alpha)))
-      Text(title, style = MaterialTheme.typography.titleSmall, color = colors.ink)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(
-        Modifier
-          .align(Alignment.End)
-          .fillMaxWidth(0.56f)
-          .height(26.dp)
-          .clip(CircleShape)
-          .background(colors.picked.copy(alpha = alpha)),
-      )
-      Box(
-        Modifier
-          .fillMaxWidth(0.84f)
-          .height(14.dp)
-          .clip(CircleShape)
-          .background(colors.fill.copy(alpha = alpha)),
-      )
-      Box(
-        Modifier
-          .fillMaxWidth(0.62f)
-          .height(14.dp)
-          .clip(CircleShape)
-          .background(colors.fill.copy(alpha = alpha * 0.85f)),
-      )
-    }
-    if (detail.isNotBlank()) {
-      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-    }
+    Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = songti, color = colors.ink)
+    androidx.compose.material3.LinearProgressIndicator(color = colors.primary, trackColor = stationeryGold().copy(alpha = 0.2f))
+    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
   }
 }
 
@@ -869,17 +883,8 @@ private fun Composer(
       }
     }
     if (attachments.isNotEmpty()) {
-      Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        attachments.toList().take(3).forEach { file ->
-          InputChip(
-            selected = false,
-            onClick = { draft.remove(file) },
-            shape = CircleShape,
-            label = { Text(file.fileName.takeLast(10), maxLines = 1) },
-            trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
-          )
-        }
-        if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
+      LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.S)) {
+        items(attachments.toList(), key = { it.id }) { file -> AttachmentPrint(file) { draft.remove(file) } }
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
@@ -887,10 +892,11 @@ private fun Composer(
       var choosing by remember { mutableStateOf(false) }
       Box {
         IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
-        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.paper, containerColor = sheetPaper()) {
           for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
+            if (kind == "*/*") StitchLine(Modifier.padding(horizontal = Space.M))
             DropdownMenuItem(
-              text = { Text(label) },
+              text = { Text(label, fontFamily = songti) },
               onClick = {
                 choosing = false
                 pick.launch(kind)

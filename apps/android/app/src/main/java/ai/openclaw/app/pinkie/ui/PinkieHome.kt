@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -247,13 +248,13 @@ internal fun HomeScreen(
               Column(modifier = Modifier.onPage(HomeTab.CHAT), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!connection.isConnected) {
                   Text(
-                    "电脑未在线 · 点此先用手机直连聊天",
+                    "电脑未连接 · 手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,
                     color = LocalGlass.current.ink,
                     modifier =
                       Modifier
-                        .clip(Radii.cell)
-                        .background(LocalGlass.current.glassFallback)
+                        .lift(CircleShape)
+                        .background(sheetPaper(), CircleShape)
                         .clickable { preferPhoneChat = true }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                   )

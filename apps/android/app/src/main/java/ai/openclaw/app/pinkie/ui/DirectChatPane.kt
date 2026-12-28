@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -189,7 +188,7 @@ internal fun DirectChatPane(
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       val shownError = attachNote ?: state.error
-      Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { Problem(it) }
+      Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
       notice()
       RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
@@ -237,13 +236,14 @@ private fun DirectEmptyStage(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     Text(
-      "不用连电脑，现在就能直接和碧琪聊天",
-      style = MaterialTheme.typography.titleSmall,
+      "手机上直接聊",
+      fontFamily = songti,
+      style = MaterialTheme.typography.titleLarge,
       color = colors.ink,
       textAlign = TextAlign.Center,
     )
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (hasTimetable) {
@@ -269,11 +269,12 @@ private fun QuickChip(
     color = colors.ink,
     modifier =
       Modifier
-        .lift(CircleShape, Lift.Pressed)
-        .clip(CircleShape)
-        .background(colors.float)
+        .fillMaxWidth(0.82f)
+        .stamp(sheetPaper())
         .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 9.dp),
+        .padding(horizontal = Space.L, vertical = Space.L),
+    fontFamily = songti,
+    textAlign = TextAlign.Center,
   )
 }
 

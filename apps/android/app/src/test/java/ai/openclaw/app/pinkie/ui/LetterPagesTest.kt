@@ -4,12 +4,20 @@ import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PinkieDevice
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.update.UpdateStep
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LetterPagesTest {
+  @Test
+  fun replyLeavesAMarginOnPhonesAndStopsGrowingOnTablets() {
+    assertEquals(295.2f, bubbleWidthFor(360.dp).value, 0.1f)
+    assertEquals(319.8f, bubbleWidthFor(390.dp).value, 0.1f)
+    assertEquals(520.dp, bubbleWidthFor(1024.dp))
+  }
+
   @Test
   fun workOnlyMentionsFailuresWhenNeeded() {
     assertEquals("已经做了 3 步", stepSummary(3, 0, true))
