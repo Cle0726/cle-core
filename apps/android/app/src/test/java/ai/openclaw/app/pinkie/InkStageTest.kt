@@ -1,67 +1,146 @@
 package ai.openclaw.app.pinkie
 
-import ai.openclaw.app.pinkie.ui.INK_FADE_MS
-import ai.openclaw.app.pinkie.ui.INK_HOLD_MS
-import ai.openclaw.app.pinkie.ui.InkLayer
+import ai.openclaw.app.pinkie.ui.InkFrame
+import ai.openclaw.app.pinkie.ui.InkStage
+import ai.openclaw.app.pinkie.ui.InkTitle
 import ai.openclaw.app.pinkie.ui.Signature
-import ai.openclaw.app.pinkie.ui.inkArrive
-import ai.openclaw.app.pinkie.ui.inkOpacity
-import ai.openclaw.app.pinkie.ui.inkPrune
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InkStageTest {
-  private val start = listOf(InkLayer(0, Signature.Name, -5_000f))
+  private val name = InkTitle(Signature.Name)
+  private val thinking = InkTitle(Signature.Thinking)
+  private val done = InkTitle(Signature.Done)
+  private val waiting = InkTitle(Signature.Waiting)
+  private val failed = InkTitle(Signature.Failed)
 
-  /** Plays the changes frame by frame and returns the layers left at the end. */
-  private fun play(changes: Map<Int, Signature>): List<InkLayer> {
-    var layers = start
-    for (now in 0..2_000 step 8) {
-      changes[now]?.let { layers = inkArrive(layers, it, now.toFloat()) }
-      layers = inkPrune(layers, now.toFloat())
-      // Some picture that has had time to be drawn is always fully there.
-      val whole =
-        layers.indices.any {
-          inkOpacity(layers, it, now.toFloat()) >= 0.99f && (layers[it].retired ?: now.toFloat()) - layers[it].born >= INK_HOLD_MS
+  @Test
+  fun onlyTheKnotAndTheEmptyCaptionAreShared() {
+    for ((old, new) in listOf(name to thinking, thinking to done, done to name, done to waiting)) {
+      val stage = InkStage(old)
+      stage.request(new, 0)
+      for (ms in 1L..580L) {
+        val before = stage.frame
+        stage.advance(1f, ms)
+        val after = stage.frame
+        if (before.title != after.title) {
+          assertTrue(before.progress < 0.005f && after.progress == 0f)
+          assertTrue(before.captionAlpha < 0.001f && after.captionAlpha == 0f)
+          assertEquals(0f, after.travel, 0f)
+          assertEquals(0f, after.rest, 0f)
         }
-      val justChanged = layers.indices.any { inkOpacity(layers, it, now.toFloat()) >= 0.6f && layers[it].born < now - INK_HOLD_MS }
-      assertTrue("blank at $now", whole || justChanged)
-      assertTrue("pile at $now", layers.size <= 6)
+        assertTrue(after.drawn > 0f || after.trail == 1f)
+        assertTrue(after.progress in 0f..1f)
+        assertTrue(after.captionAlpha in 0f..1f)
+      }
+      assertEquals(InkFrame(new), stage.frame)
+      assertFalse(stage.moving)
+      assertNull(stage.wakeAt)
     }
-    return layers
   }
 
   @Test
-  fun aChangeKeepsTheOldPictureUntilTheNewOneIsDrawing() {
-    val layers = inkArrive(start, Signature.Thinking, 0f)
-
-    assertEquals(1f, inkOpacity(layers, 0, INK_HOLD_MS), 0.001f)
-    assertEquals(1f, inkOpacity(layers, 1, 0f), 0.001f)
-    assertEquals(0f, inkOpacity(layers, 0, INK_HOLD_MS + INK_FADE_MS), 0.001f)
+  fun ordinaryChangesFinishWritingThenHoldForSevenHundredMilliseconds() {
+    val stage = InkStage(name)
+    stage.request(thinking, 0)
+    stage.advance(330f, 330)
+    stage.request(InkTitle(Signature.Reply), 330)
+    stage.advance(250f, 580)
+    stage.request(InkTitle(Signature.Write), 640)
+    stage.request(done, 710)
+    assertEquals(InkFrame(thinking), stage.frame)
+    assertEquals(1280L, requireNotNull(stage.wakeAt))
+    stage.advance(699f, 1279)
+    assertFalse(stage.moving)
+    stage.advance(1f, 1280)
+    assertTrue(stage.moving)
+    stage.advance(580f, 1860)
+    assertEquals(InkFrame(done), stage.frame)
   }
 
   @Test
-  fun aShortReplyNeverLeavesThePaperEmpty() {
-    val left = play(mapOf(0 to Signature.Thinking, 80 to Signature.Reply, 160 to Signature.Done, 240 to Signature.Name))
-
-    assertEquals(listOf(Signature.Name), left.map { it.frame })
+  fun withdrawalCanSkipAnObsoleteDestination() {
+    val stage = InkStage(thinking)
+    stage.request(InkTitle(Signature.Reply), 0)
+    stage.advance(120f, 120)
+    stage.request(done, 120)
+    stage.advance(120f, 240)
+    assertEquals(InkFrame(done, 0f, 1f), stage.frame)
+    stage.advance(340f, 580)
+    assertEquals(InkFrame(done), stage.frame)
   }
 
   @Test
-  fun aChangeDuringAChangeGoesOnFromWhatIsShown() {
-    var layers = inkArrive(start, Signature.Thinking, 0f)
-    val before = inkOpacity(layers, 0, 300f)
-    layers = inkArrive(layers, Signature.Search, 300f)
-
-    assertEquals(before, inkOpacity(layers, 0, 300f), 0.001f)
-    play(mapOf(0 to Signature.Thinking, 304 to Signature.Search, 400 to Signature.Read, 1_200 to Signature.Name))
+  fun urgentChangesKeepEveryInterruptedFrameAndBypassTheHold() {
+    for (at in 0L..650L step 5) {
+      val stage = InkStage(name)
+      stage.request(thinking, 0)
+      stage.advance(at.toFloat(), at)
+      val shown = stage.frame
+      stage.request(waiting, at)
+      assertEquals(shown, stage.frame)
+      stage.request(done, at + 1)
+      stage.advance(580f, at + 580)
+      assertEquals(InkFrame(waiting), stage.frame)
+      stage.request(failed, at + 590)
+      stage.advance(580f, at + 1170)
+      assertEquals(InkFrame(failed), stage.frame)
+      assertNull(stage.wakeAt)
+    }
   }
 
   @Test
-  fun theSameStateAgainDoesNotRestartThePen() {
-    val layers = inkArrive(start, Signature.Thinking, 0f)
+  fun returningToTheVisiblePictureReversesWithoutRestarting() {
+    val stage = InkStage(waiting)
+    stage.request(done, 0)
+    stage.advance(120f, 120)
+    val shown = stage.frame
+    stage.request(waiting, 120)
+    assertEquals(shown, stage.frame)
+    stage.advance(20f, 140)
+    assertTrue(stage.frame.progress > shown.progress)
+    stage.request(waiting, 140)
+    stage.advance(150f, 290)
+    assertEquals(InkFrame(waiting), stage.frame)
+  }
 
-    assertEquals(layers, inkArrive(layers, Signature.Thinking, 500f))
+  @Test
+  fun changingOnlyTheWordsDoesNotRetraceThePicture() {
+    val read = InkTitle(Signature.Read, "正在读文件")
+    val page = InkTitle(Signature.Read, "正在看网页")
+    val stage = InkStage(read)
+    stage.request(page, 0)
+    stage.advance(120f, 120)
+    assertEquals(InkFrame(page, 1f, 1f), stage.frame)
+    stage.advance(160f, 280)
+    assertEquals(InkFrame(page), stage.frame)
+    stage.request(read, 290)
+    stage.request(page, 310)
+    assertNull(stage.wakeAt)
+  }
+
+  @Test
+  fun reducedMotionClearsTheClockAndPendingWork() {
+    val stage = InkStage(name)
+    stage.request(thinking, 0)
+    stage.advance(440f, 440)
+    stage.request(done, 440)
+    stage.request(waiting, 450, reduced = true)
+    assertEquals(InkFrame(waiting), stage.frame)
+    assertFalse(stage.moving)
+    assertNull(stage.wakeAt)
+  }
+
+  @Test
+  fun releasingTheSignatureContinuesFromTheFinger() {
+    val stage = InkStage(name)
+    stage.scrub(0.5f)
+    stage.advance(85f, 85)
+    assertEquals(0.75f, stage.frame.progress, 0.001f)
+    stage.advance(85f, 170)
+    assertEquals(InkFrame(name), stage.frame)
   }
 }

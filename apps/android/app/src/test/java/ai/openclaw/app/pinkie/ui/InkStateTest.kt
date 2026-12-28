@@ -71,15 +71,8 @@ class InkStateTest {
   }
 
   @Test
-  fun shortToolGapsAreAbsorbedButHandoffsAreImmediate() {
-    assertEquals(0L, Signature.Read.delayFrom(Signature.Read))
-    assertTrue(Signature.Search.delayFrom(Signature.Read) > 400L)
-    assertTrue(Signature.Thinking.delayFrom(Signature.Pointer) > 650L)
-    assertTrue(Signature.Offline.delayFrom(Signature.Write) > 300L)
-    assertEquals(0L, Signature.Waiting.delayFrom(Signature.Write))
-    assertEquals(0L, Signature.Control.delayFrom(Signature.Pointer))
-    assertEquals(0L, Signature.Reply.delayFrom(Signature.Thinking))
-    assertTrue(Signature.Done.delayFrom(Signature.Write) == 0L)
+  fun onlyConfirmationAndFailureInterruptASettledPicture() {
+    assertEquals(setOf(Signature.Waiting, Signature.Failed), Signature.entries.filter { it.urgent }.toSet())
   }
 
   @Test

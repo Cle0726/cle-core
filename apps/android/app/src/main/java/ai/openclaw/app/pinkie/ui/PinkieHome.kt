@@ -314,6 +314,7 @@ internal fun HomeScreen(
           MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { tab = HomeTab.CHAT })
         }
         HomeBar(
+          titleVisible = watching,
           pending = running > 0,
           live = live,
           cards = cards,
@@ -503,6 +504,7 @@ internal fun AskForReminders() {
 /** Three floating pieces: menu, who you are talking to, the computer. */
 @Composable
 private fun HomeBar(
+  titleVisible: Boolean,
   pending: Boolean,
   live: PinkieLiveState,
   cards: List<PinkieCard>,
@@ -621,6 +623,7 @@ private fun HomeBar(
           androidx.compose.runtime.key(barCue) {
             RibbonTitle(
               cue = barCue,
+              visible = titleVisible,
               state = if (state == Signature.Name) ending ?: state else state,
               scope = barScope,
               tool = if (directMode) null else tool,

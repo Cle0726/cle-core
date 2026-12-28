@@ -1,67 +1,128 @@
 package ai.openclaw.app.pinkie.ui
 
-// How one signature picture gives way to the next. The pen never leaves the paper empty:
-// the old picture stays whole until the new one has been drawing for a moment, then drains
-// while the new one goes on. A change in the middle of a change carries on from the frame
-// that is on screen. The same numbers are in the iOS app.
+import kotlin.math.abs
 
-/** A picture must have been drawing this long before the ones under it start to leave. */
-internal const val INK_HOLD_MS = 160f
-internal const val INK_FADE_MS = 360f
+internal const val INK_HOLD_MS = 700L
+private const val RETRACT_MS = 240f
+private const val WRITE_MS = 340f
 
-/** A picture that takes over starts its pen this far along, reached within [INK_CATCH_MS]. */
-private const val INK_LEAD_MS = 420f
-private const val INK_CATCH_MS = 300f
-
-internal data class InkLayer(
-  val id: Int,
-  val frame: Signature,
-  val born: Float,
-  val retired: Float? = null,
-  val lead: Float = 0f,
+internal data class InkTitle(
+  val picture: Signature,
+  val caption: String = picture.label.takeUnless { picture == Signature.Name }.orEmpty(),
 )
 
-private fun smooth(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-
-/** How far into its drawing a layer is. */
-internal fun inkTime(
-  layer: InkLayer,
-  now: Float,
-): Float {
-  val age = (now - layer.born).coerceAtLeast(0f)
-  return age + layer.lead * smooth(age / INK_CATCH_MS)
+/** Zero is the common ribbon knot. A caption at +1 is below its slot, -1 above it. */
+internal data class InkFrame(
+  val title: InkTitle,
+  val progress: Float = 1f,
+  val captionY: Float = 0f,
+) {
+  val captionAlpha: Float get() = 1f - abs(captionY)
+  val travel: Float get() = inkEase(progress / 0.22f)
+  val drawn: Float get() = ((progress - 0.22f) / 0.78f).coerceIn(0f, 1f)
+  val trail: Float get() = 1f - inkEase(drawn / 0.46f)
+  val rest: Float get() = if (title.picture == Signature.Name) inkEase(progress) else 0f
 }
 
-/** A layer leaves once a later one has lasted long enough to be seen. */
-internal fun inkOpacity(
-  layers: List<InkLayer>,
-  index: Int,
-  now: Float,
-): Float {
-  for (later in index + 1 until layers.size) {
-    val next = layers[later]
-    if ((next.retired ?: now) - next.born >= INK_HOLD_MS) {
-      return 1f - smooth((now - next.born - INK_HOLD_MS) / INK_FADE_MS)
+internal fun inkEase(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
+/** One reversible path per picture. Only change pictures at the knot, where all paths agree. */
+private class InkChange(
+  val from: InkFrame,
+  val to: InkTitle,
+) {
+  private val samePicture = from.title.picture == to.picture
+  private val outMs =
+    when {
+      from.title == to -> 0f
+      samePicture -> 120f * from.captionAlpha
+      else -> RETRACT_MS * from.progress
+    }
+  private val start = if (samePicture) from.progress else 0f
+  private val enterY = if (from.title == to) from.captionY else 1f
+  val duration = outMs + maxOf(WRITE_MS * (1f - start), 160f * abs(enterY))
+
+  fun withdrawing(ms: Float) = ms < outMs
+
+  fun at(ms: Float): InkFrame {
+    if (ms <= 0f) return from
+    if (ms >= duration) return InkFrame(to)
+    if (withdrawing(ms)) {
+      val t = ms / outMs
+      // If interrupted while rising, back down instead of flashing through full opacity.
+      val exit = if (from.captionY > 0f) 1f else -1f
+      return from.copy(
+        progress = if (samePicture) start else from.progress * (1f - t),
+        captionY = from.captionY + (exit - from.captionY) * inkEase(t),
+      )
+    }
+    val t = (ms - outMs) / (duration - outMs)
+    return InkFrame(to, start + (1f - start) * t, enterY * (1f - inkEase(t)))
+  }
+}
+
+/** The caller supplies monotonic time. Resting stages need at most one wake-up, never a frame loop. */
+internal class InkStage(initial: InkTitle) {
+  var frame = InkFrame(initial)
+    private set
+
+  private var latest = initial
+  private var change: InkChange? = null
+  private var elapsed = 0f
+  private var holdUntil = 0L
+
+  val moving: Boolean get() = change != null
+  val wakeAt: Long? get() = holdUntil.takeIf { !moving && latest != frame.title }
+
+  fun request(
+    title: InkTitle,
+    now: Long,
+    reduced: Boolean = false,
+  ) {
+    latest = title
+    if (reduced) {
+      frame = InkFrame(title)
+      change = null
+      holdUntil = 0L
+      return
+    }
+    val active = change
+    if (title == (active?.to ?: frame.title)) return
+    // During withdrawal we can still skip a short-lived destination without undoing any ink.
+    if (!title.picture.urgent) {
+      if (active != null && (active.to.picture.urgent || !active.withdrawing(elapsed))) return
+      if (now < holdUntil) return
+    }
+    val leaving = active != null && active.withdrawing(elapsed) && active.to.picture != frame.title.picture
+    if (active != null && leaving && title.picture != frame.title.picture) {
+      change = InkChange(active.from, title)
+      return
+    }
+    change = InkChange(frame, title)
+    elapsed = 0f
+  }
+
+  fun advance(
+    deltaMs: Float,
+    now: Long,
+  ) {
+    val active = change
+    if (active == null) {
+      request(latest, now)
+      return
+    }
+    elapsed += deltaMs
+    frame = active.at(elapsed)
+    if (elapsed >= active.duration) {
+      change = null
+      holdUntil = now + INK_HOLD_MS
     }
   }
-  return 1f
-}
 
-internal fun inkPrune(
-  layers: List<InkLayer>,
-  now: Float,
-): List<InkLayer> {
-  val kept = layers.filterIndexed { index, _ -> inkOpacity(layers, index, now) > 0f }
-  return if (kept.size == layers.size) layers else kept
-}
-
-internal fun inkArrive(
-  layers: List<InkLayer>,
-  frame: Signature,
-  now: Float,
-): List<InkLayer> {
-  val top = layers.last()
-  if (top.frame == frame) return layers
-  val retired = layers.map { if (it.retired == null) it.copy(retired = now) else it }
-  return inkPrune(retired + InkLayer(top.id + 1, frame, now, lead = INK_LEAD_MS), now)
+  fun scrub(progress: Float) {
+    frame = InkFrame(InkTitle(Signature.Name), progress)
+    change = InkChange(frame, latest)
+    elapsed = 0f
+    holdUntil = 0L
+  }
 }

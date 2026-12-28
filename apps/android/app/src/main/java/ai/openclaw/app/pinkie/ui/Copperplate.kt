@@ -126,6 +126,15 @@ internal class Copperplate private constructor(
       scene.period to scene.groups.map { it to it.lines.map(::Etch) }
     }
   private val letters = data.strokes.map(::Etch)
+  private val lettering = letters.filter { it.color == null }
+  private val ribbon = letters.filter { it.color != null }
+  private val letterEnd = lettering.maxOf { it.spec.t + it.spec.d }
+  private val durations = flourishes.mapValues { (_, scene) -> scene.groups.maxOf { g -> g.lines.maxOf { it.t + it.d } } }
+  private val starts =
+    flourishes.mapValues { (_, scene) ->
+      // Skip the little gold side marks when locating the first stroke of the subject.
+      scene.groups.firstNotNullOf { group -> group.lines.firstOrNull { it.path[1] in 30f..90f } }.path
+    }
   private val curls = data.art.map(::Etch)
   private val box = RectF(0f, 0f, 1122f, 1402f)
   private val paint =
@@ -192,25 +201,90 @@ internal class Copperplate private constructor(
     }
   }
 
-  fun flourish(
+  private fun flourish(
     canvas: Canvas,
     state: Signature,
-    ms: Float,
+    progress: Float,
     ink: Int,
-    still: Boolean,
+    motionMs: Float,
   ) {
-    val (period, groups) = ornaments[state.name.lowercase()] ?: return
+    val key = state.name.lowercase()
+    val (period, groups) = ornaments[key] ?: return
+    val ms = progress * durations.getValue(key)
     for ((g, rows) in groups) {
-      val wave = if (still) 0f else sin(2 * Math.PI * (ms / period + g.phase)).toFloat()
+      val wave = if (motionMs == 0f) 0f else sin(2 * Math.PI * (motionMs / period + g.phase)).toFloat() * ease(motionMs / 300f)
       canvas.save()
       canvas.translate(g.x + g.dx * wave, g.y + g.dy * wave)
       canvas.rotate(g.angle * wave)
       val scale = 1f + g.zoom * wave
       canvas.scale(scale, scale)
       canvas.translate(-g.x, -g.y)
-      lines(canvas, rows, ms + 95f, ink)
+      lines(canvas, rows, ms, ink)
       canvas.restore()
     }
+  }
+
+  fun title(
+    canvas: Canvas,
+    frame: InkFrame,
+    ink: Int,
+    motionMs: Float,
+  ) {
+    val state = frame.title.picture
+    val p = frame.drawn
+    canvas.save()
+    canvas.scale(0.1f, 0.1f)
+    lines(canvas, ribbon, 1350f, ink)
+    if (p > 0f) {
+      when (state) {
+        Signature.Name -> lines(canvas, lettering, p * letterEnd, ink)
+        Signature.Thinking -> portrait(canvas, p, ink)
+        else -> Unit
+      }
+    }
+    canvas.restore()
+    if (p > 0f && state != Signature.Name) flourish(canvas, state, p, ink, motionMs)
+    if (frame.trail > 0f) bridge(canvas, frame, ink)
+  }
+
+  // In the 120 x 47 title coordinates the two halves meet at exactly the same curve.
+  // Its tip travels to the first pen command, then the tail follows as the pen writes.
+  private val thread = Path()
+
+  private fun bridge(
+    canvas: Canvas,
+    frame: InkFrame,
+    ink: Int,
+  ) {
+    val state = frame.title.picture
+    val start =
+      when (state) {
+        Signature.Name -> lettering.first().spec.path
+        Signature.Thinking -> curls.first().spec.path
+        else -> starts.getValue(state.name.lowercase())
+      }
+
+    fun coordinate(index: Int): Float =
+      when (state) {
+        Signature.Name -> start[index] * 0.1f
+        Signature.Thinking -> start[index] * 0.0439f + if (index == 1) 35.4f else -6.5f
+        else -> start[index]
+      }
+
+    val x = 60f + (coordinate(1) - 60f) * frame.travel
+    val y = 21f + (coordinate(2) - 21f) * frame.travel
+    thread.rewind()
+    thread.moveTo(60f, 40f)
+    thread.cubicTo(45f, 40f, x - 13f, y, x, y)
+    measure.setPath(thread, false)
+    part.rewind()
+    measure.getSegment(measure.length * (1f - frame.trail), measure.length, part, true)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1.65f * frame.trail
+    paint.color = ink
+    canvas.drawPath(part, paint)
+    paint.style = Paint.Style.FILL
+    canvas.drawCircle(x, y, 1.9f * frame.trail, paint)
   }
 
   fun sign(
@@ -219,7 +293,7 @@ internal class Copperplate private constructor(
     ink: Int,
   ) = lines(canvas, letters, progress * 1350f, ink)
 
-  fun portrait(
+  private fun portrait(
     canvas: Canvas,
     progress: Float,
     ink: Int,
