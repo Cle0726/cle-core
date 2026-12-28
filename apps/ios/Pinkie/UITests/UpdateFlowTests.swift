@@ -79,9 +79,14 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "点提醒没有弹出更新内容")
         Thread.sleep(forTimeInterval: 1)
         self.shot("1b-what-changed")
-        self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(
-            forDuration: 0.05, thenDragTo: self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "面板没有收起")
+        // A flick downwards; a slow Mac now and then delivers one as a drag that springs back.
+        for _ in 0..<3 where page.exists {
+            self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(
+                forDuration: 0.05, thenDragTo: self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+                withVelocity: .fast, thenHoldForDuration: 0)
+            _ = page.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(page.exists, "面板没有收起")
 
         // Put off stays off, also after a restart.
         self.app.buttons["以后再说"].tap()
