@@ -558,11 +558,18 @@ export function pinkieTimelineView(key: string): TimelineView {
   }));
 }
 
-export function pinkieProcessOpen(entry: { key: string }): boolean {
-  // User 2026-11-16: every card, finished or not, keeps its narration,
-  // thinking and steps on screen. A folded card showed only its thoughts.
-  pinkieTimelineView(entry.key).processDefault = true;
-  return true;
+export function pinkieProcessOpen(entry: {
+  key: string;
+  processLive?: boolean;
+  processUnfinished?: boolean;
+}): boolean {
+  // User 2026-12-28: a finished run folds so the chat shows the answer, not
+  // everything that was read and run on the way. A run still working, or one
+  // that never reached an answer, stays open. A click overrides either.
+  const view = pinkieTimelineView(entry.key);
+  view.processDefault = Boolean(entry.processLive || entry.processUnfinished);
+  view.open = view.processChoice ?? view.processDefault;
+  return view.open;
 }
 
 export function pinkieTimelineRows<T>(entry: { key: string }, rows: T[]): T[] {
