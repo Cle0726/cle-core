@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.delay
 
 private val memoryKinds =
   listOf(
@@ -60,20 +58,15 @@ internal fun MemorySheet(
   behind: HazeState,
   onClose: () -> Unit,
 ) {
-  val records by app.pinkieMemory.records.collectAsState()
-  val state by app.pinkieMemory.state.collectAsState()
-  val active by viewModel.activeGatewayStableId.collectAsState()
+  val local = app.phoneData.memories
+  val all by local.records.collectAsState()
+  val state by local.state.collectAsState()
   val computer by viewModel.serverName.collectAsState()
   val action = rememberAction()
   var query by rememberSaveable { mutableStateOf("") }
-  var mode by remember { mutableStateOf(MemoryMode.LIST) }
-  var editing by remember { mutableStateOf<PhoneMemoryRecord?>(null) }
-
-  LaunchedEffect(active, connected, query) {
-    if (!connected) return@LaunchedEffect
-    if (query.isNotBlank()) delay(260L)
-    quietly { app.pinkieMemory.refresh(query) }
-  }
+  val records = all.filter { query.isBlank() || it.text.contains(query.trim(), ignoreCase = true) || it.tags.any { tag -> tag.contains(query.trim(), ignoreCase = true) } }
+  var mode by remember(local) { mutableStateOf(MemoryMode.LIST) }
+  var editing by remember(local) { mutableStateOf<PhoneMemoryRecord?>(null) }
 
   val title =
     when (mode) {
@@ -94,7 +87,7 @@ internal fun MemorySheet(
           },
           onSave = { text, kind, pinned ->
             action.run {
-              app.pinkieMemory.save(text = text, kind = kind, pinned = pinned, id = editing?.id)
+              local.save(text = text, kind = kind, pinned = pinned, id = editing?.id)
               mode = MemoryMode.LIST
               editing = null
             }
@@ -103,7 +96,7 @@ internal fun MemorySheet(
             editing?.let { target ->
               {
                 action.run {
-                  app.pinkieMemory.forget(target.id)
+                  local.forget(target.id)
                   mode = MemoryMode.LIST
                   editing = null
                 }
@@ -113,7 +106,7 @@ internal fun MemorySheet(
       MemoryMode.CLEAR ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
           Text(
-            "只会清空这台电脑上的手机独立记忆，不会影响电脑上任何模式的记忆。清空后无法恢复，确定继续吗？",
+            "确定清空手机记忆？",
             style = MaterialTheme.typography.bodyLarge,
           )
           Problem(action.problem)
@@ -124,30 +117,26 @@ internal fun MemorySheet(
             }
             MainPill(text = "清空全部", busy = action.busy, modifier = Modifier.weight(1f)) {
               action.run {
-                app.pinkieMemory.clearAll()
+                local.clearAll()
                 mode = MemoryMode.LIST
               }
             }
           }
         }
       MemoryMode.LIST -> {
-        val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
+        val host = computer?.takeIf { connected && it.isNotBlank() } ?: "本机"
         Text(
-          "$host · 独立手机记忆，不与电脑各模式串用，换手机登录同账号自动同步。",
+          "$host · 手机记忆",
           style = MaterialTheme.typography.bodySmall,
           color = LocalGlass.current.inkSoft,
           modifier = Modifier.padding(bottom = 10.dp),
         )
         GlassField(value = query, onValueChange = { query = it }, label = "搜索手机记忆", modifier = Modifier.padding(bottom = 10.dp))
         when {
-          !connected ->
-            Text("连接电脑后可查看和管理手机记忆。", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(vertical = 16.dp))
-          state == MemoryLoadState.UNSUPPORTED ->
-            Text("这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(vertical = 16.dp))
           state == MemoryLoadState.FAILED ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              Text("未能读取这台电脑的手机记忆。", color = LocalGlass.current.inkSoft)
-              QuietPill(text = "重新读取", enabled = !action.busy) { action.run { app.pinkieMemory.refresh(query) } }
+              Text("未能读取手机记忆。", color = LocalGlass.current.inkSoft)
+              QuietPill(text = "重新读取", enabled = !action.busy) { action.run { local.reload() } }
             }
           state == MemoryLoadState.LOADING && records.isEmpty() ->
             ChatLoadingStage(title = "正在读取手机记忆…", detail = "只加载属于手机的独立记忆", modifier = Modifier.padding(vertical = 8.dp))
@@ -179,14 +168,14 @@ internal fun MemorySheet(
         ) {
           MainPill(
             text = "新增记忆",
-            enabled = connected && state != MemoryLoadState.UNSUPPORTED,
+            enabled = state == MemoryLoadState.READY,
             modifier = Modifier.weight(1f),
           ) {
             action.clear()
             editing = null
             mode = MemoryMode.EDIT
           }
-          if (connected && records.isNotEmpty()) {
+          if (records.isNotEmpty()) {
             QuietPill(text = "清空", enabled = !action.busy) {
               action.clear()
               mode = MemoryMode.CLEAR
