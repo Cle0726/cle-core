@@ -55,9 +55,9 @@ enum TodoNotifications {
                 let day = Day(TodoTime.date(row.due))
                 let delta = day.number - Day(TodoTime.date(at)).number
                 let label = [-1: "昨天", 0: "今天", 1: "明天", 2: "后天"][delta] ?? "\(day.parts.month!)月\(day.parts.day!)日"
-                let time = row.timed ? " " + String(TodoTime.format(row.due, true).suffix(5)) : ""
+                let deadline = row.timed ? " " + String(TodoTime.format(row.due, true).suffix(5)) : ""
                 let end = row.due < at ? "已经截止" : "截止"
-                return line == row.title + "：" + label + time + end + note
+                return line == row.title + "：" + label + deadline + end + note
             }
         }
         if kept.isEmpty { return nil }
