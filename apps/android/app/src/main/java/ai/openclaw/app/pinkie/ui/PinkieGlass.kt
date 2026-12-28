@@ -701,9 +701,17 @@ private fun GrowingSheet(
           pull.height = it.size.height.toFloat()
         },
     ) {
-      val at = grown.value
+      // The preview stays put until the measured sheet has actually started drawing.
+      // Pulling a card retraces the same path instead of dragging it off the screen.
+      val preview = from.previewAlpha
+      val at = if (preview == null) grown.value else cardGrowth(grown.value, pull.fraction)
+      val travel = if (preview == null) pull.offset else 0f
+      if (preview != null) {
+        SideEffect { preview.floatValue = cardPreviewAlpha(at) }
+        DisposableEffect(preview) { onDispose { preview.floatValue = 1f } }
+      }
       val rest = place
-      val start = rest?.let { from.rect.translate(-it.left, -it.top - pull.offset) } ?: Rect.Zero
+      val start = rest?.let { from.rect.translate(-it.left, -it.top - travel) } ?: Rect.Zero
       // Move the paper itself from the tapped card. An outline alone cannot draw outside the layer.
       val shift = if (letter && rest != null) start.center - Rect(Offset.Zero, rest.size).center else Offset.Zero
       val corner = with(LocalDensity.current) { (if (letter) Radii.PAPER else Radii.SHEET).toPx() }
@@ -716,9 +724,14 @@ private fun GrowingSheet(
             .fillMaxWidth()
             .graphicsLayer {
               translationX = shift.x * (1f - at)
-              translationY = pull.offset + shift.y * (1f - at)
+              translationY = travel + shift.y * (1f - at)
               // Nothing is left of it once it is back where it came from.
-              alpha = if (rest == null) 0f else (at / 0.16f).coerceIn(0f, 1f)
+              alpha =
+                when {
+                  rest == null -> 0f
+                  preview != null -> cardPaperAlpha(at)
+                  else -> (at / 0.16f).coerceIn(0f, 1f)
+                }
             }.then(
               if (leaving) {
                 Modifier
@@ -739,7 +752,7 @@ private fun GrowingSheet(
             .graphicsLayer {
               translationX = (start.center.x - shift.x - size.width / 2f) * (1f - at) * 0.45f
               translationY = (start.top - shift.y) * (1f - at) * 0.45f
-              alpha = ((at - 0.3f) / 0.55f).coerceIn(0f, 1f)
+              alpha = if (preview == null) ((at - 0.3f) / 0.55f).coerceIn(0f, 1f) else (at / 0.5f).coerceIn(0f, 1f)
             }.padding(18.dp),
       ) {
         if (letter) {

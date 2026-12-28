@@ -3,8 +3,6 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,6 +44,15 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 
+internal fun cardGrowth(
+  progress: Float,
+  pull: Float,
+): Float = progress * (1f - pull.coerceIn(0f, 1f))
+
+internal fun cardPaperAlpha(progress: Float): Float = (progress / 0.32f).coerceIn(0f, 1f)
+
+internal fun cardPreviewAlpha(progress: Float): Float = (1f - (progress - 0.12f) / 0.2f).coerceIn(0f, 1f)
+
 /** The card that waits above the composer. A single choice is answered right here. */
 @Composable
 internal fun CardPreview(
@@ -58,8 +66,8 @@ internal fun CardPreview(
   val colors = LocalGlass.current
   var place by remember { mutableStateOf(Rect.Zero) }
   val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
-  val grow = { onOpen(GrowFrom(place, corner)) }
-  val here by animateFloatAsState(if (opened) 0f else 1f, tween(durationMillis = 160, delayMillis = if (opened) 40 else 220), label = "lent")
+  val preview = remember(card.id) { mutableFloatStateOf(1f) }
+  val grow: () -> Unit = { if (!opened) onOpen(GrowFrom(place, corner, preview)) }
   val kind =
     when {
       card.isNotice -> "Pinkie 告诉你"
@@ -75,7 +83,7 @@ internal fun CardPreview(
       Modifier
         .fillMaxWidth()
         .onGloballyPositioned { place = it.boundsInWindow() }
-        .graphicsLayer { alpha = here }
+        .graphicsLayer { alpha = preview.floatValue }
         .shake(action.problem)
         .glass(behind, Radii.paper, Material.Hero)
         .background(sheetPaper())

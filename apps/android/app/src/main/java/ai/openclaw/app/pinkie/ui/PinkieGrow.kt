@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 internal data class GrowFrom(
   val rect: Rect,
   val radius: Float,
+  val previewAlpha: MutableFloatState? = null,
 )
 
 internal val LocalGrowFrom = compositionLocalOf<GrowFrom?> { null }

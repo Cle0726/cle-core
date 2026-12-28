@@ -119,6 +119,18 @@ class LetterPagesTest {
   }
 
   @Test
+  fun confirmationCardWaitsForLayoutAndRetracesItsOpeningWhenPulled() {
+    assertEquals(1f, cardPreviewAlpha(cardGrowth(0f, 0f)))
+    assertEquals(0f, cardPreviewAlpha(cardGrowth(1f, 0f)))
+    assertEquals(1f, cardPreviewAlpha(cardGrowth(1f, 1.2f)))
+    assertEquals(cardGrowth(0.25f, 0f), cardGrowth(1f, 0.75f))
+    for (frame in 0..100) {
+      val progress = frame / 100f
+      assertTrue(cardPreviewAlpha(progress) + cardPaperAlpha(progress) >= 0.999f)
+    }
+  }
+
+  @Test
   fun longDecisionsUseTheFullButton() {
     assertTrue(fitsSeal("确认"))
     assertFalse(fitsSeal("知道了"))
