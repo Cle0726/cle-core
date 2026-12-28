@@ -64,6 +64,8 @@ extension PinkieModel {
 struct RoomShell<Page: View>: View {
     let model: PinkieModel
     @ViewBuilder let page: Page
+    /// Why the open list could not be read just now.
+    @State private var problem: String?
 
     private var connected: Bool { self.model.connection == .on }
     private var current: String { self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey) }
@@ -80,6 +82,7 @@ struct RoomShell<Page: View>: View {
                 mainKey: self.model.mainKey,
                 current: self.current,
                 sessions: self.model.chat?.sessions ?? [],
+                problem: self.problem,
                 onCreate: { title in
                     let made = try await store.create(title: title)
                     self.model.chat?.refresh()
@@ -103,6 +106,21 @@ struct RoomShell<Page: View>: View {
         // Asked again on connecting, on coming back to the main chat and whenever a reply ends.
         .task(id: [self.connected, self.current == phoneMain(self.model.mainKey), (self.model.chat?.pendingRunCount ?? 0) == 0]) {
             if self.connected { try? await store.refresh() }
+        }
+        // While the list is open it is asked again every few seconds; its looks only show what came back.
+        .task(id: front.isOpen && !front.directMode) {
+            guard front.isOpen, !front.directMode else { return }
+            self.problem = nil
+            while !Task.isCancelled {
+                do {
+                    try await store.refresh()
+                    self.problem = nil
+                } catch is CancellationError {
+                } catch {
+                    self.problem = (error as? PinkieProblem)?.text ?? "电脑没有连上。"
+                }
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
         // Looking at a chat reads it.
         .task(id: self.unseen && !front.isOpen ? self.current : "") {

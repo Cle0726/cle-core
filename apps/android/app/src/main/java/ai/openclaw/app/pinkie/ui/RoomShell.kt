@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
 import androidx.compose.foundation.clickable
@@ -14,13 +15,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/** While the drawer is open the list is asked again this often. */
+private const val ROOM_POLL_MS = 5_000L
 
 /** The side chat on screen: what the title shows and the way back. */
 internal class RoomHere(
@@ -86,6 +93,24 @@ internal fun RoomShell(
   LaunchedEffect(computer, connected, key == phoneMain(mainKey), running == 0) {
     if (connected) quietly { app.pinkieRooms.refresh() }
   }
+  // While the list is open it is asked again every few seconds; its looks only show what came back.
+  var problem by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(open, directMode) {
+    if (!open || directMode) return@LaunchedEffect
+    problem = null
+    while (true) {
+      problem =
+        try {
+          app.pinkieRooms.refresh()
+          null
+        } catch (err: PinkieException) {
+          err.message
+        } catch (_: IllegalStateException) {
+          "电脑没有连上。"
+        }
+      delay(ROOM_POLL_MS)
+    }
+  }
   // Looking at a chat reads it.
   val unread = rooms.any { it.key == key && (it.unread || it.failed) }
   LaunchedEffect(key, unread, open) {
@@ -101,7 +126,6 @@ internal fun RoomShell(
   val actions =
     remember(app, viewModel) {
       RoomActions(
-        refresh = { app.pinkieRooms.refresh() },
         create = { title ->
           val made = app.pinkieRooms.create(title)
           viewModel.refreshChatSessions(limit = 100)
@@ -136,6 +160,7 @@ internal fun RoomShell(
           mainKey = mainKey,
           current = key,
           sessions = sessions,
+          problem = problem,
           actions = actions,
           onOpen = go,
           footer = footer,

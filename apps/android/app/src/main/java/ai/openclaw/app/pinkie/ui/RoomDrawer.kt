@@ -82,15 +82,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** While the drawer is open the list is asked again this often. */
-private const val ROOM_POLL_MS = 5_000L
 
 /** What the drawer can do; each throws [PinkieException] with words to show. */
 internal class RoomActions(
-  val refresh: suspend () -> Unit,
   val create: suspend (title: String) -> Unit,
   val rename: suspend (key: String, title: String) -> Unit,
   val archive: suspend (key: String) -> Unit,
@@ -204,6 +199,8 @@ internal fun RoomDrawer(
   mainKey: String,
   current: String,
   sessions: List<ChatSessionEntry>,
+  /** Why the list could not be read just now. */
+  problem: String?,
   actions: RoomActions,
   onOpen: (String) -> Unit,
   footer: @Composable () -> Unit = {},
@@ -215,24 +212,8 @@ internal fun RoomDrawer(
   var adding by rememberSaveable { mutableStateOf(false) }
   var folded by rememberSaveable { mutableStateOf(true) }
   var edit by remember { mutableStateOf<RoomEdit?>(null) }
-  var problem by remember { mutableStateOf<String?>(null) }
   val main = phoneMain(mainKey)
   val name: (PinkieRoom) -> String = { roomName(it.key, mainKey, rooms, sessions) }
-
-  LaunchedEffect(directMode) {
-    while (!directMode) {
-      problem =
-        try {
-          actions.refresh()
-          null
-        } catch (err: PinkieException) {
-          err.message
-        } catch (_: IllegalStateException) {
-          "电脑没有连上。"
-        }
-      delay(ROOM_POLL_MS)
-    }
-  }
 
   Column(
     Modifier

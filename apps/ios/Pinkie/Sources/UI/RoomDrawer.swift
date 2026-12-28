@@ -100,6 +100,8 @@ struct RoomDrawer<Footer: View>: View {
     let mainKey: String
     let current: String
     let sessions: [OpenClawChatSessionEntry]
+    /// Why the list could not be read just now.
+    let problem: String?
     /// Makes the chat and goes into it.
     let onCreate: @MainActor (String) async throws -> Void
     /// Deletes the conversation itself, then takes it off the list.
@@ -113,7 +115,6 @@ struct RoomDrawer<Footer: View>: View {
     @State private var folded = true
     @State private var edit: Edit?
     @State private var name = ""
-    @State private var problem: String?
     @State private var doing = Doing()
     @State private var picked = 0
     @FocusState private var typing: Bool
@@ -139,18 +140,6 @@ struct RoomDrawer<Footer: View>: View {
         .padding(.vertical, 10)
         .foregroundStyle(Glass.ink)
         .sensoryFeedback(.selection, trigger: self.picked)
-        .task(id: self.directMode) {
-            while !self.directMode, !Task.isCancelled {
-                do {
-                    try await self.store.refresh()
-                    self.problem = nil
-                } catch is CancellationError {
-                } catch {
-                    self.problem = (error as? PinkieProblem)?.text ?? "电脑没有连上。"
-                }
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
     }
 
     @ViewBuilder private var list: some View {
