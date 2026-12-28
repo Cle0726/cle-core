@@ -95,10 +95,11 @@ internal fun HomeScreen(
   LaunchedEffect(connection.isConnected) {
     if (connection.isConnected) preferPhoneChat = false
   }
-  val directMode = !hasComputer || (!connection.isConnected && preferPhoneChat)
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
   val shared by app.pinkieShare.pending.collectAsState()
+  val summarize = shared?.let { it.external && it.files.isEmpty() && it.text.isNotBlank() } == true
+  val directMode = !hasComputer || preferPhoneChat || summarize
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
@@ -130,6 +131,7 @@ internal fun HomeScreen(
   }
 
   LaunchedEffect(shared) {
+    if (summarize) preferPhoneChat = true
     if (shared != null) {
       plans = false
       fullScreen = false
@@ -185,7 +187,10 @@ internal fun HomeScreen(
         onWorks = { sheet = HomeSheet.WORKS },
         onMemory = { sheet = HomeSheet.MEMORY },
         onSchedule = { app.timetable.shown.value = true },
-        onComputers = onComputers,
+        onComputers = {
+          preferPhoneChat = false
+          onComputers()
+        },
         schedule = { NextClass(table) { app.timetable.shown.value = true } },
       )
     } else {

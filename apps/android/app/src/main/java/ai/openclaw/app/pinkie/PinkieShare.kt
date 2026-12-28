@@ -15,6 +15,7 @@ data class PinkieSharedDraft(
   val text: String = "",
   val files: List<Uri> = emptyList(),
   val id: Long = 0L,
+  val external: Boolean = false,
 )
 
 /** Combines an optional share subject and body without repeating the title. */
@@ -84,7 +85,7 @@ class PinkieShareInbox {
     // Reopening from Recents delivers the old share again.
     if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
     val draft = parseShareIntent(intent) ?: return false
-    offer(draft)
+    offer(draft.copy(external = true))
     return true
   }
 

@@ -36,6 +36,7 @@ data class DirectChatMessage(
   val role: String,
   val text: String,
   val timestampMs: Long,
+  val shared: Boolean = false,
 )
 
 @Serializable
@@ -107,6 +108,7 @@ class PinkieDirectChat(
   fun send(
     rawText: String,
     timetable: Timetable,
+    shared: Boolean = false,
   ): Boolean {
     val text = rawText.trim()
     if (text.isEmpty() || _state.value.sending) return false
@@ -115,10 +117,11 @@ class PinkieDirectChat(
       DirectChatMessage(
         id = UUID.randomUUID().toString(),
         role = "user",
-        text = text,
+        text = if (shared) "总结分享的内容" else text,
+        shared = shared,
         timestampMs = nowMs,
       )
-    val history = (_state.value.messages + userMessage).takeLast(MAX_HISTORY_TURNS)
+    val history = (_state.value.messages + userMessage).filterNot { it.shared }.takeLast(MAX_HISTORY_TURNS)
     _state.update {
       it.copy(
         messages = it.messages + userMessage,
@@ -130,10 +133,14 @@ class PinkieDirectChat(
     persist(_state.value.messages)
 
     val turns =
-      buildList {
-        val prompt = buildDirectSystemPrompt(timetable, clock()) + memories?.let { "\n" + it.prompt(text) }.orEmpty()
-        add(DirectChatTurn(role = "system", content = if (todos == null) prompt else "$prompt\n\n$TODO_PROMPT"))
-        history.forEach { msg -> add(DirectChatTurn(role = msg.role, content = visibleReply(msg.text))) }
+      if (shared) {
+        emptyList()
+      } else {
+        buildList {
+          val prompt = buildDirectSystemPrompt(timetable, clock()) + memories?.let { "\n" + it.prompt(text) }.orEmpty()
+          add(DirectChatTurn(role = "system", content = if (todos == null) prompt else "$prompt\n\n$TODO_PROMPT"))
+          history.forEach { msg -> add(DirectChatTurn(role = msg.role, content = visibleReply(msg.text))) }
+        }
       }
 
     val run = ++generation
@@ -142,7 +149,7 @@ class PinkieDirectChat(
         val partial = StringBuilder()
         try {
           val reply =
-            stream(turns) { delta ->
+            stream(if (shared) ShareSummary.turns(text) else turns) { delta ->
               if (run != generation) return@stream
               partial.append(delta)
               _state.update { it.copy(streamingText = streamingReply(partial.toString())) }
@@ -153,13 +160,14 @@ class PinkieDirectChat(
 
           // Only a reply that arrived whole may write things down.
           fun settle(body: String) = todos?.keepFrom(body) ?: visibleReply(body)
-          val finalText = if (visibleReply(text) != text) streamingReply(said) else memories?.finish(text, said, ::settle) ?: settle(said)
+          val finalText = if (shared || visibleReply(text) != text) streamingReply(said).ifBlank { "没能总结分享的内容。" } else memories?.finish(text, said, ::settle) ?: settle(said)
           if (finalText.isNotEmpty()) {
             val assistantMessage =
               DirectChatMessage(
                 id = UUID.randomUUID().toString(),
                 role = "assistant",
                 text = finalText,
+                shared = shared,
                 timestampMs = System.currentTimeMillis(),
               )
             _state.update {
@@ -191,6 +199,7 @@ class PinkieDirectChat(
                 id = UUID.randomUUID().toString(),
                 role = "assistant",
                 text = kept,
+                shared = shared,
                 timestampMs = System.currentTimeMillis(),
               )
             _state.update {
