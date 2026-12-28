@@ -28,6 +28,10 @@ final class PinkieModel {
     let live: PinkieLive
     let workbench: PocketWorkClient
     let directChat: PinkieDirectChat
+    let todos = PhoneTodos()
+    @ObservationIgnored private let localRequest: PinkieRequest
+    @ObservationIgnored private var localSync: Task<Void, Never>?
+    @ObservationIgnored private var directory: URL?
 
     @ObservationIgnored private let api: PinkieAccountAPI
     /// Making an account and asking for a new password need no sign-in.
@@ -58,6 +62,7 @@ final class PinkieModel {
                 throw PinkieProblem(text: "电脑没有连上，请稍后再试。")
             }
         }
+        self.localRequest = request
         self.cards = PinkieCards(request: request)
         self.chats = PinkieChats(request: request)
         self.memory = PinkieMemory(request: request)
@@ -70,8 +75,34 @@ final class PinkieModel {
             guard let self else { throw PinkieProblem.signInFirst }
             return try await self.chatStream(turns, onDelta: onDelta)
         }
-        self.directChat.bind(username: self.session?.username)
+        self.cards.todos = self.todos
+        self.directChat.todos = self.todos
+        self.todos.onChange = { TodoNotifications.schedule($0) }
+        self.bindLocal()
         if let session, let computerId { self.keepConnected(session, computerId) }
+    }
+
+    private func bindLocal() {
+        let next = self.session.map { PhoneLocal.directory($0.username, self.computerId, defaults: self.defaults) }
+        let old = self.directory
+        self.directory = next
+        self.todos.bind(next)
+        if old != next { TodoNotifications.schedule(self.todos.items, switched: old != nil) }
+        if let username = self.session?.username, let next {
+            self.directChat.bind(username: next.lastPathComponent == "local" ? username : username + "|" + next.lastPathComponent)
+        } else { self.directChat.clear() }
+    }
+
+    private func startLocalSync() {
+        self.localSync?.cancel()
+        guard self.connection == .on, let computer = self.computerId else { return }
+        self.localSync = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.connection == .on, self.computerId == computer else { return }
+                await self.todos.sync(self.localRequest)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 
     // MARK: Account
@@ -82,8 +113,8 @@ final class PinkieModel {
         self.vault.save(next)
         self.membership = nil
         self.uninvited = nil
-        self.directChat.bind(username: next.username)
         self.session = next
+        self.bindLocal()
     }
 
     func signOut() async {
@@ -171,7 +202,7 @@ final class PinkieModel {
         self.uninvited = nil
         self.computers = nil
         self.computerId = nil
-        self.directChat.clear()
+        self.bindLocal()
         self.lost(.off)
         self.chat = nil
         await self.gateway.disconnect()
@@ -208,12 +239,15 @@ final class PinkieModel {
             throw (error as? PinkieProblem) ?? PinkieProblem.offline
         }
         self.computerId = computer.id
+        self.bindLocal()
+        self.startLocalSync()
         self.defaults.set(computer.id, forKey: Self.computerKey)
         self.keepConnected(session, computer.id)
     }
 
     /// iOS drops sockets while the app sleeps; coming back should not wait for a timeout to notice.
     func wake() {
+        TodoNotifications.schedule(self.todos.items)
         guard let session, let computerId, self.connection != .connecting else { return }
         self.keepConnected(session, computerId)
         self.chat?.resumeFromForeground()
@@ -288,7 +322,10 @@ final class PinkieModel {
             onDisconnected: { [weak self] _ in await self?.dropped(computer) },
             onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
         try Task.checkCancellation()
-        if self.connection != .on { await self.arrived() }
+        if self.connection != .on {
+            await self.arrived()
+            if self.computerId == computer { self.startLocalSync() }
+        }
     }
 
     private func arrived() async {
@@ -312,6 +349,7 @@ final class PinkieModel {
     }
 
     private func lost(_ next: Connection) {
+        self.localSync?.cancel()
         self.connection = next
         self.cards.clear()
         self.memory.clear()
