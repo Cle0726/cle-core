@@ -69,7 +69,7 @@ internal fun AccountMenu(
   onClose: () -> Unit,
   onProfile: () -> Unit,
   onMemory: () -> Unit,
-  onPlans: () -> Unit,
+  onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
   onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
@@ -121,7 +121,11 @@ internal fun AccountMenu(
     line = listOfNotNull(member?.name?.takeIf { it.isNotBlank() }, if (connected) host else "电脑未连接").joinToString(" · "),
     onClick = onProfile,
   )
-  member?.let { Usage(it, onPlans) }
+  if (member != null) {
+    member?.let { Usage(it, onPlans) }
+  } else {
+    Text("会员 ›", Modifier.fillMaxWidth().letterEntry(onPlans).padding(Space.M), color = colors.primary)
+  }
   uninvited?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.ink) }
 
   val todoNote =
@@ -259,7 +263,7 @@ private fun Who(
 @Composable
 private fun Usage(
   member: PinkieMembership,
-  onUpgrade: () -> Unit,
+  onUpgrade: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
   val wine = MaterialTheme.colorScheme.primary
@@ -286,7 +290,7 @@ private fun Usage(
         Modifier
           .heightIn(min = 40.dp)
           .border(1.dp, wine.copy(alpha = 0.6f), CircleShape)
-          .clickable(role = Role.Button, onClick = onUpgrade)
+          .letterEntry(onUpgrade)
           .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
       ) { Text("升级", fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, color = wine) }

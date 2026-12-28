@@ -21,4 +21,10 @@ class LetterPagesTest {
     assertFalse(file.copy(ready = false).canPreviewImage())
     assertFalse(file.copy(title = "a.png.pdf").canPreviewImage())
   }
+
+  @Test
+  fun planUsesRealModelDifferences() {
+    assertEquals("多了 B", modelHighlight(listOf("A", "B"), listOf("A")))
+    assertEquals("A", modelHighlight(listOf("A"), emptyList()))
+  }
 }

@@ -98,7 +98,7 @@ private data class TodosAt(
 )
 
 /** What covers the whole screen on top of the chat. */
-private enum class HomeCover { SCREEN, PLANS }
+private enum class HomeCover { SCREEN }
 
 @Composable
 internal fun HomeScreen(
@@ -128,7 +128,7 @@ internal fun HomeScreen(
   // One per computer: another computer's list must never show.
   val todos = remember(gateway) { PinkieTodos { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) } }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
-  var plans by rememberSaveable { mutableStateOf(false) }
+  var plans by remember { mutableStateOf<GrowFrom?>(null) }
   var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
   val deck = rememberDeck(tab) { tab = it }
   val member by app.pinkie.membership.collectAsState()
@@ -148,7 +148,7 @@ internal fun HomeScreen(
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
-  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && !plans && !fullScreen && tab == HomeTab.CHAT
+  val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && plans == null && !fullScreen && tab == HomeTab.CHAT
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -159,7 +159,7 @@ internal fun HomeScreen(
 
   LaunchedEffect(shared) {
     if (shared != null) {
-      plans = false
+      plans = null
       fullScreen = false
       takeOnOpen = false
       sheet = null
@@ -201,13 +201,12 @@ internal fun HomeScreen(
   val cover =
     when {
       fullScreen -> HomeCover.SCREEN
-      plans && member != null -> HomeCover.PLANS
       else -> null
     }
   val uncover = {
     takeOnOpen = false
     fullScreen = false
-    plans = false
+    plans = null
   }
   val home: @Composable () -> Unit = {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -219,7 +218,7 @@ internal fun HomeScreen(
             state = directState,
             timetable = table,
             behind = behind,
-            notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
+            notice = { member?.let { UsageNotice(it, behind) { from -> plans = from } } },
             onSchedule = { app.timetable.shown.value = true },
             onComputers = onComputers,
             schedule = { NextClass(table) { app.timetable.shown.value = true } },
@@ -254,7 +253,7 @@ internal fun HomeScreen(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                   )
                 }
-                member?.let { UsageNotice(it, behind) { plans = true } }
+                member?.let { UsageNotice(it, behind) { from -> plans = from } }
               }
             },
             ongoing = running > 0 || live.working != null,
@@ -411,7 +410,7 @@ internal fun HomeScreen(
                 onGuide = { sheet = HomeSheet.GUIDE },
                 onPlans = {
                   sheet = null
-                  plans = true
+                  plans = it
                 },
                 onTodos = { from ->
                   sheet = null
@@ -426,6 +425,9 @@ internal fun HomeScreen(
           HomeSheet.GUIDE -> Unit
         }
       }
+      Presence(plans) { from ->
+        GrowingPage(from, { plans = null }) { pull -> PlansScreen(member, app.pinkie, pull) { plans = null } }
+      }
       Presence(todosAt) { open ->
         GrowingPage(open.from, onClose = { todosAt = null }) { pull ->
           TodoScreen(todos, connection.isConnected, open.focus, onComputers, onClose = { todosAt = null }, pull = pull)
@@ -437,7 +439,6 @@ internal fun HomeScreen(
     PageStack(page = cover, onBack = uncover, under = home) { shown ->
       when (shown) {
         HomeCover.SCREEN -> LiveFullScreen(live = app.liveScreen, takeOnOpen = takeOnOpen, onClose = uncover)
-        HomeCover.PLANS -> member?.let { PlansScreen(member = it, link = app.pinkie, onClose = uncover) }
       }
     }
   }
@@ -867,7 +868,7 @@ private fun MenuSheet(
   onClose: () -> Unit,
   onProfile: () -> Unit,
   onMemory: () -> Unit,
-  onPlans: () -> Unit,
+  onPlans: (GrowFrom) -> Unit,
   onGuide: () -> Unit,
   onTodos: (GrowFrom) -> Unit,
   onComputers: () -> Unit,
