@@ -484,7 +484,13 @@ private fun DeskEmpty(onReturn: () -> Unit) {
       .background(sheetPaper().copy(alpha = 0.62f), Radii.paper)
       .drawBehind {
         val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-        drawRoundRect(gold.copy(alpha = 0.55f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(Radii.PAPER.toPx()), style = Stroke(1.dp.toPx(), pathEffect = dash))
+        drawRoundRect(
+          gold.copy(alpha = 0.55f),
+          cornerRadius =
+            androidx.compose.ui.geometry
+              .CornerRadius(Radii.PAPER.toPx()),
+          style = Stroke(1.dp.toPx(), pathEffect = dash),
+        )
       }.padding(vertical = 56.dp, horizontal = Space.L),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(Space.XL),
