@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.BuildConfig
+import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.update.PhoneUpdate
 import ai.openclaw.app.pinkie.update.PhoneUpdater
 import ai.openclaw.app.pinkie.update.UpdateCheckJob
@@ -86,6 +87,9 @@ internal fun UpdateHost(content: @Composable () -> Unit) {
   val state by updater.state.collectAsState()
   val behind = remember { HazeState() }
   val owner = LocalLifecycleOwner.current
+  // The reminder waits for the signed-in pages, so it never covers the welcome or the sign-in form.
+  val session by (context.applicationContext as NodeApp).pinkie.session.collectAsState()
+  val remind = state.banner && session != null
   DisposableEffect(owner, updater) {
     val observer =
       LifecycleEventObserver { _, event ->
@@ -99,8 +103,8 @@ internal fun UpdateHost(content: @Composable () -> Unit) {
 
   Box(Modifier.fillMaxSize()) {
     // Only recorded for the glass while something of ours is over it.
-    Box(if (state.sheetOpen || state.banner) Modifier.fillMaxSize().hazeSource(behind) else Modifier.fillMaxSize()) { content() }
-    UpdateBanner(state, behind, updater, Modifier.align(Alignment.TopCenter))
+    Box(if (state.sheetOpen || remind) Modifier.fillMaxSize().hazeSource(behind) else Modifier.fillMaxSize()) { content() }
+    UpdateBanner(remind, state, behind, updater, Modifier.align(Alignment.TopCenter))
     if (state.sheetOpen) UpdateSheet(state, behind, updater)
   }
 }
@@ -108,13 +112,14 @@ internal fun UpdateHost(content: @Composable () -> Unit) {
 /** Slides down from the top without taking over: the page under it keeps working. */
 @Composable
 private fun UpdateBanner(
+  shown: Boolean,
   state: UpdateState,
   behind: HazeState,
   updater: PhoneUpdater,
   modifier: Modifier = Modifier,
 ) {
   AnimatedVisibility(
-    visible = state.banner,
+    visible = shown,
     enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = 340f)) { -it } + fadeIn(),
     exit = slideOutVertically(tween(220)) { -it } + fadeOut(tween(220)),
     modifier = modifier,
@@ -129,7 +134,8 @@ private fun UpdateBanner(
       modifier =
         Modifier
           .statusBarsPadding()
-          .padding(horizontal = 12.dp, vertical = 8.dp)
+          // Below the page's own top bar, whose buttons stay usable.
+          .padding(start = 12.dp, end = 12.dp, top = 66.dp)
           .offset { IntOffset(0, lifted.value.roundToInt()) }
           // Follows the finger upwards; let go early and it comes back.
           .draggable(

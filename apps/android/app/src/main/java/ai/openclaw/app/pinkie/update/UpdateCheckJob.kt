@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.update
 
+import ai.openclaw.app.BuildConfig
 import ai.openclaw.app.R
 import ai.openclaw.app.mainActivityPendingIntent
 import android.Manifest
@@ -9,8 +10,10 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -72,9 +75,30 @@ class UpdateCheckJob : JobService() {
   }
 }
 
+/**
+ * The system closes the app to replace it and may not reopen it, so the new version says it is there.
+ */
+class UpdatedReceiver : BroadcastReceiver() {
+  override fun onReceive(
+    context: Context,
+    intent: Intent,
+  ) {
+    if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED || !PhoneUpdater.of(context).justUpdated()) return
+    postUpdateNotice(context, "Pinkie 已更新到 ${BuildConfig.VERSION_NAME}", "点这里打开")
+  }
+}
+
 internal fun notifyUpdate(
   context: Context,
   update: PhoneUpdate,
+) {
+  postUpdateNotice(context, "Pinkie 有新版本 ${update.version}", update.notes.firstOrNull() ?: "点开更新")
+}
+
+private fun postUpdateNotice(
+  context: Context,
+  title: String,
+  text: String,
 ) {
   if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
   val manager = context.getSystemService(NotificationManager::class.java)
@@ -84,8 +108,8 @@ internal fun notifyUpdate(
     NotificationCompat
       .Builder(context, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_pinkie_notice)
-      .setContentTitle("Pinkie 有新版本 ${update.version}")
-      .setContentText(update.notes.firstOrNull() ?: "点开更新")
+      .setContentTitle(title)
+      .setContentText(text)
       .setContentIntent(mainActivityPendingIntent(context, requestCode = NOTICE_ID))
       .setAutoCancel(true)
       .build(),

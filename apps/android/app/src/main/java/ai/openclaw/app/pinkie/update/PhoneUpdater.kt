@@ -205,9 +205,15 @@ internal class PhoneUpdater(
       scope.launch {
         previous?.join()
         try {
+          var shown = -1L
           val apk =
             engine.download(update, dir, route) { done ->
-              mutable.update { if (it.step is UpdateStep.Downloading) it.copy(step = UpdateStep.Downloading(done)) else it }
+              // A redraw for each percent is enough; one for each piece would never let the page rest.
+              val percent = done * 100 / update.size
+              if (percent != shown) {
+                shown = percent
+                mutable.update { if (it.step is UpdateStep.Downloading) it.copy(step = UpdateStep.Downloading(done)) else it }
+              }
             }
           step(UpdateStep.Verifying)
           val problem = withContext(io) { judgeApk(installed(), inspect(apk), update) }
@@ -241,6 +247,7 @@ internal class PhoneUpdater(
       return
     }
     step(UpdateStep.Installing)
+    mutable.value.available?.let { prefs.edit { putLong(KEY_INSTALLING, it.versionCode) } }
     scope.launch {
       installer.install(apk) { problem ->
         step(if (problem == null) UpdateStep.Idle else UpdateStep.Failed(problem))
@@ -266,6 +273,14 @@ internal class PhoneUpdater(
     return update
   }
 
+  /** True when the version now running is the one this app was installing. */
+  fun justUpdated(): Boolean {
+    val wanted = prefs.getLong(KEY_INSTALLING, 0)
+    if (wanted == 0L || wanted != installed().versionCode) return false
+    prefs.edit { remove(KEY_INSTALLING) }
+    return true
+  }
+
   private fun step(step: UpdateStep) {
     mutable.update { it.copy(step = step) }
   }
@@ -276,6 +291,7 @@ internal class PhoneUpdater(
     private const val KEY_TRIED = "triedAt"
     private const val KEY_LATER = "later"
     private const val KEY_NOTIFIED = "notified"
+    private const val KEY_INSTALLING = "installing"
 
     /** Google Play forbids an app updating itself, so only the directly installed build does. */
     val supported: Boolean = BuildConfig.FLAVOR == "thirdParty"
