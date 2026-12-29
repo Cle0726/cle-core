@@ -121,26 +121,42 @@ function probe() {
   };
 }
 
-/** Samples every frame for a while, keeping only the frames that differ. */
+/** Samples what each painted frame shows, keeping only the ones that differ. */
 function record(page, milliseconds) {
   return page.evaluate(
     ({ source, milliseconds }) =>
       new Promise((resolve) => {
         const read = new Function(`return (${source})()`);
         const frames = [];
+        const longTasks = [];
         const start = performance.now();
+        const observer = new PerformanceObserver((list) => {
+          for (const task of list.getEntries()) {
+            longTasks.push({
+              at: Math.round(task.startTime - start),
+              ms: Math.round(task.duration),
+            });
+          }
+        });
+        observer.observe({ type: "longtask" });
         let last = "";
-        const tick = () => {
+        // A frame callback runs before the other callbacks of its frame, some of which still
+        // change the page; a task queued from it reads what was actually painted.
+        const sample = () => {
           const state = read();
           const text = JSON.stringify(state);
           if (text !== last) {
             frames.push({ at: Math.round(performance.now() - start), ...state });
             last = text;
           }
-          if (performance.now() - start < milliseconds) requestAnimationFrame(tick);
-          else resolve(frames);
+          if (performance.now() - start < milliseconds) {
+            requestAnimationFrame(() => setTimeout(sample, 0));
+          } else {
+            observer.disconnect();
+            resolve({ frames, longTasks });
+          }
         };
-        tick();
+        sample();
       }),
     { source: probe.toString(), milliseconds },
   );
@@ -181,15 +197,16 @@ await captureShots({
 
     const open = record(page, 2500);
     await page.evaluate((key) => window.__laolaoSidebar.navigateSession(key), CHILD);
-    const childFrames = await open;
-    print("enter child frames", childFrames);
+    const entered = await open;
+    print("enter child", entered);
     await page.getByText("子会话回答 7").first().waitFor();
     await page.locator(".pinkie-session-parent").waitFor();
 
     const back = record(page, 2500);
     await page.locator(".pinkie-session-parent").click();
-    const backFrames = await back;
-    print("back frames", backFrames);
+    const returned = await back;
+    print("back", returned);
+    const backFrames = returned.frames;
     const after = backFrames.at(-1);
     expectSamePlace("back through the parent link", before, after);
     // A frame showing the parent's rows must not still wear the child's way back.
@@ -199,7 +216,7 @@ await captureShots({
     // Second visit: the child's parent link and the parent's card are on hand at once.
     const second = record(page, 2000);
     await page.evaluate((key) => window.__laolaoSidebar.navigateSession(key), CHILD);
-    print("second visit frames", await second);
+    print("second visit", await second);
     await page.locator(".pinkie-session-parent").waitFor();
 
     const route = (name, search) =>
@@ -214,8 +231,8 @@ await captureShots({
     await page.locator("openclaw-skills-page").waitFor();
     const again = record(page, 3000);
     await route("chat", `?session=${encodeURIComponent(PARENT)}`);
-    const pageFrames = await again;
-    print("back from skills frames", pageFrames);
-    expectSamePlace("back from the skills page", before, pageFrames.at(-1));
+    const fromSkills = await again;
+    print("back from skills", fromSkills);
+    expectSamePlace("back from the skills page", before, fromSkills.frames.at(-1));
   },
 });
