@@ -1249,6 +1249,7 @@ export function installResumeCompatibility(
   // 读着的时候又改了，读完再补一遍。产品里由旧续聊脚本接管时，调的是它那个。
   let rereading = false;
   let rereadAgain = false;
+  let rereadPending = false;
   const reread = async () => {
     if (rereading) {
       rereadAgain = true;
@@ -1257,6 +1258,11 @@ export function installResumeCompatibility(
     rereading = true;
     do {
       rereadAgain = false;
+      // 正在回复时不打断：先记下来，回复完由下面的定时检查补读。
+      rereadPending = busy() || document.hidden;
+      if (rereadPending) {
+        break;
+      }
       const current = g["__laolaoRecoverCurrentChat"];
       if (typeof current === "function") {
         try {
@@ -1286,6 +1292,9 @@ export function installResumeCompatibility(
     legacy,
   );
   const timer = window.setInterval(() => {
+    if (rereadPending) {
+      void reread();
+    }
     if (document.hidden || legacy()) {
       return;
     }

@@ -123,6 +123,32 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
   });
 
+  it("holds that re-read while a reply is streaming, then does it once the run is over", async () => {
+    vi.useFakeTimers();
+    const request = vi.fn(async (method: string, _params: Record<string, unknown>) =>
+      method === "sessions.list" ? rows(true) : history([msg("a1")]),
+    );
+    const { state } = mount(request);
+    state.chatMessages = [msg("a1")];
+    // A known cursor keeps the background seeding quiet, so only the re-read reads.
+    state.chatHistoryPagination = { hasMore: false };
+    state.chatRunId = "run-1";
+    const full = () =>
+      request.mock.calls.filter(
+        ([method, params]) => method === "chat.history" && params.maxChars !== undefined,
+      ).length;
+
+    window.dispatchEvent(
+      new CustomEvent("pinkie:tuning-change", { detail: { keys: ["history.liveWindow"] } }),
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(full()).toBe(0);
+
+    state.chatRunId = null;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(full()).toBeGreaterThan(0);
+  });
+
   it("closes an owned retry ribbon on authoritative history synchronization, then expires once", async () => {
     vi.useFakeTimers();
     const gwRequest = vi.fn(async (method: string) =>
