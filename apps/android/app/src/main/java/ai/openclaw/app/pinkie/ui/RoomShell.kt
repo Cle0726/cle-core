@@ -110,7 +110,7 @@ internal fun RoomShell(
         } catch (err: PinkieException) {
           err.message
         } catch (_: IllegalStateException) {
-          "电脑没有连上。"
+          "电脑没有连上"
         }
       delay(ROOM_POLL_MS)
     }

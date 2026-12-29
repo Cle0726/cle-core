@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.R
 import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.ROOM_TITLE_MAX
 import ai.openclaw.app.pinkie.RoomSupport
@@ -52,11 +53,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -66,9 +69,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +81,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -141,7 +148,7 @@ internal fun RoomList(panel: RoomPanel) {
       return@Column
     }
     if (cut) {
-      NoteSlip(panel.problem ?: "电脑没有连上。", error = true, action = "重试") { doing.run { actions.refresh() } }
+      NoteSlip(panel.problem ?: "电脑没有连上", error = true, action = "重试") { doing.run { actions.refresh() } }
     }
     val live = roomOrder(roomRows(rooms, archived = false, query = query, name = name))
     val kept = roomRows(rooms, archived = true, query = query, name = name)
@@ -221,7 +228,7 @@ internal fun RoomList(panel: RoomPanel) {
       }
     }
     live.forEach { room -> key(room.key) { row(room) } }
-    if (panel.support == RoomSupport.Yes && !searching) {
+    if (panel.support == RoomSupport.Yes && !searching && !cut) {
       AnimatedContent(
         targetState = adding,
         transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
@@ -235,7 +242,7 @@ internal fun RoomList(panel: RoomPanel) {
             }
           }
         } else {
-          PaperKey("＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = Space.M, bottom = Space.S), enabled = !cut) {
+          PaperKey("＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = Space.M, bottom = Space.S)) {
             doing.clear()
             edit = null
             adding = true
@@ -245,12 +252,13 @@ internal fun RoomList(panel: RoomPanel) {
     }
     if (kept.isNotEmpty()) {
       SectionHead(
-        "已归档 · ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
+        "已归档 ${kept.size}" + if (folded && query.isEmpty()) "  ›" else "  ⌄",
         quiet = true,
         onClick = { folded = !folded },
       )
       if (!folded || query.isNotEmpty()) {
-        kept.forEach { room -> key(room.key) { row(room) } }
+        // Put away: a shade paler than the ones in use.
+        Column(Modifier.alpha(0.72f)) { kept.forEach { room -> key(room.key) { row(room) } } }
       }
     }
     if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
@@ -259,6 +267,20 @@ internal fun RoomList(panel: RoomPanel) {
       EmptyEnvelope("待寄")
     }
   }
+}
+
+/** The panel's own paper, warm by day and deep plum by night, with the flowers barely showing. */
+@Composable
+internal fun Modifier.letterGround(): Modifier {
+  val dark = isSystemInDarkTheme()
+  val tones = if (dark) listOf(Color(0xFF2B2030), Color(0xFF221A26)) else listOf(Color(0xFFFFFAF3), Color(0xFFFDF4E9))
+  return background(Brush.verticalGradient(tones)).paint(
+    painterResource(R.drawable.pinkie_folio),
+    sizeToIntrinsics = false,
+    alignment = Alignment.CenterStart,
+    contentScale = ContentScale.Crop,
+    alpha = if (dark) 0.04f else 0.06f,
+  )
 }
 
 /** The one sheet that stands above the list: a bigger name and its own shadow mark it, not a coloured edge. */
@@ -274,7 +296,13 @@ private fun MainSheet(
     Modifier
       .fillMaxWidth()
       .jelly(source, down = 0.97f)
-      .lift(Radii.paper, Lift.Resting)
+      // Deeper than the sheets below: laid downwards, so the scrolling around the list does not cut it.
+      .drawBehind {
+        for (step in 1..6) {
+          val drop = (step * 2).dp.toPx()
+          drawRoundRect(Color(0xFF6E4632).copy(alpha = 0.035f), Offset(0f, drop), size, CornerRadius(Radii.PAPER.toPx()))
+        }
+      }
       .background(sheetPaper(), Radii.paper)
       .clip(Radii.paper)
       .semantics { if (selected) contentDescription = "主对话，正在看" }
@@ -503,6 +531,8 @@ internal fun PaperKey(
   modifier: Modifier = Modifier,
   main: Boolean = false,
   enabled: Boolean = true,
+  height: Dp = 46.dp,
+  words: TextUnit = 15.sp,
   onClick: () -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -517,7 +547,7 @@ internal fun PaperKey(
       .background(face, CircleShape)
       .clip(CircleShape)
       .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
-      .heightIn(min = 46.dp)
+      .heightIn(min = height)
       .padding(horizontal = Space.L, vertical = Space.S),
     contentAlignment = Alignment.Center,
   ) {
@@ -525,11 +555,23 @@ internal fun PaperKey(
       text,
       fontFamily = songti,
       fontWeight = FontWeight.Bold,
-      fontSize = 15.sp,
+      fontSize = words,
       textAlign = TextAlign.Center,
       color = if (main) colors.onPrimary else MaterialTheme.colorScheme.primary,
     )
   }
+}
+
+/** The smaller key used on a slip. */
+@Composable
+private fun SlipKey(
+  text: String,
+  modifier: Modifier = Modifier,
+  main: Boolean = false,
+  enabled: Boolean = true,
+  onClick: () -> Unit,
+) {
+  PaperKey(text, modifier, main = main, enabled = enabled, height = 40.dp, words = 14.sp, onClick = onClick)
 }
 
 /** A name written on a gold line. */
@@ -586,8 +628,8 @@ private fun NewRoom(
   ) {
     NameLine(title, Modifier.focusRequester(field), onDone = send) { title = it }
     Row(Modifier.padding(top = Space.M, bottom = Space.XS), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-      PaperKey("取消", Modifier.weight(1f), enabled = !busy, onClick = onCancel)
-      PaperKey("创建", Modifier.weight(1f), main = true, enabled = title.isNotBlank() && !busy, onClick = send)
+      SlipKey("取消", Modifier.weight(1f), enabled = !busy, onClick = onCancel)
+      SlipKey("开", Modifier.weight(1f), main = true, enabled = title.isNotBlank() && !busy, onClick = send)
     }
   }
 }
@@ -608,9 +650,9 @@ private fun RoomEditor(
       is RoomEdit.Choose ->
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
           val wide = Modifier.weight(1f)
-          PaperKey("改名", wide, enabled = !busy) { onEdit(RoomEdit.Rename(edit.key)) }
-          PaperKey(if (archived) "恢复" else "归档", wide, enabled = !busy, onClick = onArchive)
-          PaperKey("删除", wide, enabled = !busy) { onEdit(RoomEdit.Delete(edit.key)) }
+          SlipKey("改名", wide, enabled = !busy) { onEdit(RoomEdit.Rename(edit.key)) }
+          SlipKey(if (archived) "恢复" else "归档", wide, enabled = !busy, onClick = onArchive)
+          SlipKey("删除", wide, enabled = !busy) { onEdit(RoomEdit.Delete(edit.key)) }
         }
       is RoomEdit.Rename -> {
         var name by remember { mutableStateOf(title.take(ROOM_TITLE_MAX)) }
@@ -620,15 +662,15 @@ private fun RoomEditor(
         val save = { if (changed && !busy) onRename(name.trim()) }
         NameLine(name, Modifier.focusRequester(field), onDone = save) { name = it }
         Row(Modifier.padding(top = Space.XS), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-          PaperKey("取消", Modifier.weight(1f), enabled = !busy) { onEdit(null) }
-          PaperKey("保存", Modifier.weight(1f), main = true, enabled = changed && !busy, onClick = save)
+          SlipKey("取消", Modifier.weight(1f), enabled = !busy) { onEdit(null) }
+          SlipKey("保存", Modifier.weight(1f), main = true, enabled = changed && !busy, onClick = save)
         }
       }
       is RoomEdit.Delete -> {
-        Text("删除后找不回来", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+        Text("删掉后找不回来", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-          PaperKey("取消", Modifier.weight(1f), enabled = !busy) { onEdit(null) }
-          PaperKey("删除", Modifier.weight(1f), main = true, enabled = !busy, onClick = onDelete)
+          SlipKey("取消", Modifier.weight(1f), enabled = !busy) { onEdit(null) }
+          SlipKey("删除", Modifier.weight(1f), main = true, enabled = !busy, onClick = onDelete)
         }
       }
     }

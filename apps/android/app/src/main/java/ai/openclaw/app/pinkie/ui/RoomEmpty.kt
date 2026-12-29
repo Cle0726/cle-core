@@ -46,9 +46,9 @@ internal fun RoomEmpty(
     modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = Space.XL, vertical = Space.M)
+      .padding(horizontal = 28.dp, vertical = Space.M)
       .letterPaper(airmail = true)
-      .padding(horizontal = 22.dp, vertical = Space.XL),
+      .padding(start = 22.dp, end = 22.dp, top = 30.dp, bottom = 20.dp),
   ) {
     Row(verticalAlignment = Alignment.Top) {
       Text(
@@ -56,7 +56,7 @@ internal fun RoomEmpty(
         Modifier.weight(1f).padding(top = Space.XS),
         fontFamily = songti,
         fontWeight = FontWeight.Bold,
-        fontSize = 27.sp,
+        fontSize = 29.sp,
         lineHeight = 36.sp,
         color = colors.ink,
       )
@@ -79,13 +79,13 @@ internal fun RoomEmpty(
             y += step
           }
         },
-      minLines = if (room.about.isBlank()) 2 else 3,
+      minLines = 3,
       fontFamily = songti,
       fontSize = 16.sp,
       lineHeight = line,
       color = colors.ink,
     )
-    PaperKey(opener.label, Modifier.fillMaxWidth().padding(top = Space.XL), enabled = !sending) {
+    PaperKey(opener.label, Modifier.fillMaxWidth().padding(top = 22.dp), enabled = !sending, height = 50.dp) {
       sending = true
       viewModel.viewModelScope.launch {
         try {
