@@ -3,8 +3,8 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DesktopProfile
-import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneUsage
+import ai.openclaw.app.pinkie.caption
 import ai.openclaw.app.pinkie.formatTokenUsage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -13,49 +13,60 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** First letter or Han character used in the Folio typographic crest; never uses a cartoon avatar. */
 internal fun profileMonogram(username: String?): String {
@@ -75,15 +86,16 @@ internal fun ProfileCrest(
   avatar: String = "",
   size: Dp = 46.dp,
 ) {
-  val colors = LocalGlass.current
   val accent = MaterialTheme.colorScheme.primary
+  val paper = if (isSystemInDarkTheme()) lerp(sheetPaper(), Color.White, 0.14f) else sheetPaper()
   Box(
     modifier =
       Modifier
-        .size(size)
-        .clip(CircleShape)
-        .background(colors.picked)
-        .border(1.dp, accent.copy(alpha = 0.28f), CircleShape),
+        .size(width = size, height = size * 1.17f)
+        .stamp(paper)
+        .padding(size * 0.12f)
+        .background(accent.copy(alpha = 0.10f))
+        .border(1.dp, stationeryGold().copy(alpha = 0.5f)),
     contentAlignment = Alignment.Center,
   ) {
     val photo =
@@ -100,12 +112,12 @@ internal fun ProfileCrest(
         }
       }
     if (photo != null) {
-      Image(photo, "我的头像", Modifier.size(size))
+      Image(photo, "我的头像", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
       Text(
         monogram,
         fontFamily = cormorant,
-        fontSize = (size.value * 0.52f).sp,
+        fontSize = (size.value * 0.56f).sp,
         fontWeight = FontWeight.Medium,
         color = accent,
       )
@@ -113,198 +125,70 @@ internal fun ProfileCrest(
   }
 }
 
-/** Compact typographic entry card at the top of the menu sheet. */
-@Composable
-internal fun ProfileHeaderCard(
-  username: String,
-  avatar: String,
-  tierName: String?,
-  hostName: String?,
-  connected: Boolean,
-  onClick: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  val source = remember { MutableInteractionSource() }
-  val subtitle =
-    buildList {
-      tierName?.takeIf { it.isNotBlank() }?.let(::add)
-      add(if (connected) "已连线 · ${hostName?.takeIf { it.isNotBlank() } ?: "当前电脑"}" else "等待连线电脑")
-    }.joinToString(" · ")
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .jelly(source, down = 0.97f)
-        .clip(Radii.cell)
-        .background(colors.cell)
-        .border(1.dp, colors.hairline, Radii.cell)
-        .clickable(interactionSource = source, indication = LocalIndication.current, onClickLabel = "用户信息", onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    ProfileCrest(profileMonogram(username), avatar, 46.dp)
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(username.ifBlank { "我的账号" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatusDot(connected)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-    Text("个人资料", style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
-    Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
-  }
-}
-
-/** Dedicated user profile & account overview sheet in the same Folio glass language. */
+/** Who the user is: the picture and name shared with the computer, and what the last reply used. */
 @Composable
 internal fun ProfileSheet(
   app: NodeApp,
   viewModel: MainViewModel,
   connected: Boolean,
-  behind: HazeState,
+  pull: SheetPull,
+  onConnect: () -> Unit,
   onClose: () -> Unit,
-  onPlans: () -> Unit,
-  onMemory: () -> Unit,
-  onComputers: () -> Unit,
-  onTimetable: () -> Unit,
-  onGuide: () -> Unit,
 ) {
   val session by app.pinkie.session.collectAsState()
-  val member by app.pinkie.membership.collectAsState()
-  val uninvited by app.pinkie.uninvited.collectAsState()
-  val trust by app.pinkieCards.fullTrust.collectAsState()
-  val memories by app.pinkieMemory.records.collectAsState()
-  val memoryState by app.pinkieMemory.state.collectAsState()
-  val table by app.timetable.state.collectAsState()
   val computer by viewModel.serverName.collectAsState()
-  val action = rememberAction()
-  var confirmSignOut by remember { mutableStateOf(false) }
-
-  LaunchedEffect(connected, computer) {
-    if (connected) {
-      quietly { app.pinkieCards.refreshTrust() }
-      quietly { app.pinkieMemory.refresh() }
-    }
-  }
-  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
-
   val profile by app.pinkieMemory.profile.collectAsState()
   val active by viewModel.activeGatewayStableId.collectAsState()
   val username = session?.username.orEmpty().ifBlank { "我的账号" }
-  val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
-  val deviceTag = shortDeviceTag(session?.deviceId)
-  val memorySummary =
-    when {
-      !connected -> "连上电脑后可查看"
-      memoryState == MemoryLoadState.UNSUPPORTED -> "待升级电脑端"
-      memoryState == MemoryLoadState.READY -> if (memories.size >= 200) "200+ 条手机记忆" else "${memories.size} 条手机记忆"
-      memoryState == MemoryLoadState.LOADING -> "正在同步记忆…"
-      else -> "点此查看与管理"
-    }
-  val trustSummary =
-    when {
-      !connected -> "未连接"
-      trust == true -> "$host · 完全访问已开启"
-      trust == false -> "$host · 关键步骤确认"
-      else -> host
-    }
-  val tableSummary =
-    if (table.courses.isEmpty()) {
-      "尚未导入课表"
-    } else {
-      val school = table.school.ifBlank { "已导入课表" }
-      "$school · ${table.courses.size} 门课"
-    }
-
-  GlassSheet(behind = behind, onClose = onClose, title = "用户信息") {
-    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      androidx.compose.runtime.key(active, connected, session?.deviceId) {
-        ProfileEditor(app, if (connected) profile else null, username, connected)
-      }
-      GlassGroup {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("登录账号 · $username", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              StatusDot(connected)
-              Text(if (connected) "已连线 · $host" else "当前未连线电脑", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
-            }
-            if (deviceTag.isNotEmpty()) {
-              Text("本机设备 · #$deviceTag", style = MaterialTheme.typography.labelSmall, color = LocalGlass.current.inkSoft)
-            }
-          }
-        }
-      }
-
-      if (connected) profile?.latestUsage?.let { UsageCell(it) }
-      member?.let { MembershipCell(it, onPlans) }
-      uninvited?.let {
-        GlassGroup { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
-      }
-
-      GlassGroup {
-        ProfileInfoRow("我的电脑", trustSummary, onComputers)
-        GroupLine()
-        ProfileInfoRow("手机记忆", memorySummary, onMemory)
-        GroupLine()
-        ProfileInfoRow("大学课表", tableSummary, onTimetable)
-      }
-      GlassGroup {
-        SkinRow()
-        GroupLine()
-        PhotoRow()
-      }
-
-      GlassGroup {
-        ProfileInfoRow("使用引导", "随时重温手势与接管练习", onGuide)
-        GroupLine()
-        if (confirmSignOut) {
-          Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("退出后需要重新输入账号登录，确定退出吗？", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) { confirmSignOut = false }
-              MainPill(text = "确认退出", busy = action.busy, modifier = Modifier.weight(1f)) { action.run { app.pinkie.signOut() } }
-            }
-          }
-        } else {
-          ProfileInfoRow("退出登录", "从这台手机退出当前账号") { confirmSignOut = true }
-        }
-      }
-      Problem(action.problem)
-    }
-  }
-}
-
-@Composable
-private fun ProfileInfoRow(
-  title: String,
-  detail: String,
-  onClick: () -> Unit,
-) {
   val colors = LocalGlass.current
-  val source = remember { MutableInteractionSource() }
-  Row(
-    modifier =
+  Backdrop {
+    Column(
       Modifier
-        .fillMaxWidth()
-        .jelly(source, down = 0.97f)
-        .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(title, style = MaterialTheme.typography.bodyLarge)
-      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        .fillMaxSize()
+        .safeDrawingPadding()
+        .imePadding()
+        .padding(horizontal = Space.L),
+    ) {
+      LetterHeader("资料", "Profile", pull, onClose)
+      Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.L)) {
+        key(active, session?.deviceId) {
+          ProfileEditor(app, if (connected) profile else null, username, connected) {
+            Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
+                Text("登录账号", fontFamily = songti, color = colors.ink)
+                Text(username, Modifier.weight(1f), color = colors.inkSoft, textAlign = TextAlign.End)
+              }
+              StitchLine()
+              if (connected) {
+                Text("已连接 · " + computer.orEmpty().ifBlank { "当前电脑" }, color = colors.inkSoft)
+              } else {
+                QuietPill("电脑未连接 · 去连接", Modifier.fillMaxWidth(), onClick = onConnect)
+              }
+              if (connected) {
+                profile?.latestUsage?.let { usage ->
+                  var more by remember { mutableStateOf(false) }
+                  StitchLine()
+                  Text(
+                    if (more) "收起详情" else "上次回复用了多少 ›",
+                    Modifier.fillMaxWidth().clickable { more = !more }.padding(vertical = Space.S),
+                    color = colors.primary,
+                    fontFamily = songti,
+                  )
+                  AnimatedVisibility(more) { UsageCell(usage) }
+                }
+              }
+            }
+          }
+        }
+      }
     }
-    Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
   }
 }
+
+internal fun canSaveProfile(
+  draft: DesktopProfile?,
+  current: DesktopProfile?,
+): Boolean = current != null && draft != null && draft != current && draft.displayName.isNotBlank() && draft.displayName.length <= 80
 
 @Composable
 private fun ProfileEditor(
@@ -312,6 +196,7 @@ private fun ProfileEditor(
   current: DesktopProfile?,
   username: String,
   connected: Boolean,
+  account: @Composable () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
@@ -326,17 +211,17 @@ private fun ProfileEditor(
     note = ""
     try {
       app.pinkieMemory.syncProfile(change)
-      draft = null
+      if (change != null) draft = null
       note = if (change == null) "" else "已保存到这台电脑"
     } catch (e: CancellationException) {
       throw e
     } catch (_: Exception) {
-      note = if (change == null) "无法读取，请检查连接或升级电脑端" else "未确认保存，请重新读取后核对"
+      note = if (change == null) "没读到资料" else "没存上"
     } finally {
       progress = ""
     }
   }
-  LaunchedEffect(Unit) { if (connected) sync(null) }
+  LaunchedEffect(connected) { if (connected) sync(null) }
   val record = draft ?: current
   val pick =
     rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -371,57 +256,65 @@ private fun ProfileEditor(
         }
       }
     }
-  GlassGroup {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileCrest(profileMonogram(record?.displayName ?: username), record?.avatar.orEmpty(), 64.dp)
-        Column {
-          Text("个人资料", style = MaterialTheme.typography.titleLarge)
-          Text(if (connected) "与当前电脑共用 · 不改登录账号" else "连接电脑后可更换头像和昵称", style = MaterialTheme.typography.bodySmall)
-        }
-      }
-      if (record != null && !busy) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          QuietPill("更换头像") { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-          if (record.avatar.isNotEmpty()) QuietPill("移除") { draft = record.copy(avatar = "") }
-        }
-        GlassField(value = record.displayName, onValueChange = {
-          if (it.length <= 80) {
-            draft = record.copy(displayName = it)
-            note = ""
-          }
-        }, label = "昵称")
-        Text("手机对话 · 回复风格", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          for ((value, label) in listOf("auto" to "自动", "short" to "简洁", "steps" to "分步")) {
-            val select = {
-              draft = record.copy(style = value)
+  val colors = LocalGlass.current
+  val canEdit = connected && !busy
+  Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.CenterVertically) {
+      ProfileCrest(profileMonogram(record?.displayName ?: username), record?.avatar.orEmpty(), 86.dp)
+      Column(Modifier.weight(1f)) {
+        Text("昵称", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+        BasicTextField(
+          value = record?.displayName ?: username,
+          onValueChange = {
+            if (record != null && it.length <= 80) {
+              draft = record.copy(displayName = it)
               note = ""
             }
-            if (value == record.style) {
-              MainPill(label, Modifier.weight(1f), onClick = select)
-            } else {
-              QuietPill(label, Modifier.weight(1f), onClick = select)
-            }
+          },
+          enabled = record != null && canEdit,
+          modifier = Modifier.fillMaxWidth().semantics { contentDescription = "昵称" }.padding(vertical = Space.S),
+          textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink),
+          cursorBrush = SolidColor(colors.primary),
+          maxLines = 4,
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(stationeryGold()))
+        if (record != null && connected) {
+          Row {
+            TextButton(enabled = canEdit, onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("换头像") }
+            if (record.avatar.isNotEmpty()) TextButton(enabled = canEdit, onClick = { draft = record.copy(avatar = "") }) { Text("移除") }
           }
         }
       }
-      if (busy || note.isNotBlank()) Text(progress.ifEmpty { note }, style = MaterialTheme.typography.bodyMedium)
-      if (connected && !busy) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          QuietPill(if (draft == null) "重新读取" else "放弃更改") {
-            if (draft != null) {
-              draft = null
-              note = ""
-            } else {
-              scope.launch { sync(null) }
-            }
-          }
-          if (record != null) {
-            MainPill("保存资料", Modifier.weight(1f), enabled = record != current && record.displayName.isNotBlank()) {
-              scope.launch { sync(record) }
-            }
-          }
+    }
+    Postmark(LocalDate.now().format(DateTimeFormatter.ofPattern("M·d")), "资料", Modifier.align(Alignment.End))
+  }
+  if (record != null) {
+    Text("回复风格", fontFamily = songti, fontWeight = FontWeight.Bold, color = colors.ink)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+      for ((value, label) in listOf("auto" to "自动", "short" to "简洁", "steps" to "分步")) {
+        StampChip(label, value == record.style, Modifier.weight(1f), enabled = canEdit) {
+          draft = record.copy(style = value)
+          note = ""
+        }
+      }
+    }
+  }
+  account()
+  if (busy || note.isNotBlank()) {
+    Text(progress.ifEmpty { note }, color = if (note.startsWith("没")) MaterialTheme.colorScheme.error else colors.inkSoft, style = MaterialTheme.typography.bodyMedium)
+  }
+  if (connected && draft == null && note == "没读到资料") {
+    QuietPill("重新读取", Modifier.fillMaxWidth(), enabled = !busy) { scope.launch { sync(null) } }
+  }
+  if (connected && draft != null) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.M), verticalAlignment = Alignment.CenterVertically) {
+      QuietPill("放弃更改", Modifier.weight(1f), enabled = !busy) {
+        draft = null
+        note = ""
+      }
+      if (record != null) {
+        SealButton(if (note == "没存上") "重试" else "保存", "保存资料", !busy && canSaveProfile(draft, current)) {
+          scope.launch { sync(record) }
         }
       }
     }
@@ -432,6 +325,16 @@ private fun ProfileEditor(
 internal fun UsageCell(usage: PhoneUsage) {
   GlassGroup {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      usage.taskUsage?.let { task ->
+        Text("最近发起的手机任务", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft)
+        Text(task.caption(), style = MaterialTheme.typography.titleLarge)
+        if (task.parts.size > 1) {
+          task.parts.forEach { Text(it.caption(), style = MaterialTheme.typography.bodySmall) }
+        }
+        usage.today?.let { Text("今天 · " + it.caption(), style = MaterialTheme.typography.bodyMedium) }
+        usage.last7Days?.let { Text("近 7 天 · " + it.caption(), style = MaterialTheme.typography.bodyMedium) }
+        GroupLine()
+      }
       Text("手机对话 · 上一轮", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft)
       Text("模型 ${usage.calls} 次  ·  工具 ${usage.tools} 次", style = MaterialTheme.typography.titleLarge)
       formatTokenUsage(usage)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -446,7 +349,7 @@ internal fun UsageCell(usage: PhoneUsage) {
         Text("近 ${r.turns} 轮共 ${r.calls} 次模型调用", style = MaterialTheme.typography.titleMedium)
         if (r.computerTurns > 0) Text("含电脑操作的 ${r.computerTurns} 轮共调用模型 ${r.computerCalls} 次")
       }
-      Text("仅统计手机独立对话，不含画面刷新。调用次数不是账单。", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+      Text("不代表账号实际扣额", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
   }
 }

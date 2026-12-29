@@ -9,6 +9,7 @@ import ai.openclaw.app.pinkie.PinkiePictureQuality
 import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
+import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
@@ -94,10 +95,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -166,7 +169,7 @@ private fun EdgeGrip(
 ) {
   val colors = LocalGlass.current
   val right = side == 1
-  val rim = if (right) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
+  val rim = if (right) RoundedCornerShape(topStart = Radii.CARD, bottomStart = Radii.CARD) else RoundedCornerShape(topEnd = Radii.CARD, bottomEnd = Radii.CARD)
   var stretch by remember { mutableStateOf(0f) }
   val haptics = LocalHapticFeedback.current
   val restore = {
@@ -224,6 +227,7 @@ internal fun LiveMiniWindow(
   val state by live.state.collectAsState()
   val frame by live.frame.collectAsState()
   val picture = rememberPicture(frame)
+  val problem by live.problem.collectAsState()
   val at = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
   val drag = rememberCoroutineScope()
   var held by remember { mutableStateOf(false) }
@@ -306,6 +310,23 @@ internal fun LiveMiniWindow(
     } else {
       Box(Modifier.fillMaxWidth().aspectRatio(shape))
     }
+    // Never a bare black box: say that the picture is on its way, or what is in its way.
+    val words = problem ?: if (picture == null) "正在取画面" else null
+    if (words != null) {
+      Text(
+        words,
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+          Modifier
+            .align(if (picture == null) Alignment.Center else Alignment.BottomCenter)
+            .padding(6.dp)
+            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+      )
+    }
     IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(44.dp)) {
       Icon(PocketGlyph.Close, contentDescription = "收起画面", tint = Color.White, modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(4.dp))
     }
@@ -368,6 +389,21 @@ internal fun LiveFullScreen(
     onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
   }
   val back = Modifier.swipeBack(onBack = onClose)
+  // The page under it has its own status bar words: put them back on leaving, or they stay white by day.
+  val view = LocalView.current
+  DisposableEffect(view) {
+    val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+    if (bars == null) {
+      onDispose {}
+    } else {
+      val status = bars.isAppearanceLightStatusBars
+      val navigation = bars.isAppearanceLightNavigationBars
+      onDispose {
+        bars.isAppearanceLightStatusBars = status
+        bars.isAppearanceLightNavigationBars = navigation
+      }
+    }
+  }
   OpenClawSystemBarAppearance(lightAppearance = false)
   val behind = rememberHazeState()
   CompositionLocalProvider(LocalGlass provides nightGlass, LocalContentColor provides nightGlass.ink) {

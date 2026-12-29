@@ -15,7 +15,8 @@ import time
 
 PORT = 8765
 PASSWORD = 'pinkie-test'
-REPLY = ['记住了，', '这句话升级以后', '也还在。']
+# Nothing here may claim to have saved something: without a mark the app corrects that to 「没记上。」.
+REPLY = ['收到，', '这句话升级以后', '也还在。']
 
 
 class Stand:

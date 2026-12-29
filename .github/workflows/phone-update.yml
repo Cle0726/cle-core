@@ -52,10 +52,12 @@ jobs:
           mkdir -p "$packages"
           for build in old:2.5.59:2032005059 new:2.5.60:2032005060; do
             IFS=: read -r name version code <<< "$build"
-            ./gradlew --no-daemon -q :app:assembleThirdPartyRelease \
+            # Clean before each release build so Kotlin incremental compilation across BuildConfig version changes cannot desync Compose $stable fields.
+            ./gradlew --no-daemon -q :app:clean :app:assembleThirdPartyRelease \
               -PpinkieVersionName="$version" -PpinkieVersionCode="$code" \
               -PpinkieBaseUrl=http://10.0.2.2:8765 -PpinkieUpdateUrl=http://10.0.2.2:8765/releases
             cp "app/build/outputs/apk/thirdParty/release/openclaw-$version-thirdParty-release.apk" "$packages/$name.apk"
+            python3 scripts/check_stable_fields.py "$packages/$name.apk" app/build/outputs/mapping/thirdPartyRelease/mapping.txt
           done
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/other.jks" --ks-pass env:PASS --key-pass env:PASS \

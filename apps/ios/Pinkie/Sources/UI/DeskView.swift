@@ -47,7 +47,7 @@ struct DeskView: View {
                             .aspectRatio(1.6, contentMode: .fit)
                             .overlay { self.picture }
                             .background(Color(red: 0.075, green: 0.13, blue: 0.20))
-                            .clipShape(.rect(cornerRadius: 25, style: .continuous))
+                            .clipShape(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
                             .contentShape(.rect)
                     }
                     .buttonStyle(Jelly(down: 0.98))
@@ -58,8 +58,8 @@ struct DeskView: View {
                 }
                 self.controls
             }
-            .background(Glass.pane, in: .rect(cornerRadius: 30, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(
+            .background(Glass.pane, in: .rect(cornerRadius: Glass.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(
                 LinearGradient(colors: [.white.opacity(0.65), Glass.edge, .white.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             .shadow(color: Glass.shadow, radius: 12, y: 7)
             .offset(y: self.still ? 0 : self.drag)

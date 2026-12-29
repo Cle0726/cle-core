@@ -45,6 +45,8 @@ jobs:
         run: |
           python3 ../../shared/PinkieTimetable/fake_school.py > school.log 2>&1 & school=$!
           trap 'kill $school' EXIT
+          # A school that could not start fails the step here, not later as a puzzling test.
+          until grep -q 'school is listening' school.log; do kill -0 $school || { cat school.log; exit 1; }; sleep 0.2; done
           for try in 1 2; do
             rm -rf timetable.xcresult
             xcodebuild test -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -only-testing:PinkieUITests/TimetableFlowTests \

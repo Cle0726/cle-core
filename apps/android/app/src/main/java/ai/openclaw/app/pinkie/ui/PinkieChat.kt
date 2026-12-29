@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatMessage
@@ -7,25 +8,39 @@ import ai.openclaw.app.chat.ChatOutboxItem
 import ai.openclaw.app.chat.ChatOutboxStatus
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.pinkie.MemoryLoadState
+import ai.openclaw.app.pinkie.PhonePost
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
+import ai.openclaw.app.pinkie.byteCount
 import ai.openclaw.app.pinkie.captionOf
 import ai.openclaw.app.pinkie.loadPickedFiles
+import ai.openclaw.app.pinkie.mergePhonePosts
 import ai.openclaw.app.pinkie.sentFiles
 import ai.openclaw.app.ui.chat.ChatMarkdown
+import ai.openclaw.app.ui.chat.ChatPaper
+import ai.openclaw.app.ui.chat.ChatTimeline
 import ai.openclaw.app.ui.chat.ChatTimelineItem
+import ai.openclaw.app.ui.chat.LocalChatPaper
+import ai.openclaw.app.ui.chat.PendingAttachment
 import ai.openclaw.app.ui.chat.buildChatTimeline
 import ai.openclaw.app.ui.chat.chatTimelineItemKey
 import ai.openclaw.app.ui.chat.outboxItemsForSession
 import ai.openclaw.app.ui.chat.rememberBase64ImageState
 import ai.openclaw.app.ui.chat.rememberChatReaderScrollController
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.text.format.Formatter
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -39,18 +54,21 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,14 +79,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -76,15 +99,16 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,17 +118,27 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -116,6 +150,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
+
+/** The one thing waiting for a yes: a command or a card. */
+private data class Waiting(
+  val id: String,
+  val command: GatewayExecApprovalSummary? = null,
+  val card: PinkieCard? = null,
+)
 
 /** The conversation fills the page; bar and composer float over it. */
 @Composable
@@ -124,15 +166,14 @@ internal fun ChatPane(
   cards: List<PinkieCard>,
   answers: PinkieCards,
   behind: HazeState,
-  onOpenCard: (PinkieCard) -> Unit,
+  onOpenCard: (PinkieCard, GrowFrom) -> Unit,
+  /** The card whose sheet is open. */
+  openedCard: String?,
   /** A line right above the composer, for things the user should know before writing. */
   notice: @Composable () -> Unit = {},
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
   ongoing: Boolean,
   controlLabel: String?,
   onChats: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   activeDesk: Boolean,
   expanded: Boolean,
@@ -144,21 +185,52 @@ internal fun ChatPane(
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val approvals by viewModel.execApprovals.collectAsState()
   val error by viewModel.chatError.collectAsState()
-  val draft = (LocalContext.current.applicationContext as NodeApp).pinkieDraft
+  val draft = (LocalContext.current.applicationContext as NodeApp).roomDrafts.of(sessionKey, mainKey)
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val flights = remember(sessionKey, gateway) { SendFlights() }
+  val posts = draft.posts.visible(sessionKey, gateway)
+  val haptic = LocalHapticFeedback.current
+  val deliver: (PhonePost) -> Unit = { post ->
+    viewModel.viewModelScope.launch {
+      if (!draft.posts.deliver(post, viewModel::sendChatKeeping)) {
+        flights.update(post.userKey, FlightEvent.Fail)
+        haptic.performHapticFeedback(sendFailurePulse)
+      }
+    }
+  }
   val touch = remember(sessionKey) { RibbonDrag() }
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
+  var attaching by remember { mutableStateOf(false) }
+
+  // Only a reply that ended in an error may be asked for again; other errors must not resend anything.
+  var broken by remember(sessionKey) { mutableStateOf(false) }
+  LaunchedEffect(sessionKey) {
+    viewModel.chatRunEndings.collect { ending ->
+      if (ending.session == sessionKey) broken = ending.state == "error"
+    }
+  }
   LaunchedEffect(Unit) {
     viewModel.refreshChatSessions(limit = 100)
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    HomePaper(modifier = Modifier.hazeSource(behind))
+    HomePaper(modifier = Modifier.hazeSource(behind).deckPaper())
+    // Keep the transcript between the real header and composer, including their insets.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatHeaderHeight(LocalUpdateHeight.current)
+    val under by animateDpAsState(if (activeDesk) bar else 0.dp, Motion.travel(Dp.VisibilityThreshold), label = "under the bar")
+    var chip by remember { mutableStateOf(0) }
+    val wordy =
+      viewModel.chatMessages
+        .collectAsState()
+        .value
+        .isNotEmpty()
     Column(
       modifier =
         Modifier
+          .onPage(HomeTab.CHAT)
           .fillMaxSize()
-          .statusBarsPadding()
-          .padding(top = 68.dp)
+          // The spring swings a little past zero when the computer leaves; a negative padding crashes the app.
+          .padding(top = under.coerceAtLeast(0.dp))
           .riseIn(true),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -167,11 +239,34 @@ internal fun ChatPane(
         enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(160)),
         exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(110)),
       ) {
-        desk()
+        Box(Modifier.keepHorizontal()) { desk() }
       }
-      MistTray(behind, activeDesk, expanded, onFold) {
-        if (!activeDesk || expanded) schedule()
-        Messages(viewModel = viewModel, controlLabel = controlLabel, sessionKey = sessionKey, mainKey = mainKey, bottom = with(LocalDensity.current) { floating.toDp() }, onChats = onChats, touch = touch, onReading = { reading = it })
+      MistTray(activeDesk, expanded, wordy, onFold) {
+        val top = if (activeDesk) 0.dp else bar
+        val shown = !activeDesk || expanded
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+          Messages(
+            flights = flights,
+            posts = posts,
+            retry = { post ->
+              draft.posts.retry(post)?.let {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                deliver(it)
+              }
+            },
+            viewModel = viewModel,
+            controlLabel = controlLabel,
+            sessionKey = sessionKey,
+            mainKey = mainKey,
+            top = top + if (shown) with(LocalDensity.current) { chip.toDp() } else 0.dp,
+            bottom = with(LocalDensity.current) { floating.toDp() },
+            onChats = onChats,
+            quiet = attaching,
+            touch = touch,
+            onReading = { reading = it },
+          )
+          if (shown) Box(Modifier.padding(top = top).onSizeChanged { chip = it.height }) { schedule() }
+        }
       }
     }
     Column(
@@ -189,29 +284,74 @@ internal fun ChatPane(
     ) {
       // Lines that come and go sit above the card, so its buttons stay where they are.
       val waiting = approvals.size + cards.size
-      if (waiting > 1) Text("还有 ${waiting - 1} 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      Arrival((waiting - 1).takeIf { it > 0 }, Modifier.onPage(HomeTab.CHAT)) { more ->
+        Text("还有 $more 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      }
       // Words that did not go are still in the composer: say so.
       val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
-      val refusal = draft.refusal
-      if (refusal != null) {
-        Problem(refusal)
-      } else if (unsent != null) {
-        Problem(unsent)
-      } else if (!error.isNullOrBlank()) {
-        Problem("这条没有完成，请重试。")
+      val problem = draft.refusal ?: unsent
+      Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
+      val broke = problem == null && !error.isNullOrBlank() && posts.none { it.failed }
+      // The letter does not say what broke; the log does.
+      LaunchedEffect(broke, error) { if (broke) Log.w("PinkieChat", "reply broke: $error (run ended in error: $broken)") }
+      Arrival(true.takeIf { broke }, Modifier.onPage(HomeTab.CHAT).align(Alignment.Start)) { _ ->
+        val words = wordsToSayAgain(viewModel.chatMessages.collectAsState().value).takeIf { broken }
+        BrokenReply(
+          detail = null,
+          onRetry =
+            words?.let { said ->
+              {
+                val end = viewModel.chatMessages.value.lastOrNull()
+                draft.posts.again(said, sessionKey, gateway, end?.let { last -> last.idempotencyKey ?: last.id })?.let { post ->
+                  haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                  deliver(post)
+                }
+              }
+            },
+        )
       }
       val command = approvals.firstOrNull()
-      if (command != null) {
-        CommandCard(command, behind) { viewModel.resolveExecApproval(command.id, it) }
-      } else {
-        cards.firstOrNull()?.let { card -> CardPreview(answers, card, behind) { onOpenCard(card) } }
+      val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
+      Arrival(waitingCard, Modifier.onPage(HomeTab.CHAT), identity = Waiting::id) { shown ->
+        val asked = shown.command
+        val card = shown.card
+        if (asked != null) {
+          CommandCard(asked, behind) { viewModel.resolveExecApproval(asked.id, it) }
+        } else if (card != null) {
+          CardPreview(answers, card, behind, onOpen = { onOpenCard(card, it) }, opened = openedCard == card.id)
+        }
       }
-      notice()
-      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onTasks, onWorks, onMemory, onSchedule) {
-        Composer(viewModel, behind)
+      // The attach menu opens over these lines: they step aside.
+      AnimatedVisibility(!attaching) { notice() }
+      RibbonDock(behind, sessionKey, reading, touch, ongoing || waiting > 0, onSchedule) {
+        // One thing leads the page: the composer, until something waits for a yes.
+        Composer(viewModel, behind, leads = waiting == 0, flights = flights, deliver = deliver, choosing = attaching, onChoosing = { attaching = it })
       }
     }
+    FlightOverlay(flights)
   }
+}
+
+/**
+ * Words going up under the top bar fade into the sky there. Painted over them, not masked: an
+ * offscreen layer over the whole list crashes software-rendered Vulkan.
+ */
+@Composable
+internal fun TopFade(
+  top: Dp,
+  more: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  if (!more) return
+  val light = PinkieSkin.light
+  val sky = if (isSystemInDarkTheme()) light.stops(dark = true).first() else Color(light.brim)
+  Box(
+    modifier
+      .padding(top = top)
+      .fillMaxWidth()
+      .height(28.dp)
+      .background(Brush.verticalGradient(listOf(sky, sky.copy(alpha = 0f)))),
+  )
 }
 
 /** A new line comes up from below. */
@@ -225,15 +365,37 @@ private fun Modifier.riseIn(fresh: Boolean): Modifier {
   }
 }
 
+internal fun ChatTimelineItem?.isPinkieReply(): Boolean = this is ChatTimelineItem.StreamingAssistant || (this is ChatTimelineItem.Message && message.role == "assistant")
+
+/** In the phone's reversed list the prompt anchor would put the answer under the composer.
+ * The reader still suspends following when the user scrolls away. */
+internal fun ChatTimeline.withVisibleReply(): ChatTimeline = if (items.firstOrNull().isPinkieReply()) copy(readAnchorIndex = latestContentIndex) else this
+
+// The gateway clears its delta before the refreshed transcript arrives. Keep only the
+// already displayed frame for the same prompt, never a draft from a different turn.
+internal fun ChatTimeline.duringReplyHandoff(live: ChatTimeline?): ChatTimeline {
+  if (live == null || latestUserMessageId == null || live.items.firstOrNull() !is ChatTimelineItem.StreamingAssistant) return this
+  if (latestUserMessageId != live.latestUserMessageId && latestUserMessageVersion != live.latestUserMessageVersion) return this
+  val newest = items.firstOrNull { it !is ChatTimelineItem.Thinking } as? ChatTimelineItem.Message
+  return if (newest?.message?.role == "user") live else this
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Messages(
+  flights: SendFlights,
+  posts: List<PhonePost>,
+  retry: (PhonePost) -> Unit,
   controlLabel: String?,
   viewModel: MainViewModel,
   sessionKey: String,
   mainKey: String,
+  /** Where the newest screenful may start: below whatever floats at the top. */
+  top: Dp,
   bottom: Dp,
   onChats: () -> Unit,
+  /** The attach menu is open over the page. */
+  quiet: Boolean,
   touch: RibbonDrag,
   onReading: (Boolean) -> Unit,
 ) {
@@ -243,78 +405,161 @@ private fun Messages(
   val tools by viewModel.chatPendingToolCalls.collectAsState()
   val streaming by viewModel.chatStreamingAssistantText.collectAsState()
   val outbox by viewModel.chatOutboxItems.collectAsState()
-  val timeline =
-    remember(messages, running, tools, streaming, outbox, sessionKey, mainKey) {
-      buildChatTimeline(messages.filter(::showsSomething), running, tools, streaming, outboxItemsForSession(outbox, sessionKey, mainKey))
-    }
+  // A side chat starts empty: it says its name and offers a first line.
+  val side = LocalRoomLinks.current?.rooms?.firstOrNull { it.key == sessionKey }
   val failure by viewModel.chatError.collectAsState()
+  val draft = (LocalContext.current.applicationContext as NodeApp).roomDrafts.of(sessionKey, mainKey)
+  LaunchedEffect(posts, messages) { draft.posts.reconcile(posts, viewModel.chatMessages.value) }
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val previews = draft.posts.previews(sessionKey, gateway)
+  val rows = remember(messages, posts, previews) { mergePhonePosts(messages, posts, previews).filter(::showsSomething) }
+  val visible = rememberReplyRows(flights, rows, streaming, running)
+  val waiting = rememberWaiting(flights, visible.messages.lastOrNull(), posts, running)
+  val displayedRuns = if (waiting) maxOf(1, running) else running
+  val timeline =
+    remember(visible, displayedRuns, tools, outbox, sessionKey, mainKey) {
+      val built = buildChatTimeline(visible.messages, displayedRuns, tools, visible.stream, outboxItemsForSession(outbox, sessionKey, mainKey))
+      // There is one reply slot, including while tools or the first words take over.
+      val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (visible.stream != null || tools.isNotEmpty()) }
+      built.copy(items = items, readAnchorIndex = built.latestContentIndex)
+    }
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
   var previous by remember(sessionKey) { mutableStateOf<String?>(null) }
   var active by remember(sessionKey) { mutableStateOf(false) }
   val haptic = LocalHapticFeedback.current
-  LaunchedEffect(sessionKey, running > 0) {
-    if (running > 0) {
-      previous = assistant
-      active = true
-    } else if (active) {
-      active = false
-      if (deliveredReply(previous, assistant, !failure.isNullOrBlank() || loading)) {
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-      }
-    }
-  }
   val reader = rememberChatReaderScrollController(sessionKey = sessionKey, timeline = timeline, historyLoading = loading)
+  flights.AnchorSends(reader.listState)
+  // When a reverse list fits on screen its top edge is fixed. Animating reverse
+  // offsets in that case moves old rows down as the composer shrinks, then back up.
+  // Photo rows already release space with the flight. A second placement spring
+  // makes older messages trail the photo, then reverse when the composer folds.
+  val needsRoom = !flights.sharing && android.animation.ValueAnimator.areAnimatorsEnabled() && (reader.listState.canScrollForward || reader.listState.canScrollBackward)
   TrackRibbon(reader.listState, sessionKey, timeline.items.isEmpty(), touch, onReading)
-  // Lines already there when the chat opened stay put; only new ones rise in.
-  val seen = remember(sessionKey) { HashSet<Any>() }
+  val places = (LocalContext.current.applicationContext as NodeApp).roomPlaces
+  // When each drawn line was said, keyed like the list, so a place is found again by its line.
+  val spoken = remember(sessionKey) { HashMap<Any, Long>() }
   // Opening a chat shows its newest line, not the last question with the answer under the composer.
   var landed by remember(sessionKey) { mutableStateOf(false) }
   LaunchedEffect(sessionKey, loading, timeline.items.isEmpty()) {
     if (!landed && !loading && timeline.items.isNotEmpty()) {
-      seen.addAll(timeline.items.map(::chatTimelineItemKey))
       landed = true
-      reader.jumpToLatest()
+      // Left while reading further up: back to that line, not to the newest.
+      val place = places.of(sessionKey)
+      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.rowIn(timeline.items.map(::saidAt)), place.offset)
     }
   }
+  DisposableEffect(sessionKey) {
+    val state = reader.listState
+    onDispose {
+      // Still the last layout of the chat being left.
+      val line =
+        state.layoutInfo.visibleItemsInfo
+          .firstOrNull()
+          ?.key
+      if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
+    }
+  }
+  val newest = timeline.items.firstOrNull()
+  val prompt =
+    timeline.items
+      .filterIsInstance<ChatTimelineItem.Message>()
+      .firstOrNull { it.message.role == "user" }
+      ?.message
+  val responseKey = if (newest is ChatTimelineItem.StreamingAssistant || newest == ChatTimelineItem.Thinking) "reply:${prompt?.idempotencyKey ?: prompt?.id}" else null
+
+  fun rowKey(
+    index: Int,
+    item: ChatTimelineItem,
+  ): Any =
+    when {
+      item is ChatTimelineItem.StreamingAssistant || item == ChatTimelineItem.Thinking -> {
+        responseKey ?: chatTimelineItemKey(item)
+      }
+
+      item is ChatTimelineItem.Message && item.message.role == "assistant" -> {
+        val user = (timeline.items.getOrNull(index + 1) as? ChatTimelineItem.Message)?.message
+        if (user?.role == "user" && (responseKey == null || user.id != timeline.latestUserMessageId)) {
+          "reply:${user.idempotencyKey ?: user.id}"
+        } else {
+          chatTimelineItemKey(item)
+        }
+      }
+
+      item is ChatTimelineItem.Message && item.message.role == "user" && item.message.idempotencyKey != null -> {
+        "user:${item.message.idempotencyKey}"
+      }
+
+      else -> {
+        chatTimelineItemKey(item)
+      }
+    }
+
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
       reverseLayout = true,
       // Swiping down on the conversation takes the keyboard with it.
-      modifier = Modifier.fillMaxSize().imeNestedScroll(),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .padding(top = top, bottom = bottom)
+          .imeNestedScroll(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
-      contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottom + 12.dp),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
     ) {
-      itemsIndexed(timeline.items, key = { _, item -> chatTimelineItemKey(item) }) { index, item ->
-        // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
-        val rises = !(item is ChatTimelineItem.Message && item.message.role != "user")
-        val fresh = remember { landed && index < 2 && seen.add(chatTimelineItemKey(item)) && rises }
-        Box(Modifier.animateItem().riseIn(fresh)) {
-          when (item) {
-            is ChatTimelineItem.Message -> {
-              MessageRow(item.message)
+      itemsIndexed(timeline.items, key = { index, item -> rowKey(index, item) }) { index, item ->
+        saidAt(item)?.let { at -> spoken[rowKey(index, item)] = at }
+        val moved = (item as? ChatTimelineItem.Message)?.message?.idempotencyKey
+        val flight = flights[moved]
+        Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+          val final =
+            (item as? ChatTimelineItem.Message)?.message?.takeIf {
+              index == 0 && it.role == "assistant" && it.content.all { part -> part.type == "text" }
             }
-            is ChatTimelineItem.StreamingAssistant -> PinkieText(item.text, streaming = true)
-            is ChatTimelineItem.PendingTools -> Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
-            is ChatTimelineItem.OutboxCommand -> OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
-            // The tool row already says what is going on; takeover replaces assistant thinking.
-            ChatTimelineItem.Thinking -> if (tools.isEmpty() && streaming.isNullOrBlank()) Working(controlLabel ?: "正在落笔构思…", active = controlLabel == null)
+          if (item == ChatTimelineItem.Thinking || item is ChatTimelineItem.StreamingAssistant || final != null) {
+            val text =
+              (item as? ChatTimelineItem.StreamingAssistant)?.text ?: final
+                ?.content
+                ?.mapNotNull { it.text }
+                ?.joinToString("\n")
+                ?.trim()
+            // One slot whether or not the words are here yet, so it keeps its place as they arrive.
+            ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
+          } else {
+            when (item) {
+              is ChatTimelineItem.Message -> {
+                val post = posts.firstOrNull { it.userKey == moved && it.failed }
+                MessageRow(item.message, flight, post?.let { { retry(it) } })
+              }
+
+              is ChatTimelineItem.PendingTools -> {
+                Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
+              }
+
+              is ChatTimelineItem.OutboxCommand -> {
+                OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
+              }
+            }
           }
         }
       }
     }
+    TopFade(top, reader.listState.canScrollForward, Modifier.align(Alignment.TopCenter))
     if (timeline.items.isEmpty()) {
       if (loading) {
         ChatLoadingStage(
           title = "正在读取对话…",
-          detail = "正在从电脑同步历史消息",
           modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 16.dp).padding(bottom = bottom),
         )
+      } else if (side != null) {
+        RoomEmpty(side, viewModel, Modifier.align(Alignment.TopCenter).padding(top = top + Space.XL, bottom = bottom))
       } else {
-        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
-          androidx.compose.material3.TextButton(onClick = onChats) {
-            Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
-            Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
+        Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.BottomCenter) {
+          AnimatedVisibility(!quiet, enter = fadeIn(), exit = fadeOut()) {
+            androidx.compose.material3.TextButton(onClick = onChats) {
+              Icon(PocketGlyph.Forum, null, Modifier.size(19.dp))
+              Text("查看历史会话", modifier = Modifier.padding(start = 8.dp))
+            }
           }
         }
       }
@@ -342,8 +587,7 @@ private fun Messages(
         interactionSource = jumpPress,
         shape = CircleShape,
         color = LocalGlass.current.glassFallback,
-        shadowElevation = 6.dp,
-        modifier = Modifier.jelly(jumpPress, down = 0.92f).border(1.dp, LocalGlass.current.hairline, CircleShape),
+        modifier = Modifier.jelly(jumpPress, down = 0.92f).lift(CircleShape),
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -409,105 +653,272 @@ internal fun automaticNote(text: String): String? {
   }
   val (kind, rest) = automatic.find(text)?.destructured ?: return null
   return when (kind) {
-    "接着做" -> "重启后接着做"
-    "每日早报", "每日晚报" -> kind
-    else ->
+    "接着做" -> {
+      "重启后接着做"
+    }
+
+    "每日早报", "每日晚报" -> {
+      kind
+    }
+
+    else -> {
       rest
         .substringBefore("。")
         .trim()
         .replace("用户", "你")
         .take(40)
+    }
   }
 }
 
+private fun saidAt(item: ChatTimelineItem): Long? = (item as? ChatTimelineItem.Message)?.message?.timestampMs
+
 @Composable
-private fun MessageRow(message: ChatMessage) {
+private fun MessageRow(
+  message: ChatMessage,
+  flight: Flight?,
+  retry: (() -> Unit)?,
+) {
   val texts = message.content.filter { it.type == "text" }.mapNotNull { it.text }
   val files = sentFiles(message)
-  val text = captionOf(texts.joinToString("\n").trim(), files)
+  val text = captionOf(attachmentCaption(texts.joinToString("\n").trim(), files), files)
   val pictures = message.content.filter { it.type == "image" }.mapNotNull { it.base64 }
   val mine = message.role.equals("user", ignoreCase = true)
   val note = if (mine) automaticNote(text) else null
   when {
-    note != null -> Text(note, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    mine ->
+    note != null -> {
+      Text(note, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+
+    mine -> {
       Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        pictures.forEach { Picture(it) }
-        files.forEach { SentFile(it) }
-        if (text.isNotEmpty()) SelectionContainer { MyWords(text) }
+        val attached = pictures.isNotEmpty() || files.isNotEmpty()
+        val images = pictures.map { rememberBase64ImageState(it) }
+        // A file or caption alone is not the landing rect of a row with a decoding photo.
+        if (flight == null || images.all { it.image != null || it.failed }) {
+          val photoFlight = flight?.takeIf { attached }
+          Column(Modifier.makeRoom(photoFlight).flightTarget(photoFlight), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            images.forEach { state -> state.image?.let { Picture(it) } }
+            files.forEach { SentFile(it) }
+            if (text.isNotEmpty() && !(attached && text == "See attached.")) SelectionContainer { MyWords(text, flight?.takeUnless { attached }) }
+          }
+        }
+        if (retry != null) RetrySend(flight, retry)
       }
-    else ->
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        pictures.forEach { Picture(it) }
-        if (text.isNotEmpty()) PinkieText(text, streaming = false)
-      }
+    }
+
+    else -> {
+      PinkieText(text, streaming = false, pictures = pictures)
+    }
   }
 }
 
 @Composable
 private fun SentFile(name: String) {
-  val colors = LocalGlass.current
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-    modifier =
-      Modifier
-        .widthIn(max = 300.dp)
-        .clip(Radii.cell)
-        .background(colors.bubble)
-        .border(1.dp, glassRim(colors), Radii.cell)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-  ) {
-    Icon(PocketGlyph.AttachFile, contentDescription = "文件", tint = colors.inkSoft, modifier = Modifier.size(18.dp))
-    Text(name, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-  }
+  Text(
+    name,
+    Modifier.widthIn(min = 126.dp, max = bubbleWidth()).parcelTag().padding(start = 34.dp, end = Space.L, top = Space.M, bottom = Space.M),
+    fontFamily = songti,
+    color = LocalGlass.current.ink,
+  )
+}
+
+internal fun bubbleWidthFor(window: Dp): Dp = (window * 0.82f).coerceAtMost(520.dp)
+
+@Composable
+private fun bubbleWidth(): Dp {
+  val pixels = LocalWindowInfo.current.containerSize.width
+  return with(LocalDensity.current) { bubbleWidthFor(pixels.toDp()) }
 }
 
 @Composable
-internal fun MyWords(text: String) {
-  val colors = LocalGlass.current
-  val shape = RoundedCornerShape(22.dp)
+internal fun MyWords(
+  text: String,
+  flight: Flight? = null,
+) {
+  val dark = isSystemInDarkTheme()
+  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, 5.dp, Radii.CELL)
+  val fill = myBubble()
+  // While it flies the overlay paints the paper; the row only measures its words.
+  val face = if (flight == null) Modifier.lift(shape, Lift.Resting).background(fill, shape) else Modifier.flightTarget(flight)
   Text(
     text,
-    color = colors.ink,
+    color = if (dark) Color(0xFFFBE9EE) else LocalGlass.current.onPrimary,
     style = MaterialTheme.typography.bodyLarge,
     modifier =
       Modifier
-        .widthIn(max = 300.dp)
-        .clip(shape)
-        .background(colors.cell, shape)
-        .background(colors.picked, shape)
-        .padding(horizontal = 16.dp, vertical = 11.dp),
+        .widthIn(max = bubbleWidth())
+        .then(face)
+        .padding(horizontal = 15.dp, vertical = Space.M),
   )
+}
+
+/** The user's own bubble: one colour in the list and on the way there. */
+@Composable
+internal fun myBubble(): Color = if (isSystemInDarkTheme()) Color(0xFF7D4456) else LocalGlass.current.primary
+
+/** The paper a reply lies on. The waiting line and the words share it, so it grows and never swaps. */
+@Composable
+internal fun ReplyPaper(
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val shape = RoundedCornerShape(Radii.CELL, Radii.CELL, Radii.CELL, 5.dp)
+  Box(
+    modifier
+      .widthIn(max = bubbleWidth())
+      .lift(shape, Lift.Resting)
+      .background(sheetPaper(), shape)
+      // After the paper, so that the paper follows the size and its shadow is not clipped.
+      .animateContentSize()
+      .padding(horizontal = 15.dp, vertical = Space.M),
+  ) { content() }
 }
 
 @Composable
 internal fun PinkieText(
   text: String,
   streaming: Boolean,
+  pictures: List<String> = emptyList(),
+) {
+  // Code, tables and pictures keep their own sideways swipe: the pages must not turn under them.
+  ReplyPaper(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier) {
+    ReplyWords(text, streaming, pictures)
+  }
+}
+
+@Composable
+internal fun ReplyWords(
+  text: String,
+  streaming: Boolean,
+  pictures: List<String> = emptyList(),
 ) {
   val colors = LocalGlass.current
-  Box {
-    Box(
-      modifier =
-        Modifier
-          .widthIn(max = 390.dp)
-          .padding(horizontal = 6.dp, vertical = 7.dp),
-    ) {
-      if (streaming) {
-        ChatMarkdown(text = text, textColor = colors.ink, isStreaming = true)
-      } else {
-        SelectionContainer { ChatMarkdown(text = text, textColor = colors.ink) }
-      }
+  val dark = isSystemInDarkTheme()
+  val code = if (dark) Color.Black.copy(alpha = 0.28f) else Color(0xFFBB8547).copy(alpha = 0.13f)
+  val wine = if (dark) Color(0xFFFFB0C7) else Color(0xFF892543)
+  Column(
+    verticalArrangement = Arrangement.spacedBy(Space.S),
+  ) {
+    CompositionLocalProvider(LocalChatPaper provides ChatPaper(code, colors.ink, wine)) {
+      // Links into side chats are settled here, where the words are drawn, so a list that arrives late still turns them on.
+      if (text.isNotEmpty()) RoomReply(text) { shown -> SelectionContainer { ChatMarkdown(shown, textColor = colors.ink, isStreaming = streaming) } }
+      pictures.forEach { Picture(it) }
     }
-    if (streaming) Mascot(Mood.Pointer, 22.dp, Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 10.dp))
   }
 }
 
 @Composable
 private fun Picture(base64: String) {
-  rememberBase64ImageState(base64).image?.let { image ->
-    Image(bitmap = image, contentDescription = "图片", modifier = Modifier.heightIn(max = 260.dp).clip(Radii.cell))
+  val state = rememberBase64ImageState(base64)
+  state.image?.let { Picture(it) }
+  if (state.failed) Text("图片没能打开", color = LocalGlass.current.inkSoft)
+}
+
+@Composable
+private fun Picture(image: ImageBitmap) {
+  Image(
+    bitmap = image,
+    contentDescription = "图片",
+    modifier =
+      Modifier
+        .keepHorizontal()
+        .widthIn(max = bubbleWidth())
+        .heightIn(max = 260.dp)
+        .clip(RoundedCornerShape(10.dp)),
+  )
+}
+
+/** The last thing the user said, if it was words alone: the only kind that is safe to send again as it is. */
+internal fun wordsToSayAgain(messages: List<ChatMessage>): String? {
+  val last = messages.lastOrNull { it.role.equals("user", ignoreCase = true) } ?: return null
+  if (last.content.any { it.type != "text" }) return null
+  val text =
+    last.content
+      .mapNotNull { it.text }
+      .joinToString("\n")
+      .trim()
+  return text.takeIf { it.isNotEmpty() && automaticNote(it) == null && sentFiles(last).isEmpty() }
+}
+
+/** An answer that broke off: the letter says so where the answer would be, and offers to try again. */
+@Composable
+internal fun BrokenReply(
+  detail: String?,
+  onRetry: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier
+      .widthIn(max = 300.dp)
+      .fillMaxWidth()
+      .letterPaper()
+      .padding(Space.L),
+    verticalArrangement = Arrangement.spacedBy(Space.M),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+      Postmark("?", "中断")
+      Column(Modifier.weight(1f)) {
+        Text("这条没有完成", fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+      }
+    }
+    if (onRetry != null) QuietPill("重试", Modifier.fillMaxWidth(), onClick = onRetry)
+  }
+}
+
+@Composable
+internal fun ReturnedLetter(message: String) {
+  Row(Modifier.widthIn(max = bubbleWidth()).letterPaper().padding(Space.S), verticalAlignment = Alignment.CenterVertically) {
+    Postmark("!", "退回")
+    Text(message, Modifier.weight(1f, fill = false).heightIn(max = 96.dp).verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+  }
+}
+
+internal fun attachmentLabel(name: String): String {
+  if (name.codePointCount(0, name.length) <= 14) return name
+  val start = name.offsetByCodePoints(0, 6)
+  val end = name.offsetByCodePoints(name.length, -7)
+  return name.take(start) + "…\n" + name.substring(end)
+}
+
+// Leave room for a photo, two padded prints and the strip's outer insets.
+internal fun attachmentWidths(available: Dp): Pair<Dp, Dp> {
+  val space = available - Space.S * 4 - Space.XS * 2
+  val photo = (space - 178.dp).coerceIn(60.dp, 76.dp)
+  return photo to (space - photo).coerceIn(148.dp, 178.dp)
+}
+
+@Composable
+private fun AttachmentPrint(
+  file: PendingAttachment,
+  photoWidth: Dp,
+  tagWidth: Dp,
+  remove: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  Box(Modifier.padding(Space.S)) {
+    val image = if (file.mimeType.startsWith("image/")) rememberBase64ImageState(file.base64).image else null
+    if (image != null) {
+      Image(
+        image,
+        file.fileName,
+        Modifier
+          .rotate(-3f)
+          .size(photoWidth, 86.dp)
+          .letterPaper()
+          .padding(Space.XS),
+        contentScale = ContentScale.Crop,
+      )
+    } else {
+      Column(Modifier.width(tagWidth).parcelTag().padding(start = 32.dp, end = Space.L, top = Space.M, bottom = Space.M)) {
+        Text(attachmentLabel(file.fileName), color = colors.ink, fontFamily = songti, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(Formatter.formatShortFileSize(LocalContext.current, file.byteCount().toLong()), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+      }
+    }
+    IconButton(onClick = remove, modifier = Modifier.align(Alignment.TopEnd).offset(x = Space.S, y = -Space.S).size(36.dp)) {
+      Icon(PocketGlyph.Close, "移除 " + file.fileName, Modifier.size(22.dp).background(colors.primary, CircleShape).padding(Space.XS), tint = colors.onPrimary)
+    }
   }
 }
 
@@ -518,55 +929,14 @@ internal fun ChatLoadingStage(
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalGlass.current
-  val pulse = rememberInfiniteTransition(label = "folio-load")
-  val alpha by
-    pulse.animateFloat(
-      initialValue = 0.34f,
-      targetValue = 0.78f,
-      animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-      label = "shimmer",
-    )
   Column(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .clip(Radii.card)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, Radii.card)
-        .padding(18.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier.widthIn(max = 286.dp).letterPaper().padding(20.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = alpha)))
-      Text(title, style = MaterialTheme.typography.titleSmall, color = colors.ink)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(
-        Modifier
-          .align(Alignment.End)
-          .fillMaxWidth(0.56f)
-          .height(26.dp)
-          .clip(CircleShape)
-          .background(colors.picked.copy(alpha = alpha)),
-      )
-      Box(
-        Modifier
-          .fillMaxWidth(0.84f)
-          .height(14.dp)
-          .clip(CircleShape)
-          .background(colors.fill.copy(alpha = alpha)),
-      )
-      Box(
-        Modifier
-          .fillMaxWidth(0.62f)
-          .height(14.dp)
-          .clip(CircleShape)
-          .background(colors.fill.copy(alpha = alpha * 0.85f)),
-      )
-    }
-    if (detail.isNotBlank()) {
-      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-    }
+    Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = songti, color = colors.ink)
+    RibbonProgress(null)
+    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
   }
 }
 
@@ -574,6 +944,8 @@ internal fun ChatLoadingStage(
 internal fun Working(
   label: String,
   active: Boolean = false,
+  /** Already lying on a reply's paper: no card of its own. */
+  bare: Boolean = false,
 ) {
   val colors = LocalGlass.current
   val pulse = rememberInfiniteTransition(label = "work-dot")
@@ -584,13 +956,18 @@ internal fun Working(
       animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
       label = "dot",
     )
-  Row(
-    modifier =
+  val card =
+    if (bare) {
       Modifier
+    } else {
+      Modifier
+        .lift(CircleShape, Lift.Pressed)
         .clip(CircleShape)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, CircleShape)
-        .padding(horizontal = 12.dp, vertical = 7.dp),
+        .background(colors.float)
+        .padding(horizontal = 12.dp, vertical = 7.dp)
+    }
+  Row(
+    modifier = card,
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
@@ -663,6 +1040,7 @@ private fun toolDetail(
         else -> null
       }
     }
+
     "computer" -> {
       val action = str(args, "action")
       val nested = args["arguments"] as? JsonObject
@@ -677,7 +1055,8 @@ private fun toolDetail(
         else -> null
       }
     }
-    "app_browser" ->
+
+    "app_browser" -> {
       when (str(args, "action")) {
         "open", "navigate" -> "打开网页"
         "click" -> "点击网页"
@@ -685,14 +1064,20 @@ private fun toolDetail(
         "snapshot", "read", "screenshot" -> "读取页面"
         else -> null
       }
-    "clekk_memory" ->
+    }
+
+    "clekk_memory" -> {
       when (str(args, "action")) {
         "remember" -> "保存"
         "forget" -> "删除"
         "search", "list" -> "查询"
         else -> null
       }
-    else -> null
+    }
+
+    else -> {
+      null
+    }
   }
 }
 
@@ -705,11 +1090,7 @@ private fun OutboxRow(
   Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     MyWords(item.text)
     if (item.status == ChatOutboxStatus.Failed) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("没有发出去", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onRetry) { Text("重发") }
-        TextButton(onClick = onDelete) { Text("删除") }
-      }
+      NotSent(onRetry, onDelete)
     } else {
       Text("连上电脑后发送", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -720,20 +1101,26 @@ private fun OutboxRow(
 private fun Composer(
   viewModel: MainViewModel,
   behind: HazeState,
+  leads: Boolean,
+  flights: SendFlights,
+  deliver: (PhonePost) -> Unit,
+  choosing: Boolean,
+  onChoosing: (Boolean) -> Unit,
 ) {
   val running by viewModel.pendingRunCount.collectAsState()
   val scope = rememberCoroutineScope()
   val app = LocalContext.current.applicationContext as NodeApp
-  val draft = app.pinkieDraft
+  val sessionKey by viewModel.chatSessionKey.collectAsState()
+  val mainKey by viewModel.mainSessionKey.collectAsState()
+  val draft = app.roomDrafts.of(sessionKey, mainKey)
   val input = draft.text
   val attachments = draft.files
   val resolver = app.contentResolver
-  val sessionKey by viewModel.chatSessionKey.collectAsState()
   val messages by viewModel.chatMessages.collectAsState()
   LaunchedEffect(messages) { draft.confirm(messages) }
   // Android may end the app while it is in the background; the words come back with the page.
-  var kept by rememberSaveable { mutableStateOf("") }
-  LaunchedEffect(Unit) {
+  var kept by rememberSaveable(sessionKey) { mutableStateOf("") }
+  LaunchedEffect(draft) {
     if (draft.text.isEmpty()) draft.text = kept
     snapshotFlow { draft.text }.collect { kept = it }
   }
@@ -776,24 +1163,57 @@ private fun Composer(
         }
       }
     }
-  // Not the page's scope: a send must finish, and give the words back, after the page is left.
+  // A photo taken now goes the same way as a picked one.
+  val context = LocalContext.current
+  var shot by rememberSaveable { mutableStateOf("") }
+  val camera =
+    rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+      val uri = shot.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+      if (taken && uri != null) {
+        scope.launch {
+          preparingFiles = true
+          try {
+            draft.add(withContext(Dispatchers.IO) { loadPickedFiles(resolver, listOf(uri)) })
+          } finally {
+            preparingFiles = false
+          }
+        }
+      }
+    }
+  val shoot = {
+    val folder = File(context.cacheDir, "workspace-files/camera").apply { mkdirs() }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", File(folder, "photo-${System.currentTimeMillis()}.jpg"))
+    shot = uri.toString()
+    camera.launch(uri)
+  }
+  // The app declares the camera, so the system's camera page needs the permission too.
+  val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) shoot() }
+  val gateway by viewModel.activeGatewayStableId.collectAsState()
+  val posts = draft.posts.visible(sessionKey, gateway)
+  val sending = posts.any { it.outcome == null }
   val send: () -> Unit = {
-    viewModel.viewModelScope.launch { draft.send(sessionKey, viewModel::sendChatKeeping) }
+    val last = mergePhonePosts(messages, posts).lastOrNull()
+    draft.posts.take(draft, sessionKey, gateway, last?.idempotencyKey ?: last?.id)?.let {
+      flights.launch(it.userKey, it.files.map { file -> file.fileName.orEmpty() })
+      deliver(it)
+    }
   }
   Column(
     modifier =
       Modifier
+        .flightOrigin(flights)
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(28.dp))
-        .border(2.dp, glow, RoundedCornerShape(28.dp))
-        .padding(5.dp),
+        .glass(behind, Radii.card, if (leads) Material.Hero else Material.Card)
+        .then(if (leads) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), Radii.card) else Modifier)
+        .border(2.dp, glow, Radii.card)
+        .padding(horizontal = 7.dp, vertical = 8.dp),
   ) {
-    if (!available) {
+    // With no computer the top bar and the pill above already say so.
+    if (!available && routing != MemoryLoadState.IDLE) {
       val label =
         when (routing) {
           MemoryLoadState.UNSUPPORTED -> "请升级电脑端，或从顶部切换到电脑主对话"
           MemoryLoadState.FAILED -> "无法确认手机记忆 · 轻点重试"
-          MemoryLoadState.IDLE -> "正在等待电脑连接…"
           else -> "正在确认手机记忆…"
         }
       Text(
@@ -806,7 +1226,7 @@ private fun Composer(
         color = LocalGlass.current.inkSoft,
       )
     }
-    AnimatedVisibility(visible = preparingFiles || draft.sending) {
+    AnimatedVisibility(visible = preparingFiles) {
       Row(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -814,62 +1234,99 @@ private fun Composer(
       ) {
         CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp)
         Text(
-          if (preparingFiles) "正在准备附件…" else "正在送往电脑…",
+          "正在准备附件…",
           style = MaterialTheme.typography.labelMedium,
           color = LocalGlass.current.inkSoft,
         )
       }
     }
-    if (attachments.isNotEmpty()) {
-      Row(modifier = Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        attachments.toList().take(3).forEach { file ->
-          InputChip(
-            selected = false,
-            onClick = { draft.remove(file) },
-            shape = CircleShape,
-            label = { Text(file.fileName.takeLast(10), maxLines = 1) },
-            trailingIcon = { Icon(PocketGlyph.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) },
-          )
+    // Sent files stay in the field until their bubble has been measured and lifts off: never a blink between.
+    val kept = remember { mutableListOf<PendingAttachment>() }
+    val waiting = flights.atRest?.attachments == true
+    if (attachments.isNotEmpty() || !waiting) {
+      kept.clear()
+      kept.addAll(attachments)
+    }
+    if (kept.isNotEmpty()) {
+      // Keep the newest print at the trailing edge even as a photo decodes or the
+      // dock changes width. Reversing both preserves the original reading order.
+      val prints = kept.asReversed().toList()
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val (photoWidth, tagWidth) = attachmentWidths(maxWidth)
+        key(prints.first().id) {
+          LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            reverseLayout = true,
+            horizontalArrangement = Arrangement.Start,
+            contentPadding = PaddingValues(horizontal = Space.XS),
+          ) {
+            items(prints, key = { it.id }) { file -> AttachmentPrint(file, photoWidth, tagWidth) { draft.remove(file) } }
+          }
         }
-        if (attachments.size > 3) Text("+${attachments.size - 3}", modifier = Modifier.align(Alignment.CenterVertically))
       }
     }
     Row(verticalAlignment = Alignment.Bottom) {
       val plus = remember { MutableInteractionSource() }
-      var choosing by remember { mutableStateOf(false) }
       Box {
-        IconButton(enabled = !preparingFiles, onClick = { choosing = true }, interactionSource = plus, modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
-        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, shape = Radii.cell, containerColor = LocalGlass.current.base) {
-          for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
-            DropdownMenuItem(
-              text = { Text(label) },
-              onClick = {
-                choosing = false
-                pick.launch(kind)
-              },
-            )
-          }
+        IconButton(enabled = !preparingFiles, onClick = { onChoosing(true) }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
+        DropdownMenu(expanded = choosing, onDismissRequest = { onChoosing(false) }, shape = Radii.paper, containerColor = sheetPaper()) {
+          // Pictures, the camera, then files: the order of the approved sheet.
+          DropdownMenuItem(
+            text = { Text("图片", fontFamily = songti) },
+            onClick = {
+              onChoosing(false)
+              pick.launch("image/*")
+            },
+          )
+          StitchLine(Modifier.padding(horizontal = Space.M))
+          DropdownMenuItem(
+            text = { Text("拍照", fontFamily = songti) },
+            onClick = {
+              onChoosing(false)
+              if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) shoot() else allow.launch(Manifest.permission.CAMERA)
+            },
+          )
+          StitchLine(Modifier.padding(horizontal = Space.M))
+          DropdownMenuItem(
+            text = { Text("文件", fontFamily = songti) },
+            onClick = {
+              onChoosing(false)
+              pick.launch("*/*")
+            },
+          )
         }
       }
       BasicTextField(
         value = input,
         onValueChange = draft::type,
+        onTextLayout = { flights.layout = it },
         maxLines = 6,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
+        modifier =
+          Modifier
+            .weight(1f)
+            .keepHorizontal()
+            .align(Alignment.CenterVertically)
+            .padding(vertical = 12.dp)
+            .holdSourceHeight(flights)
+            .flightOrigin(flights, field = true),
         decorationBox = { field ->
           Box {
-            if (input.isEmpty()) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            if (input.isEmpty() && !flights.lifting) Text("让 Pinkie 做点什么", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             field()
           }
         },
       )
-      val stopping = running > 0 && input.isBlank() && attachments.isEmpty()
-      val ready = available && !preparingFiles && !draft.sending && (input.isNotBlank() || attachments.isNotEmpty())
-      SendButton(stopping = stopping, sending = draft.sending, ready = ready, onSend = send, onStop = viewModel::abortChat)
+      val stopping = (running > 0 || sending) && input.isBlank() && attachments.isEmpty()
+      val ready = available && !preparingFiles && (input.isNotBlank() || attachments.isNotEmpty())
+      SendButton(stopping = stopping, sending = sending, ready = ready, onSend = send, onStop = viewModel::abortChat)
     }
   }
+}
+
+private object QuietPress : HapticFeedback {
+  override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
 /** Pops when there is something to send, pokes on send, turns into a ringed stop while working. */
@@ -882,43 +1339,48 @@ internal fun SendButton(
   onStop: () -> Unit,
 ) {
   val source = remember { MutableInteractionSource() }
+  val colors = LocalGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  // Waiting for words it is still recognisably the main key, only unlit.
+  val unlit = lerp(colors.cell, accent, 0.16f)
+  val lit = stopping || ready || sending
   val poke = rememberPoke(onSend)
   val pop = remember { Animatable(1f) }
   LaunchedEffect(ready) {
-    if (ready) {
+    if (ready && android.animation.ValueAnimator.areAnimatorsEnabled()) {
       pop.snapTo(0.7f)
       pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+    } else {
+      pop.animateTo(1f, Motion.travel(0.001f))
     }
   }
-  Box(contentAlignment = Alignment.Center) {
-    FilledIconButton(
-      onClick = { if (stopping) onStop() else poke.click() },
-      enabled = stopping || ready,
-      interactionSource = source,
-      colors =
-        IconButtonDefaults.filledIconButtonColors(
-          containerColor = LocalGlass.current.primary,
-          contentColor = LocalGlass.current.onPrimary,
-          disabledContainerColor = if (sending) LocalGlass.current.primary else LocalGlass.current.fill,
-          disabledContentColor = if (sending) LocalGlass.current.onPrimary else LocalGlass.current.inkSoft,
-        ),
-      modifier =
-        poke.modifier
-          .size(46.dp)
-          .graphicsLayer {
-            scaleX = pop.value
-            scaleY = pop.value
-          }.jelly(source, down = 0.86f),
-    ) {
-      AnimatedContent(
-        targetState = stopping,
-        transitionSpec = { (scaleIn(initialScale = 0.3f) + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
-        label = "send",
-      ) { stop ->
-        if (stop) Icon(PocketGlyph.Stop, contentDescription = "停止") else Icon(PocketGlyph.ArrowUpward, contentDescription = "发送", modifier = Modifier.size(22.dp))
+  // rememberPoke owns the single send click. Keep the keycap's depth without a second tick.
+  CompositionLocalProvider(LocalHapticFeedback provides QuietPress) {
+    Box(contentAlignment = Alignment.Center) {
+      FilledIconButton(
+        onClick = { if (stopping) onStop() else poke.click() },
+        enabled = stopping || ready,
+        interactionSource = source,
+        colors =
+          IconButtonDefaults.filledIconButtonColors(
+            containerColor = colors.primary,
+            contentColor = colors.onPrimary,
+            disabledContainerColor = if (sending) colors.primary else unlit,
+            disabledContentColor = if (sending) colors.onPrimary else accent,
+          ),
+        modifier =
+          poke.modifier
+            .size(48.dp)
+            .graphicsLayer {
+              scaleX = pop.value
+              scaleY = pop.value
+            }.jelly(source, down = 0.95f)
+            .keycap(source, CircleShape, edge = if (lit) lerp(colors.primary, Color.Black, 0.36f) else paleEdge(), depth = 3.dp),
+      ) {
+        SendGlyph(stopping)
       }
+      // Only drawn, so touches go to the button underneath.
+      if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
     }
-    // Only drawn, so touches go to the button underneath.
-    if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(46.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
   }
 }

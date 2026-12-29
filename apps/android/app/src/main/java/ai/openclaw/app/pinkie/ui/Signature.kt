@@ -53,6 +53,9 @@ internal enum class Signature(
   val busy: Boolean
     get() = this != Name && this != Offline && this != Control && this != Waiting && endingMs == 0L
 
+  val urgent: Boolean
+    get() = this == Waiting || this == Failed
+
   val endingMs: Long
     get() =
       when (this) {
@@ -61,19 +64,6 @@ internal enum class Signature(
         Stopped -> 1930L
         else -> 0L
       }
-
-  // Only the candidate must be stable. Repeated text deltas and tool IDs never restart the pen.
-  fun delayFrom(shown: Signature): Long =
-    when {
-      this == shown || endingMs > 0L || this == Control || this == Waiting -> 0L
-      this == Reply && shown == Thinking -> 0L
-      this == Offline -> 450L
-      shown == Offline || shown == Control || shown == Waiting || shown.endingMs > 0L -> 165L
-      this == Name -> 320L
-      shown == Name -> 220L
-      this == Thinking -> 730L
-      else -> 480L
-    }
 }
 
 internal fun signature(

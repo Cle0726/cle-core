@@ -45,6 +45,44 @@ data class UsageHistory(
 )
 
 @Serializable
+data class TaskPart(
+  val phase: String = "",
+  val totalTokens: Long? = null,
+  val knownTokens: Long? = null,
+)
+
+@Serializable
+data class TaskUsage(
+  val complete: Boolean = false,
+  val totalTokens: Long? = null,
+  val knownTokens: Long? = null,
+  val missing: Int? = null,
+  val parts: List<TaskPart> = emptyList(),
+)
+
+internal fun TaskUsage.caption(): String =
+  when {
+    complete && totalTokens != null -> "$totalTokens tokens"
+    knownTokens != null -> "已记录 $knownTokens tokens（部分统计）"
+    missing == 0 -> "暂无记录"
+    else -> "用量待补齐"
+  }
+
+internal fun TaskPart.caption(): String {
+  val title =
+    when (phase) {
+      "phone" -> "手机处理"
+      "consult" -> "专业咨询"
+      "project" -> "电脑执行"
+      "retry" -> "重试"
+      "summary" -> "整理结果"
+      else -> "其他步骤"
+    }
+  val amount = totalTokens?.let { "$it tokens" } ?: knownTokens?.let { "已记录 $it tokens（部分统计）" } ?: "用量待补齐"
+  return "$title · $amount"
+}
+
+@Serializable
 data class PhoneUsage(
   val calls: Int = 0,
   val peak60s: Int = 0,
@@ -65,6 +103,9 @@ data class PhoneUsage(
   val totalTokens: Long? = null,
   val tokenSource: String? = null,
   val recent: UsageHistory? = null,
+  val taskUsage: TaskUsage? = null,
+  val today: TaskUsage? = null,
+  val last7Days: TaskUsage? = null,
 )
 
 /** Formats reported token counts without ever inventing zeros for unreported fields. */
@@ -106,6 +147,7 @@ class PinkieMemory(
   private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
 ) {
   private companion object {
+    const val LITE_MAIN = "agent:phone:pinkie-phone"
     const val TIMEOUT_MS = 20_000L
     const val CLEAR_CONFIRM = "CLEAR_PHONE_MEMORY"
   }
@@ -155,21 +197,31 @@ class PinkieMemory(
   private val _routing = MutableStateFlow(MemoryLoadState.IDLE)
   val routing: StateFlow<MemoryLoadState> = _routing.asStateFlow()
 
+  // Consult only when starting a chat. Never rewrite an existing key or a draft.
+  private var liteReady = false
+
+  @Synchronized
+  fun newPhoneMain(fallback: String): String = if (liteReady && _routing.value == MemoryLoadState.READY) LITE_MAIN else fallback
+
   @Serializable
   private data class Summary(
     val routing: String = "",
+    val liteSession: String? = null,
   )
 
   suspend fun checkRouting() {
     val host =
       synchronized(this) {
+        liteReady = false
         _routing.value = MemoryLoadState.LOADING
-        hostGeneration
+        ++hostGeneration
       }
+    var lite = false
     val result =
       try {
         val params = buildJsonObject { put("summaryOnly", true) }.toString()
         val reply = json.decodeFromString<Summary>(call("pinkie.phone.memory.list", params))
+        lite = reply.liteSession == LITE_MAIN
         if (reply.routing == "pinkie-phone") MemoryLoadState.READY else MemoryLoadState.UNSUPPORTED
       } catch (e: CancellationException) {
         throw e
@@ -177,7 +229,10 @@ class PinkieMemory(
         if (isUnsupported(e.message)) MemoryLoadState.UNSUPPORTED else MemoryLoadState.FAILED
       }
     synchronized(this) {
-      if (host == hostGeneration) _routing.value = result
+      if (host == hostGeneration) {
+        liteReady = lite && result == MemoryLoadState.READY
+        _routing.value = result
+      }
     }
   }
 
@@ -194,6 +249,7 @@ class PinkieMemory(
     hostGeneration++
     profileEpoch++
     _profile.value = null
+    liteReady = false
     _routing.value = MemoryLoadState.IDLE
     _records.value = emptyList()
     _playbooks.value = emptyList()
