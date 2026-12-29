@@ -9,7 +9,11 @@ const css = readFileSync(join(import.meta.dirname, "997-metre-header-rail.css"),
 
 describe("997-metre-header-rail boot stylesheet", () => {
   it("moves the collapsed rail keys left only while the 目录 key is in the header", () => {
-    const rules = [...css.matchAll(/([^{}]+)\{\s*right:\s*(\d+)px !important;\s*\}/g)];
+    const rules = [
+      ...css.matchAll(
+        /([^{}]+)\{\s*right:\s*calc\(var\(--metre-board-w, 0px\) \+ (\d+)px\) !important;\s*\}/g,
+      ),
+    ];
     expect(rules.map((rule) => rule[2])).toEqual(["120", "165"]);
     for (const [, selector] of rules) {
       expect(selector).toContain('data-laolao-mode="metre"');
