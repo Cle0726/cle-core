@@ -7,6 +7,7 @@ import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
 import ai.openclaw.app.pinkie.roomTime
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,6 +21,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -56,15 +59,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -85,7 +87,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 
 /** What the panel can do; each throws [PinkieException] with words to show. */
 internal class RoomActions(
@@ -133,18 +134,17 @@ internal fun RoomList(panel: RoomPanel) {
   val name: (PinkieRoom) -> String = { roomName(it.key, panel.mainKey, rooms, panel.sessions) }
   val cut = !panel.connected || panel.problem != null
 
-  // The inner edge keeps the sheets' shadows from being cut by the scrolling around the list.
-  Column(Modifier.fillMaxWidth().animateContentSize(Motion.travel()).padding(horizontal = Space.S)) {
+  // Nothing here clips: the sheets and keys lie on the panel with their shadows round them.
+  Column(Modifier.fillMaxWidth()) {
     // The same hand as at the top of the home page.
-    RibbonTitle("panel", points = 32f)
-    Spacer(Modifier.height(Space.M))
+    RibbonTitle("panel", points = 36f)
+    Spacer(Modifier.height(Space.XS))
     MainSheet(panel.mainLine, selected = panel.current == main) {
       RoomGrow.from = null
       panel.open(main)
     }
     if (panel.directMode) {
       NoteSlip("连上电脑后可用子聊天")
-      EmptyEnvelope("直连")
       return@Column
     }
     if (cut) {
@@ -153,34 +153,24 @@ internal fun RoomList(panel: RoomPanel) {
     val live = roomOrder(roomRows(rooms, archived = false, query = query, name = name))
     val kept = roomRows(rooms, archived = true, query = query, name = name)
     if (searching) {
-      Row(Modifier.fillMaxWidth().padding(top = Space.M), verticalAlignment = Alignment.CenterVertically) {
-        val field = remember { FocusRequester() }
-        LaunchedEffect(Unit) { field.requestFocus() }
-        SearchLine(query, "搜索", Modifier.weight(1f).focusRequester(field)) { query = it }
-        TextKey("取消") {
-          query = ""
-          searching = false
-        }
+      RoomSearch(query, onChange = { query = it }) {
+        query = ""
+        searching = false
       }
     } else {
       SectionHead(
         "子聊天",
-        onSearch =
-          if (rooms.isEmpty()) {
-            null
-          } else {
-            {
-              edit = null
-              searching = true
-            }
-          },
+        onSearch = {
+          edit = null
+          searching = true
+        },
       )
     }
     Problem(doing.problem, Modifier.fillMaxWidth())
     val row: @Composable (PinkieRoom) -> Unit = { room ->
       val chosen = edit?.takeIf { it.key == room.key }
       // With something open on it the line comes up off the panel as its own slip.
-      val slip = if (chosen != null) Modifier.padding(vertical = Space.XS).letterPaper().padding(horizontal = Space.M) else Modifier
+      val slip = if (chosen != null) Modifier.padding(top = 6.dp, bottom = Space.S).letterPaper().padding(horizontal = 13.dp) else Modifier
       Column(Modifier.fillMaxWidth().then(slip).animateContentSize(Motion.travel())) {
         if (chosen !is RoomEdit.Rename) {
           RoomRowFace(
@@ -188,7 +178,7 @@ internal fun RoomList(panel: RoomPanel) {
             selected = panel.current == room.key,
             room = room,
             stale = cut,
-            ruled = chosen == null,
+            inSlip = chosen != null,
             onLongClick = {
               haptics.performHapticFeedback(HapticFeedbackType.LongPress)
               doing.clear()
@@ -231,7 +221,7 @@ internal fun RoomList(panel: RoomPanel) {
     if (panel.support == RoomSupport.Yes && !searching && !cut) {
       AnimatedContent(
         targetState = adding,
-        transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
+        transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) },
         label = "add-room",
       ) { naming ->
         if (naming) {
@@ -242,7 +232,7 @@ internal fun RoomList(panel: RoomPanel) {
             }
           }
         } else {
-          PaperKey("＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = Space.M, bottom = Space.S)) {
+          PaperKey("＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = 14.dp, bottom = Space.XS)) {
             doing.clear()
             edit = null
             adding = true
@@ -262,10 +252,18 @@ internal fun RoomList(panel: RoomPanel) {
       }
     }
     if (query.isNotEmpty() && live.isEmpty() && kept.isEmpty()) {
-      EmptyEnvelope("查无", "没有找到")
-    } else if (rooms.isEmpty() && !adding && !cut) {
-      EmptyEnvelope("待寄")
+      Text(
+        "没有找到",
+        Modifier.fillMaxWidth().padding(vertical = 30.dp),
+        fontFamily = songti,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        textAlign = TextAlign.Center,
+        color = LocalGlass.current.inkSoft,
+      )
     }
+    // Room under the last sheet, so the scrolling does not cut its shadow.
+    Spacer(Modifier.height(Space.L))
   }
 }
 
@@ -296,24 +294,20 @@ private fun MainSheet(
     Modifier
       .fillMaxWidth()
       .jelly(source, down = 0.97f)
-      // Deeper than the sheets below: laid downwards, so the scrolling around the list does not cut it.
-      .drawBehind {
-        for (step in 1..6) {
-          val drop = (step * 2).dp.toPx()
-          drawRoundRect(Color(0xFF6E4632).copy(alpha = 0.035f), Offset(0f, drop), size, CornerRadius(Radii.PAPER.toPx()))
-        }
-      }.background(sheetPaper(), Radii.paper)
+      // Higher than every other sheet on the panel.
+      .lift(Radii.paper, Lift.Raised)
+      .background(sheetPaper(), Radii.paper)
       .clip(Radii.paper)
       .semantics { if (selected) contentDescription = "主对话，正在看" }
       .clickable(source, LocalIndication.current, onClick = onClick)
-      .padding(Space.L),
+      .padding(start = 15.dp, end = 15.dp, top = 15.dp, bottom = 14.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text("主对话", Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = colors.ink)
-      if (line != null) Text(roomTime(line.at, System.currentTimeMillis()), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+      Text("主对话", Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = colors.ink)
+      if (line != null) RoomWhen(line.at)
     }
     if (line != null) {
-      Text(line.words, Modifier.padding(top = Space.XS), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+      Text(line.words, Modifier.padding(top = 5.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = colors.inkSoft)
     }
   }
 }
@@ -329,9 +323,9 @@ private fun NoteSlip(
   Row(
     Modifier
       .fillMaxWidth()
-      .padding(top = Space.M)
+      .padding(top = 14.dp)
       .letterPaper()
-      .padding(start = Space.L, end = Space.XS)
+      .padding(start = 14.dp, end = Space.XS)
       .heightIn(min = 48.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -361,7 +355,7 @@ private fun TextKey(
       .padding(horizontal = Space.M),
     contentAlignment = Alignment.Center,
   ) {
-    Text(words, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+    Text(words, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
   }
 }
 
@@ -378,12 +372,12 @@ private fun SectionHead(
   Row(
     Modifier
       .fillMaxWidth()
-      .padding(top = Space.M)
-      .heightIn(min = 44.dp)
-      .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)),
+      .padding(top = Space.L)
+      .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
+      .heightIn(min = 28.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(words, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (quiet) colors.inkSoft else colors.ink)
+    Text(words, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = if (quiet) 14.sp else 15.sp, color = if (quiet) colors.inkSoft else colors.ink)
     Box(
       Modifier
         .padding(start = Space.S)
@@ -392,20 +386,79 @@ private fun SectionHead(
         .background(gold.copy(alpha = 0.5f)),
     )
     if (onSearch != null) {
+      // The glass takes its own size on the line; the finger gets the usual room round it.
       Canvas(
         Modifier
-          .size(44.dp)
+          .padding(start = Space.S)
+          .size(18.dp)
+          .requiredSize(44.dp)
           .clip(CircleShape)
           .semantics { contentDescription = "搜索" }
           .clickable(role = Role.Button, onClick = onSearch)
           .padding(13.dp),
-      ) {
-        val unit = size.width / 18f
-        drawCircle(gold, 5.5f * unit, Offset(7.5f * unit, 7.5f * unit), style = Stroke(1.7f * unit))
-        drawLine(gold, Offset(12f * unit, 12f * unit), Offset(17f * unit, 17f * unit), strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
-      }
+      ) { searchGlass(gold) }
     }
   }
+}
+
+private fun DrawScope.searchGlass(gold: Color) {
+  val unit = size.width / 18f
+  drawCircle(gold, 5.5f * unit, Offset(7.5f * unit, 7.5f * unit), style = Stroke(1.7f * unit))
+  drawLine(gold, Offset(12f * unit, 12f * unit), Offset(17f * unit, 17f * unit), strokeWidth = 1.7f * unit, cap = StrokeCap.Round)
+}
+
+/** The glass, what is being looked for and the way out, all on one gold rule. */
+@Composable
+private fun RoomSearch(
+  value: String,
+  onChange: (String) -> Unit,
+  onClose: () -> Unit,
+) {
+  val gold = stationeryGold()
+  val colors = LocalGlass.current
+  val written = MaterialTheme.typography.bodyLarge.copy(color = colors.ink, fontFamily = songti, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+  val field = remember { FocusRequester() }
+  LaunchedEffect(Unit) { field.requestFocus() }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .padding(top = 14.dp)
+      .heightIn(min = 44.dp)
+      .drawBehind { drawLine(gold, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.5.dp.toPx()) }
+      .padding(horizontal = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Canvas(Modifier.size(17.dp)) { searchGlass(gold) }
+    BasicTextField(
+      value = value,
+      onValueChange = onChange,
+      singleLine = true,
+      textStyle = written,
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+      modifier =
+        Modifier
+          .weight(1f)
+          .padding(start = 9.dp)
+          .focusRequester(field)
+          .semantics { contentDescription = "搜索" },
+      decorationBox = { typed ->
+        Box {
+          if (value.isEmpty()) Text("搜索", style = written, color = colors.inkSoft, maxLines = 1)
+          typed()
+        }
+      },
+    )
+    TextKey("取消", onClose)
+  }
+}
+
+/** When something last happened, at the end of its line. */
+@Composable
+private fun RoomWhen(
+  at: Long,
+  modifier: Modifier = Modifier,
+) {
+  Text(roomTime(at, System.currentTimeMillis()), modifier, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, color = LocalGlass.current.inkSoft)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -416,7 +469,8 @@ private fun RoomRowFace(
   room: PinkieRoom,
   /** The computer is out of reach: what a chat was doing is no longer known. */
   stale: Boolean,
-  ruled: Boolean,
+  /** Lifted onto its own slip with keys under it: no rule, and the slip gives the edges. */
+  inSlip: Boolean,
   onLongClick: () -> Unit,
   onClick: () -> Unit,
 ) {
@@ -431,14 +485,17 @@ private fun RoomRowFace(
       .fillMaxWidth()
       .onGloballyPositioned { place = it.boundsInWindow() }
       .jelly(source, down = 0.975f)
+      .alpha(if (stale) 0.55f else 1f)
       .clip(Radii.paper)
       .background(if (selected) colors.picked else Color.Transparent)
       .drawBehind {
-        if (ruled) {
+        if (!inSlip) {
+          // Half a line up, or the clip takes half of the rule away.
+          val y = size.height - 0.5.dp.toPx()
           drawLine(
             gold.copy(alpha = 0.5f),
-            Offset(0f, size.height),
-            Offset(size.width, size.height),
+            Offset(0f, y),
+            Offset(size.width, y),
             strokeWidth = 1.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
           )
@@ -453,8 +510,8 @@ private fun RoomRowFace(
           onClick()
         },
       ).semantics(mergeDescendants = true) { if (room.unread) contentDescription = "$name，有新回答" }
-      .heightIn(min = 60.dp)
-      .padding(horizontal = Space.XS, vertical = Space.M),
+      .heightIn(min = if (inSlip) 0.dp else 60.dp)
+      .padding(start = if (inSlip) 0.dp else Space.XS, end = if (inSlip) 0.dp else Space.XS, top = 11.dp, bottom = if (inSlip) 0.dp else 11.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -470,22 +527,22 @@ private fun RoomRowFace(
         )
         if (room.unread) Box(Modifier.padding(start = Space.S).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
       }
-      Text(roomTime(room.updatedAt, System.currentTimeMillis()), Modifier.padding(start = Space.M), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+      RoomWhen(room.updatedAt, Modifier.padding(start = Space.M))
     }
     if (label != null || room.last.isNotBlank()) {
-      Row(Modifier.padding(top = Space.XS), verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (label != null) {
           StateMark(room)
           Text(
             label,
-            Modifier.padding(start = Space.XS, end = Space.S),
+            Modifier.padding(horizontal = 7.dp),
             fontFamily = songti,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
             color = if (room.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
           )
         }
-        Text(room.last, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+        Text(room.last, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = colors.inkSoft)
       }
     }
   }
@@ -494,6 +551,7 @@ private fun RoomRowFace(
 /** A breathing drop while it works, a small wax seal while it waits for a yes, a stroke when it failed. */
 @Composable
 private fun StateMark(room: PinkieRoom) {
+  val dark = isSystemInDarkTheme()
   val wax = MaterialTheme.colorScheme.primary
   val error = MaterialTheme.colorScheme.error
   val breath =
@@ -504,20 +562,31 @@ private fun StateMark(room: PinkieRoom) {
     } else {
       0.5f
     }
-  Canvas(Modifier.size(18.dp)) {
-    val unit = size.width / 18f
+  // Wax catches the light from the upper left.
+  val seal =
+    if (dark) {
+      listOf(Color(0xFFF6C6D0), Color(0xFFD98BA0), Color(0xFFB4637A))
+    } else {
+      listOf(Color(0xFFB24A6B), Color(0xFF822744), Color(0xFF561530))
+    }
+  Canvas(Modifier.size(width = 14.dp, height = 18.dp)) {
+    val dp = 1.dp.toPx()
     when {
       room.failed -> {
-        drawLine(error, Offset(9f * unit, 4f * unit), Offset(9f * unit, 10.5f * unit), strokeWidth = 2.2f * unit, cap = StrokeCap.Round)
-        drawCircle(error, 1.3f * unit, Offset(9f * unit, 14f * unit))
+        drawLine(error, Offset(center.x, 4f * dp), Offset(center.x, 10.5f * dp), strokeWidth = 2.2f * dp, cap = StrokeCap.Round)
+        drawCircle(error, 1.3f * dp, Offset(center.x, 14f * dp))
       }
       room.waiting -> {
-        drawCircle(wax, 6.5f * unit)
-        drawCircle(Color.White.copy(alpha = 0.35f), 3.6f * unit, style = Stroke(1.2f * unit))
+        drawCircle(Color(0xFF501428).copy(alpha = 0.25f), 6.5f * dp, center + Offset(0f, dp))
+        drawCircle(
+          Brush.radialGradient(0f to seal[0], 0.55f to seal[1], 1f to seal[2], center = center + Offset(-2f * dp, -2.6f * dp), radius = 10f * dp),
+          6.5f * dp,
+        )
       }
       else -> {
-        drawCircle(wax.copy(alpha = 0.08f + 0.14f * breath), (6f + 3f * breath) * unit)
-        drawCircle(wax, (3.6f + 0.8f * breath) * unit)
+        drawCircle(wax.copy(alpha = 0.04f + 0.08f * breath), (9.5f + 3f * breath) * dp)
+        drawCircle(wax.copy(alpha = 0.10f + 0.12f * breath), (6.5f + 3f * breath) * dp)
+        drawCircle(wax, 4f * dp)
       }
     }
   }
@@ -536,14 +605,29 @@ internal fun PaperKey(
 ) {
   val colors = LocalGlass.current
   val source = remember { MutableInteractionSource() }
-  val face = if (main) MaterialTheme.colorScheme.primary else sheetPaper()
-  val edge = lerp(face, if (main || isSystemInDarkTheme()) Color.Black else stationeryGold(), if (main) 0.36f else 0.5f)
+  val dark = isSystemInDarkTheme()
+  val gold = stationeryGold()
+  // A pale key is a shade lighter than the sheets at night, so it still reads as a key on them.
+  val face =
+    when {
+      main -> MaterialTheme.colorScheme.primary
+      dark -> Color(0xFF57415C)
+      else -> sheetPaper()
+    }
+  val edge =
+    when {
+      main -> lerp(face, Color.Black, 0.36f)
+      dark -> Color(0xFF2A1D2E)
+      else -> lerp(face, gold, 0.55f)
+    }
+  val rim = if (main) Color.Transparent else gold.copy(alpha = if (dark) 0.34f else 0.45f)
   Box(
     modifier
-      .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+      .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
       .jelly(source, down = 0.975f)
       .keycap(source, CircleShape, edge = edge, enabled = enabled, depth = 3.dp)
       .background(face, CircleShape)
+      .border(1.dp, rim, CircleShape)
       .clip(CircleShape)
       .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
       .heightIn(min = height)
@@ -583,7 +667,7 @@ private fun NameLine(
 ) {
   val gold = stationeryGold()
   val colors = LocalGlass.current
-  val written = MaterialTheme.typography.titleMedium.copy(color = colors.ink, fontFamily = songti, fontWeight = FontWeight.Bold)
+  val written = MaterialTheme.typography.titleMedium.copy(color = colors.ink, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 17.sp)
   BasicTextField(
     value = value,
     onValueChange = { onChange(it.take(ROOM_TITLE_MAX)) },
@@ -596,7 +680,7 @@ private fun NameLine(
     decorationBox = { field ->
       Box(
         Modifier
-          .heightIn(min = 48.dp)
+          .heightIn(min = 38.dp)
           .drawBehind { drawLine(gold, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.5.dp.toPx()) },
         contentAlignment = Alignment.CenterStart,
       ) {
@@ -621,12 +705,12 @@ private fun NewRoom(
   Column(
     Modifier
       .fillMaxWidth()
-      .padding(vertical = Space.S)
+      .padding(top = 6.dp, bottom = Space.S)
       .letterPaper()
-      .padding(horizontal = Space.M, vertical = Space.S),
+      .padding(start = 13.dp, end = 13.dp, top = Space.M, bottom = 9.dp),
   ) {
     NameLine(title, Modifier.focusRequester(field), onDone = send) { title = it }
-    Row(Modifier.padding(top = Space.M, bottom = Space.XS), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+    Row(Modifier.padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
       SlipKey("取消", Modifier.weight(1f), enabled = !busy, onClick = onCancel)
       SlipKey("开", Modifier.weight(1f), main = true, enabled = title.isNotBlank() && !busy, onClick = send)
     }
@@ -644,7 +728,13 @@ private fun RoomEditor(
   onArchive: () -> Unit,
   onDelete: () -> Unit,
 ) {
-  Column(Modifier.fillMaxWidth().padding(top = Space.XS, bottom = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+  val top =
+    when (edit) {
+      is RoomEdit.Choose -> 11.dp
+      is RoomEdit.Rename -> Space.M
+      is RoomEdit.Delete -> 10.dp
+    }
+  Column(Modifier.fillMaxWidth().padding(top = top, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
     when (edit) {
       is RoomEdit.Choose ->
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
@@ -660,7 +750,7 @@ private fun RoomEditor(
         val changed = name.isNotBlank() && name.trim() != title
         val save = { if (changed && !busy) onRename(name.trim()) }
         NameLine(name, Modifier.focusRequester(field), onDone = save) { name = it }
-        Row(Modifier.padding(top = Space.XS), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
           SlipKey("取消", Modifier.weight(1f), enabled = !busy) { onEdit(null) }
           SlipKey("保存", Modifier.weight(1f), main = true, enabled = changed && !busy, onClick = save)
         }
@@ -672,34 +762,6 @@ private fun RoomEditor(
           SlipKey("删除", Modifier.weight(1f), main = true, enabled = !busy, onClick = onDelete)
         }
       }
-    }
-  }
-}
-
-/** Where there is nothing to list: a pale envelope with its postmark, and at most a word under it. */
-@Composable
-private fun EmptyEnvelope(
-  mark: String,
-  words: String? = null,
-) {
-  val gold = stationeryGold()
-  Column(Modifier.fillMaxWidth().padding(top = Space.XL), horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(Modifier.size(width = 190.dp, height = 124.dp)) {
-      Canvas(Modifier.size(width = 164.dp, height = 104.dp).align(Alignment.BottomStart)) {
-        val line = Stroke(width = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
-        val ink = gold.copy(alpha = 0.6f)
-        drawRoundRect(ink, cornerRadius = CornerRadius(6.dp.toPx()), style = line)
-        val flap = Path()
-        flap.moveTo(0f, 0f)
-        flap.lineTo(size.width / 2f, size.height * 0.56f)
-        flap.lineTo(size.width, 0f)
-        drawPath(flap, ink, style = line)
-      }
-      val today = LocalDate.now()
-      Postmark("${today.monthValue}·${today.dayOfMonth}", mark, Modifier.align(Alignment.TopEnd).alpha(0.75f))
-    }
-    if (words != null) {
-      Text(words, Modifier.padding(top = Space.M), fontFamily = songti, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = LocalGlass.current.inkSoft)
     }
   }
 }

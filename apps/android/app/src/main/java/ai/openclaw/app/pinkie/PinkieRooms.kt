@@ -199,30 +199,25 @@ fun plainUnknownRooms(
   }
 }
 
-/** "刚刚", "5 分钟", "3 小时", "昨天", then the date. */
+/** The time today, then "昨天", the weekday within a week, and the date before that. */
 fun roomTime(
   at: Long,
   now: Long,
   zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ): String {
   if (at <= 0) return ""
-  val gone = (now - at).coerceAtLeast(0)
-  val day =
-    java.time.Instant
-      .ofEpochMilli(at)
-      .atZone(zone)
-      .toLocalDate()
+  val then = java.time.Instant.ofEpochMilli(at).atZone(zone)
+  val day = then.toLocalDate()
   val today =
     java.time.Instant
       .ofEpochMilli(now)
       .atZone(zone)
       .toLocalDate()
   return when {
-    gone < 60_000 -> "刚刚"
-    gone < 3_600_000 -> "${gone / 60_000} 分钟"
-    day == today -> "${gone / 3_600_000} 小时"
+    !day.isBefore(today) -> "${then.hour}:${then.minute.toString().padStart(2, '0')}"
     day == today.minusDays(1) -> "昨天"
-    else -> "${day.monthValue}月${day.dayOfMonth}日"
+    day.isAfter(today.minusDays(7)) -> "周${"一二三四五六日"[day.dayOfWeek.value - 1]}"
+    else -> "${day.monthValue} 月 ${day.dayOfMonth} 日"
   }
 }
 

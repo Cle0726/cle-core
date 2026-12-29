@@ -114,10 +114,12 @@ class PinkieRoomsTest {
   @Test
   fun timesReadShort() {
     val zone = ZoneId.of("UTC")
+    // 2027-01-15 08:00 UTC, a Friday.
     val now = 1_800_000_000_000L
-    assertEquals("刚刚", roomTime(now - 10_000, now, zone))
-    assertEquals("5 分钟", roomTime(now - 300_000, now, zone))
+    assertEquals("7:55", roomTime(now - 300_000, now, zone))
     assertEquals("昨天", roomTime(now - 86_400_000, now, zone))
+    assertEquals("周六", roomTime(now - 6 * 86_400_000, now, zone))
+    assertEquals("1 月 8 日", roomTime(now - 7 * 86_400_000, now, zone))
     assertEquals("", roomTime(0, now, zone))
   }
 }

@@ -5,6 +5,7 @@ import ai.openclaw.app.pinkie.PinkieRoom
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,7 +47,7 @@ internal fun RoomEmpty(
     modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = 28.dp, vertical = Space.M)
+      .padding(start = 28.dp, end = 28.dp, top = 22.dp, bottom = Space.XL)
       .letterPaper(airmail = true)
       .padding(start = 22.dp, end = 22.dp, top = 30.dp, bottom = 20.dp),
   ) {
@@ -62,7 +63,8 @@ internal fun RoomEmpty(
       )
       if (room.createdAt > 0) {
         val day = Instant.ofEpochMilli(room.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        Postmark("${day.monthValue}·${day.dayOfMonth}", "开启", Modifier.alpha(0.8f))
+        // Stuck nearer the corner than the words are.
+        Postmark("${day.monthValue}·${day.dayOfMonth}", "开启", Modifier.offset(x = 10.dp, y = (-8).dp).alpha(0.8f))
       }
     }
     // Ruled like writing paper: what it was opened for is written on the lines, or they wait empty.
@@ -70,7 +72,7 @@ internal fun RoomEmpty(
       room.about,
       Modifier
         .fillMaxWidth()
-        .padding(top = Space.M)
+        .padding(top = 14.dp)
         .drawBehind {
           val step = line.toPx()
           var y = step - 1.dp.toPx()
