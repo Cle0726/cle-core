@@ -13,6 +13,7 @@ import {
   type ArtifactPreview,
 } from "./artifact-output-preview.ts";
 import { extras, sources } from "./artifact-extensions.ts";
+import { artifactFrameBridge } from "./artifact-frame-bridge.ts";
 import { COMPOSER, describePick, prefillComposer, startPick } from "./artifact-pick.ts";
 import { createWorkBar, type WorkBarHandle } from "./chat-work-bar.ts";
 
@@ -437,10 +438,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       if (position) {
         // The sandbox stays opaque. Accept only bounded scroll offset and boolean nav
         // flags from this particular frame, never a path, command, or external navigation.
-        const y = Math.max(0, Math.min(10000000, Number(position.scroll) || 0));
-        frame.srcdoc =
-          data +
-          `<script>(function(){var i=0,m=0,h=false;function r(){parent.postMessage({pinkieNav:{back:i>0,forward:i<m}},'*');}addEventListener('load',function(){scrollTo(0,${y});r();});addEventListener('scroll',function(){parent.postMessage({pinkieScroll:scrollY},'*');},{passive:true});addEventListener('hashchange',function(){if(!h){i+=1;m=i;}h=false;r();});addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data&&e.data.pinkieHistory;if(d===-1&&i>0){i-=1;h=true;history.back();r();}else if(d===1&&i<m){i+=1;h=true;history.forward();r();}});})();</script>`;
+        frame.srcdoc = data + artifactFrameBridge(position.scroll ?? 0);
         window.addEventListener(
           "message",
           (event) => {
