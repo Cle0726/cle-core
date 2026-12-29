@@ -139,8 +139,17 @@ final class TimetableFlowTests: XCTestCase {
         XCTAssertTrue(there, "没有提醒：\(text)")
     }
 
-    /// How often the stand-in model has been asked.
+    /// How often the stand-in model has been asked. A request the stand-in drops is asked again.
     private func asked() -> Int {
+        for _ in 0..<3 {
+            let count = self.askedOnce()
+            if count >= 0 { return count }
+            sleep(2)
+        }
+        return -1
+    }
+
+    private func askedOnce() -> Int {
         let sent = self.expectation(description: "count")
         let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
         line.start(queue: .global())
