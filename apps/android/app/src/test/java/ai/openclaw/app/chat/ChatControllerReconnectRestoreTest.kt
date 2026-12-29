@@ -25,7 +25,9 @@ import org.junit.Test
 class ChatControllerReconnectRestoreTest {
   private val json = Json { ignoreUnknownKeys = true }
 
-  private fun TestScope.newController(gateway: ScriptedGateway): ChatController = ChatController(scope = this, json = json, requestGateway = gateway::request)
+  // A run the computer keeps reporting is waited for without end, so the controller lives in the background
+  // scope: it stops with the test instead of being run until nothing is left to do.
+  private fun TestScope.newController(gateway: ScriptedGateway): ChatController = ChatController(scope = backgroundScope, json = json, requestGateway = gateway::request)
 
   private val userTurn = ReplayHistoryMessage("user", "keep working", 1_000)
 
