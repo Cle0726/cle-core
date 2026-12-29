@@ -1,0 +1,197 @@
+package ai.openclaw.app.pinkie.ui
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// One way of moving for the whole app. The system's animator scale still applies to all of it.
+internal object Motion {
+  /** Anything that travels: pages, sheets, cards. It arrives once, without a wobble. */
+  fun <T> travel(threshold: T? = null): FiniteAnimationSpec<T> = spring(dampingRatio = 0.88f, stiffness = 380f, visibilityThreshold = threshold)
+
+  /** Out of the thing that was tapped, and back into it: a touch livelier going than coming home. */
+  fun grow(back: Boolean): FiniteAnimationSpec<Float> = spring(dampingRatio = if (back) 0.95f else 0.8f, stiffness = if (back) 420f else 340f, visibilityThreshold = 0.001f)
+
+  /** Anything that only changes how solid it is. */
+  fun <T> fade(): FiniteAnimationSpec<T> = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+}
+
+/** Long enough for a leaving sheet to be gone. */
+private const val LEAVE_MS = 600L
+
+/** True inside a sheet that has been closed and is on its way out. */
+internal val LocalLeaving = compositionLocalOf { false }
+
+/**
+ * Keeps what was shown long enough to leave: whoever closes it, by a button or by moving on to
+ * another, the old one goes out the way it came instead of vanishing.
+ */
+@Composable
+internal fun <T : Any> Presence(
+  target: T?,
+  content: @Composable (T) -> Unit,
+) {
+  val held = remember { mutableStateListOf<T>() }
+  LaunchedEffect(target) {
+    if (target != null) {
+      held.remove(target)
+      held.add(target)
+    }
+  }
+  // The new one is drawn in the same frame, on top of whatever is still leaving.
+  val drawn = if (target != null && target !in held) held + target else held.toList()
+  drawn.forEach { item ->
+    key(item) {
+      val leaving = item != target
+      LaunchedEffect(leaving) {
+        if (leaving) {
+          delay(LEAVE_MS)
+          held.remove(item)
+        }
+      }
+      CompositionLocalProvider(LocalLeaving provides leaving) { content(item) }
+    }
+  }
+}
+
+/**
+ * Pages lie on top of each other: the new one slides in while the one underneath gives way and dims,
+ * and going back is the same movement in reverse, under the finger when the system back gesture is used.
+ */
+@Composable
+internal fun <T : Any> PageStack(
+  page: T?,
+  onBack: () -> Unit,
+  under: @Composable () -> Unit,
+  over: @Composable (T) -> Unit,
+) {
+  val shown = remember { Animatable(if (page != null) 1f else 0f) }
+  var held by remember { mutableStateOf(page) }
+  val current = page ?: held
+  val back by rememberUpdatedState(onBack)
+  val scope = rememberCoroutineScope()
+  LaunchedEffect(page) {
+    if (page != null) {
+      held = page
+      shown.animateTo(1f, Motion.travel(0.001f))
+    } else {
+      shown.animateTo(0f, Motion.travel(0.001f))
+      held = null
+    }
+  }
+  Box(Modifier.fillMaxSize()) {
+    val dim = shown.value.coerceIn(0f, 1f)
+    Box(
+      Modifier
+        .fillMaxSize()
+        .then(
+          if (current != null || dim > 0.001f) {
+            Modifier
+              .graphicsLayer { translationX = -size.width * 0.24f * shown.value }
+              .drawWithContent {
+                drawContent()
+                if (dim > 0f) drawRect(Color.Black.copy(alpha = 0.16f * dim))
+              }
+          } else {
+            Modifier
+          },
+        ).then(if (page != null) Modifier.clearAndSetSemantics {} else Modifier),
+    ) { under() }
+    if (current != null) {
+      // Registered before the page's own handlers, so those still come first.
+      PredictiveBackHandler(enabled = page != null) { events ->
+        try {
+          events.collect { shown.snapTo(1f - it.progress * 0.5f) }
+          back()
+        } catch (err: CancellationException) {
+          scope.launch { shown.animateTo(1f, Motion.travel(0.001f)) }
+          throw err
+        }
+      }
+      Box(
+        Modifier
+          .fillMaxSize()
+          .graphicsLayer { translationX = size.width * (1f - shown.value) }
+          // Nothing underneath can be touched through the page.
+          .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+      ) { over(current) }
+    }
+  }
+}
+
+/** Something that comes and goes above the composer without making its neighbours jump. */
+@Composable
+internal fun <T : Any> Arrival(
+  value: T?,
+  modifier: Modifier = Modifier,
+  identity: (T) -> Any = { it },
+  content: @Composable (T) -> Unit,
+) {
+  // What is leaving still shows what it was.
+  val last = remember { arrayOfNulls<Any>(1) }
+  if (value != null) last[0] = value
+  AnimatedVisibility(
+    visible = value != null,
+    modifier = modifier,
+    enter = expandVertically(Motion.travel(), expandFrom = Alignment.Top) + fadeIn(Motion.fade()),
+    exit = shrinkVertically(Motion.travel(), shrinkTowards = Alignment.Top) + fadeOut(Motion.fade()),
+  ) {
+    @Suppress("UNCHECKED_CAST")
+    val shown = value ?: last[0] as? T
+    if (shown != null) {
+      AnimatedContent(
+        targetState = shown,
+        contentKey = identity,
+        transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) },
+        label = "arrival",
+      ) { content(it) }
+    }
+  }
+}
+
+/**
+ * Kept as a no-op because wrapping the full-screen message list in CompositingStrategy.Offscreen
+ * with BlendMode.DstIn triggers SwiftShader Vulkan crashes under night mode and live animations.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun Modifier.fadeEdges(
+  topClear: Dp,
+  topFade: Dp,
+  bottom: Dp,
+): Modifier = this

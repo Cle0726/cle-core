@@ -578,6 +578,7 @@ fun ChatCodeBlock(
   language: String?,
   isComplete: Boolean = true,
 ) {
+  val paper = LocalChatPaper.current
   val display = code.trimEnd()
   // Token colors come from the theme's code palette so light/dark both keep readable contrast.
   val palette = MobileColorsAccessor.current
@@ -596,23 +597,24 @@ fun ChatCodeBlock(
     }
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = mobileCodeBg,
-    border = BorderStroke(1.dp, mobileCodeBorder),
+    color = paper?.code ?: mobileCodeBg,
+    border = if (paper == null) BorderStroke(1.dp, mobileCodeBorder) else null,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val inset = if (paper == null) Modifier.padding(horizontal = 10.dp, vertical = 8.dp) else Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+    Column(modifier = inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
       if (!language.isNullOrBlank()) {
         Text(
           text = language.uppercase(Locale.US),
           style = mobileCaption2.copy(letterSpacing = 0.4.sp),
-          color = mobileTextSecondary,
+          color = paper?.ink ?: mobileTextSecondary,
         )
       }
       Text(
         text = highlighted,
         fontFamily = FontFamily.Monospace,
         style = mobileCallout,
-        color = mobileCodeText,
+        color = paper?.ink ?: mobileCodeText,
       )
     }
   }

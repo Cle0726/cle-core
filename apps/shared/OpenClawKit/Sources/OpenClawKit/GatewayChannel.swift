@@ -277,7 +277,7 @@ public actor GatewayChannelActor {
     // Remote gateways (tailscale/wan) can take longer to deliver connect.challenge.
     // Connect now requires this nonce before we send device-auth.
     private let connectTimeoutSeconds: Double = 30
-    private let connectChallengeTimeoutSeconds: Double = 6.0
+    private let connectChallengeTimeoutSeconds: Double = 10.0
     // Some networks will silently drop idle TCP/TLS flows around ~30s. The gateway tick is server->client,
     // but NATs/proxies often require outbound traffic to keep the connection alive.
     private let keepaliveIntervalSeconds: Double = 15.0
@@ -1048,6 +1048,8 @@ public actor GatewayChannelActor {
             self.logger.error("gateway decode failed")
             return
         }
+        // Any frame proves the line works; on a slow network ticks queue behind large answers.
+        self.lastTick = Date()
         switch frame {
         case let .res(res):
             let id = res.id
@@ -1062,7 +1064,6 @@ public actor GatewayChannelActor {
                 }
                 self.lastSeq = seq
             }
-            if evt.event == "tick" { self.lastTick = Date() }
             await self.pushHandler?(.event(evt))
         default:
             break
@@ -1121,7 +1122,7 @@ public actor GatewayChannelActor {
     }
 
     private func watchTicks() async {
-        let tolerance = self.tickIntervalMs * 2
+        let tolerance = self.tickIntervalMs * 3
         while self.connected {
             guard await self.sleepUnlessCancelled(nanoseconds: UInt64(tolerance * 1_000_000)) else { return }
             guard self.connected else { return }

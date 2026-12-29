@@ -4,29 +4,25 @@ import ai.openclaw.app.R
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieMembership
 import ai.openclaw.app.pinkie.PinkiePlan
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,23 +41,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -71,43 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.math.max
-
-/** The website's print look: cream paper, deep rose, fine double rules. */
-@Immutable
-private data class PaperColors(
-  val ink: Color,
-  val soft: Color,
-  val rule: Color,
-  val rule2: Color,
-  val rose: Color,
-  val roseInk: Color,
-  val wash: Color,
-  val onRose: Color,
-)
-
-/** The website's print look, in the app's own colours. */
-@Composable
-private fun paperColors(): PaperColors {
-  val colors = LocalGlass.current
-  val accent = MaterialTheme.colorScheme.primary
-  return PaperColors(
-    ink = colors.ink,
-    soft = colors.inkSoft,
-    rule = colors.hairline,
-    rule2 = colors.inkSoft.copy(alpha = 0.45f),
-    rose = colors.primary,
-    roseInk = accent,
-    wash = accent.copy(alpha = 0.06f),
-    onRose = colors.onPrimary,
-  )
-}
+import java.time.format.DateTimeFormatter
 
 /** The same italic serif the website uses; Latin only, so Chinese falls back to the system serif. */
 internal val cormorant = FontFamily(Font(R.font.pinkie_cormorant_italic, FontWeight.Medium, FontStyle.Italic))
@@ -128,229 +88,253 @@ private fun dates(member: PinkieMembership): String =
     member.expiresAt?.let { "${shortDate(it)}到期" },
   ).joinToString(" · ")
 
-@Composable
-private fun UsageBar(
-  usedPercent: Int,
-  track: Color,
-  fill: Color,
-  height: Dp = 6.dp,
-  shape: Shape = CircleShape,
-) {
-  val share = usedPercent.coerceIn(0, 100) / 100f
-  Box(
-    Modifier
-      .fillMaxWidth()
-      .height(height)
-      .clip(shape)
-      .background(track)
-      .semantics {
-        contentDescription = "本周用量"
-        progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
-      },
-  ) {
-    Box(Modifier.fillMaxHeight().fillMaxWidth(share).background(fill))
-  }
-}
-
-/** What the account menu shows: the tier, this week's usage and the way to the plans page. */
-@Composable
-internal fun MembershipCell(
-  member: PinkieMembership,
-  onUpgrade: () -> Unit,
-) {
-  val colors = LocalGlass.current
-  GlassGroup {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(member.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Box(
-          Modifier
-            .clip(CircleShape)
-            .background(colors.primary)
-            .clickable(role = Role.Button, onClick = onUpgrade)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-        ) {
-          Text("升级", color = colors.onPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        }
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(usageText(member.usedPercent), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(dates(member), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
-      }
-      UsageBar(member.usedPercent, track = colors.line, fill = MaterialTheme.colorScheme.primary)
-    }
-  }
-}
-
 /** From four fifths on, a line above the composer says where the week stands. */
 @Composable
 internal fun UsageNotice(
   member: PinkieMembership,
   behind: HazeState,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
-  if (member.usedPercent < 80) return
-  Text(
-    "${usageText(member.usedPercent)} · 查看档位",
-    style = MaterialTheme.typography.labelLarge,
-    color = if (member.usedPercent >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.ink,
-    modifier =
-      Modifier
-        .glass(behind, CircleShape)
-        .clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 9.dp),
-  )
+  Arrival(member.usedPercent.takeIf { it >= 80 }, Modifier.onPage(HomeTab.CHAT), identity = { it >= 100 }) { used ->
+    Text(
+      "${usageText(used)} · 查看档位",
+      style = MaterialTheme.typography.labelMedium,
+      color = if (used >= 100) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft,
+      modifier =
+        Modifier
+          .glass(behind, CircleShape, Material.Veil)
+          .letterEntry(onClick)
+          .padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+  }
 }
 
-/** The four tiers, on their own page. Nothing is sold here: a tier is opened with a code. */
 @Composable
-internal fun PlansScreen(
-  member: PinkieMembership,
-  link: PinkieLink,
+internal fun Modifier.letterEntry(open: (GrowFrom) -> Unit): Modifier {
+  var rect by remember { mutableStateOf(Rect.Zero) }
+  val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
+  val press = remember { MutableInteractionSource() }
+  return onGloballyPositioned { rect = it.boundsInWindow() }
+    .jelly(press, down = 0.97f)
+    .clickable(press, null, role = Role.Button) { open(GrowFrom(rect, corner)) }
+}
+
+@Composable
+internal fun LetterHeader(
+  title: String,
+  english: String,
+  pull: SheetPull?,
   onClose: () -> Unit,
 ) {
-  BackHandler(onBack = onClose)
-  val paper = paperColors()
+  val drag =
+    if (pull == null) {
+      Modifier
+    } else {
+      Modifier.draggable(rememberDraggableState { pull.drag(it) }, Orientation.Vertical, onDragStopped = { pull.settle(it) })
+    }
+  Row(drag.fillMaxWidth().padding(vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
+    RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", rememberHazeState(), onClick = onClose)
+    PageTitle(title, english, Modifier.weight(1f).padding(horizontal = Space.M))
+  }
+}
+
+internal fun modelHighlight(
+  models: List<String>,
+  previous: List<String>,
+): String {
+  val names = models.filterNot { it.isBlank() || it.endsWith("全部") }.distinct()
+  val added = names.filterNot { it in previous }
+  return when {
+    previous.isNotEmpty() && added.isNotEmpty() -> "多了 " + added.take(2).joinToString("、")
+    names.isNotEmpty() -> names.take(2).joinToString("、")
+    else -> models.firstOrNull { it.isNotBlank() } ?: "暂无模型"
+  }
+}
+
+@Composable
+internal fun PlansScreen(
+  member: PinkieMembership?,
+  link: PinkieLink,
+  pull: SheetPull,
+  onClose: () -> Unit,
+) {
+  val colors = LocalGlass.current
   val action = rememberAction()
-  var code by rememberSaveable { mutableStateOf("") }
+  var code by remember { mutableStateOf("") }
   var note by remember { mutableStateOf<String?>(null) }
-  val field = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
   val redeem = {
     val typed = code.trim()
-    note = if (typed.isEmpty()) "请填写兑换码。" else null
+    note = if (typed.isEmpty()) "请填写兑换码" else null
     if (typed.isNotEmpty()) {
+      keyboard?.hide()
       action.run {
         link.redeem(typed)
         code = ""
-        note = "已开通 ${link.membership.value?.name.orEmpty()}。"
+        note = "已开通 " +
+          link.membership.value
+            ?.name
+            .orEmpty()
       }
     }
   }
-  Column(
-    modifier =
+  Backdrop {
+    Column(
       Modifier
         .fillMaxSize()
-        .background(Brush.verticalGradient(PinkieSkin.light.stops(isSystemInDarkTheme())))
-        // Taps must not reach the conversation underneath.
-        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         .statusBarsPadding()
         .navigationBarsPadding()
-        .imePadding(),
-  ) {
-    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        PlansHeader(member, paper, onClose)
-        val most = max(2, member.plans.maxOfOrNull { it.times } ?: 2)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          member.plans.forEach { plan ->
-            PlanRow(plan = plan, current = plan.id == member.plan, most = most, paper = paper) {
-              field.requestFocus()
-              keyboard?.show()
+        .imePadding()
+        .padding(horizontal = Space.L),
+    ) {
+      LetterHeader("会员", "Member", pull, onClose)
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        if (member == null) {
+          if (action.busy) {
+            PageSkeleton()
+          } else {
+            Column(Modifier.fillMaxWidth().letterPaper().padding(Space.XL), horizontalAlignment = Alignment.CenterHorizontally) {
+              Postmark("?", "会籍")
+              Text("没读到会员信息", Modifier.padding(Space.L), fontFamily = songti, color = colors.ink)
+              QuietPill("重试", Modifier.fillMaxWidth(0.7f)) { action.run { link.refreshMembership() } }
             }
           }
+        } else {
+          MembershipCard(member)
+          Spacer(Modifier.height(Space.M))
+          member.plans.forEachIndexed { index, plan ->
+            PlanTicket(
+              plan,
+              plan.id == member.plan,
+              member.plans
+                .getOrNull(index - 1)
+                ?.models
+                .orEmpty(),
+            )
+          }
+          if (member.plans.isEmpty()) QuietPill("刷新档位", Modifier.fillMaxWidth(), busy = action.busy) { action.run { link.refreshMembership() } }
         }
       }
-    }
-    Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      (action.problem ?: note)?.let {
-        Text(it, color = paper.roseInk, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+      Text(
+        action.problem ?: note ?: "用兑换码开通",
+        Modifier.fillMaxWidth().padding(vertical = Space.S),
+        color = if (action.problem != null) MaterialTheme.colorScheme.error else colors.inkSoft,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
+      )
+      Row(Modifier.padding(bottom = Space.M).fillMaxWidth().letterPaper(), verticalAlignment = Alignment.CenterVertically) {
+        Text("兑换码", Modifier.padding(horizontal = Space.M), fontFamily = songti, color = colors.ink)
+        Perforation()
+        BasicTextField(
+          value = code,
+          onValueChange = {
+            code = it.take(40)
+            action.clear()
+            note = null
+          },
+          enabled = !action.busy,
+          singleLine = true,
+          textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink),
+          cursorBrush = SolidColor(colors.primary),
+          keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+          keyboardActions = KeyboardActions(onDone = { redeem() }),
+          modifier = Modifier.weight(1f).semantics { contentDescription = "输入兑换码" }.padding(Space.M),
+          decorationBox = { inner ->
+            Box {
+              if (code.isEmpty()) Text("PINKIE-····", color = colors.inkSoft, maxLines = 1)
+              inner()
+            }
+          },
+        )
+        SealButton(if (action.busy) "稍候" else "兑换", "兑换", !action.busy, onClick = redeem)
       }
-      RedeemTicket(code = code, onCode = { code = it.take(40) }, paper = paper, field = field, enabled = !action.busy, onRedeem = redeem)
     }
   }
 }
 
 @Composable
-private fun PlansHeader(
-  member: PinkieMembership,
-  paper: PaperColors,
-  onClose: () -> Unit,
-) {
-  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Diamond(paper.soft, 6.dp)
-        Text("会员", color = paper.soft, fontSize = 12.sp, letterSpacing = 4.sp)
-        Box(Modifier.width(30.dp).height(1.dp).background(paper.rule2))
-      }
-      Text("四种档位", color = paper.ink, fontSize = 27.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
-      Text(listOf(usageText(member.usedPercent), dates(member)).filter { it.isNotEmpty() }.joinToString(" · "), color = paper.soft, fontSize = 13.sp)
-      UsageBar(member.usedPercent, track = paper.rule, fill = paper.roseInk, height = 4.dp, shape = RectangleShape)
-    }
-    Box(
-      modifier =
-        Modifier
-          .size(36.dp)
-          .clip(CircleShape)
-          .border(1.dp, paper.rule, CircleShape)
-          .clickable(role = Role.Button, onClick = onClose)
-          .semantics { contentDescription = "关闭" },
-      contentAlignment = Alignment.Center,
-    ) { Text("✕", color = paper.ink, fontSize = 14.sp) }
+private fun Perforation() {
+  val gold = stationeryGold()
+  Canvas(Modifier.width(1.dp).height(68.dp)) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+    drawLine(gold, Offset.Zero, Offset(0f, size.height), strokeWidth = 1.dp.toPx(), pathEffect = dash)
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlanRow(
+private fun MembershipCard(member: PinkieMembership) {
+  val colors = LocalGlass.current
+  val gold = stationeryGold()
+  val out = member.usedPercent >= 100
+  val reset = member.resetsAt?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .letterPaper()
+      .border(1.dp, gold, Radii.paper)
+      .padding(6.dp)
+      .border(1.dp, gold.copy(alpha = 0.45f), Radii.paper)
+      .padding(Space.L),
+    verticalArrangement = Arrangement.spacedBy(Space.XS),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+        Text(if (out) "本周用完了" else "会籍", color = colors.inkSoft, style = MaterialTheme.typography.labelLarge)
+        val recovery = reset?.format(DateTimeFormatter.ofPattern("M 月 d 日 HH:mm"))
+        Text(if (out && recovery != null) recovery else member.name, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = if (out) 28.sp else 34.sp, color = if (out) colors.primary else colors.ink)
+      }
+      if (!out && reset != null) Postmark(reset.format(DateTimeFormatter.ofPattern("M·d")), "重置")
+    }
+    val caption =
+      when {
+        !out -> member.usedPercent.toString() + "%  本周用量"
+        reset != null -> "恢复 · " + member.name
+        else -> "本周用量已用完"
+      }
+    Text(caption, fontFamily = songti, fontSize = 20.sp, color = colors.primary)
+    RibbonProgress(member.usedPercent)
+    if (dates(member).isNotBlank()) Text(dates(member), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+  }
+}
+
+@Composable
+private fun PlanTicket(
   plan: PinkiePlan,
   current: Boolean,
-  most: Int,
-  paper: PaperColors,
-  onBuy: () -> Unit,
+  earlier: List<String>,
 ) {
-  Column(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clip(Radii.card)
-        .background(LocalGlass.current.cell.copy(alpha = 0.82f))
-        .background(Brush.linearGradient(listOf(if (current) paper.wash else Color.Transparent, Color.Transparent)))
-        .border(1.dp, if (current) paper.roseInk else paper.rule, Radii.card)
-        .padding(horizontal = 18.dp, vertical = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+  var expanded by rememberSaveable(plan.id) { mutableStateOf(false) }
+  val colors = LocalGlass.current
+  val press = remember { MutableInteractionSource() }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .jelly(press, down = 0.97f)
+      .letterPaper()
+      .then(if (current) Modifier.border(1.dp, colors.primary, Radii.paper) else Modifier)
+      .clickable(press, null, role = Role.Button) { expanded = !expanded }
+      .animateContentSize()
+      .padding(vertical = Space.XS),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      if (plan.id == "free") {
-        Text(plan.name, color = paper.ink, fontSize = 26.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
-      } else {
-        Text(plan.name, modifier = Modifier.weight(1f, fill = false), color = paper.ink, fontSize = 36.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
-      }
-      Spacer(Modifier.weight(1f))
-      Column(horizontalAlignment = Alignment.End) {
-        Text("×${plan.times}", color = paper.ink, fontSize = 32.sp, fontFamily = cormorant, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
-        Text(if (plan.id == "free") "基础用量" else "免费档的 ${plan.times} 倍用量", color = paper.soft, fontSize = 12.sp)
-      }
+    Column(Modifier.width(82.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      Text("×" + plan.times, color = colors.primary, fontFamily = songti, fontSize = 22.sp)
+      Text("用量", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
     }
-    Scale(share = planShare(plan.times, most), color = if (current) paper.roseInk else paper.soft, base = paper.rule2)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      plan.models.forEach { model ->
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Diamond(paper.rule2, 4.dp)
-          Text(model, color = paper.soft, fontSize = 13.sp)
-        }
+    Perforation()
+    Column(Modifier.weight(1f).padding(Space.M)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(plan.name, Modifier.weight(1f), fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.ink)
+        if (current) Text("当前", Modifier.rotate(-8f).border(1.dp, colors.primary, Radii.paper).padding(Space.XS), style = MaterialTheme.typography.bodySmall, color = colors.primary)
+        Text(if (expanded) "  ⌃" else "  ›", color = colors.primary)
       }
-    }
-    if (current) {
-      Text("当前档位", color = paper.roseInk, fontSize = 13.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp)
-    } else if (plan.id != "free") {
-      Box(
-        Modifier
-          .fillMaxWidth()
-          .clip(CircleShape)
-          .border(1.dp, paper.rule2, CircleShape)
-          .clickable(role = Role.Button, onClick = onBuy)
-          .heightIn(min = 44.dp)
-          .padding(horizontal = 16.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-      ) { Text("未开放购买，请使用兑换码", color = paper.ink, fontSize = 13.sp) }
+      Text(
+        if (expanded) plan.models.joinToString("、").ifBlank { "暂无模型" } else modelHighlight(plan.models, earlier),
+        color = colors.inkSoft,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = if (expanded) Int.MAX_VALUE else 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
@@ -360,86 +344,3 @@ internal fun planShare(
   times: Int,
   most: Int,
 ): Float = (times.toFloat() / most.coerceAtLeast(1)).coerceIn(0f, 1f)
-
-/** Engraved ticks: the longer the row, the more the tier allows. */
-@Composable
-private fun Scale(
-  share: Float,
-  color: Color,
-  base: Color,
-) {
-  Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-    val step = 4.5.dp.toPx()
-    val tick = 1.5.dp.toPx()
-    var x = 0f
-    while (x < size.width * share) {
-      drawRect(color, topLeft = Offset(x, 0f), size = Size(tick, size.height - 2.dp.toPx()))
-      x += step
-    }
-    drawRect(base, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
-  }
-}
-
-@Composable
-private fun Diamond(
-  color: Color,
-  size: Dp,
-) {
-  Box(Modifier.size(size).rotate(45f).background(color))
-}
-
-/** The redeem field as a torn-off ticket: label, a perforated line, the code, the button. */
-@Composable
-private fun RedeemTicket(
-  code: String,
-  onCode: (String) -> Unit,
-  paper: PaperColors,
-  field: FocusRequester,
-  enabled: Boolean,
-  onRedeem: () -> Unit,
-) {
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .heightIn(min = 56.dp)
-        .border(1.dp, paper.rule2, CircleShape)
-        .padding(end = 6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text("兑换码", color = paper.ink, fontSize = 14.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(start = 18.dp, end = 14.dp))
-    Canvas(Modifier.width(2.dp).height(54.dp)) {
-      val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-      drawLine(paper.rule2, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), strokeWidth = 1.5.dp.toPx(), pathEffect = dash)
-    }
-    BasicTextField(
-      value = code,
-      onValueChange = onCode,
-      singleLine = true,
-      textStyle = MaterialTheme.typography.bodyLarge.copy(color = paper.ink, letterSpacing = 1.sp),
-      cursorBrush = SolidColor(paper.roseInk),
-      keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
-      keyboardActions = KeyboardActions(onDone = { onRedeem() }),
-      modifier =
-        Modifier
-          .weight(1f)
-          .focusRequester(field)
-          .semantics { contentDescription = "输入兑换码" }
-          .padding(horizontal = 12.dp, vertical = 14.dp),
-      decorationBox = { inner ->
-        Box {
-          if (code.isEmpty()) Text("PINKIE-····-····", color = paper.soft.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-          inner()
-        }
-      },
-    )
-    Box(
-      modifier =
-        Modifier
-          .clip(CircleShape)
-          .background(if (enabled) paper.rose else paper.rose.copy(alpha = 0.45f))
-          .clickable(enabled = enabled, role = Role.Button, onClick = onRedeem)
-          .padding(horizontal = 22.dp, vertical = 12.dp),
-    ) { Text("兑换", color = paper.onRose, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp) }
-  }
-}

@@ -3,16 +3,14 @@ package ai.openclaw.app.pinkie.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,27 +18,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
 
-// Only the wallpaper is sampled. Live frames and messages never enter the blur pass.
+/**
+ * Where the conversation lies. No card and no edge: under the words the wallpaper is faded towards
+ * its own ground colour, so they read; with nothing said yet the picture stays clear.
+ */
 @Composable
 internal fun MistTray(
-  art: HazeState,
   activeDesk: Boolean,
   expanded: Boolean,
+  wordy: Boolean,
   onFold: (Boolean) -> Unit,
   content: @Composable () -> Unit,
 ) {
   val colors = LocalGlass.current
-  val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+  val ground = if (isSystemInDarkTheme()) PinkieSkin.light.stops(dark = true)[1] else Color(PinkieSkin.light.mist)
   val focus by animateFloatAsState(if (activeDesk && !expanded) 1f else 0f, label = "mist")
+  val veil by animateFloatAsState(if (wordy) 0.66f + focus * 0.24f else 0.12f, Motion.fade(), label = "wash")
   val haptic = LocalHapticFeedback.current
   var pull by remember(activeDesk, expanded) { mutableFloatStateOf(0f) }
   val slide by animateFloatAsState(pull, spring(dampingRatio = 0.85f, stiffness = 720f), label = "veil")
@@ -48,29 +53,21 @@ internal fun MistTray(
     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     onFold(expanded)
   }
+  val deck = LocalDeck.current
+  val width = LocalWindowInfo.current.containerSize.width
   Box(
     Modifier
-      .padding(top = 12.dp)
       .fillMaxSize()
       .graphicsLayer { translationY = slide }
-      .clip(shape)
-      .border(1.dp, glassRim(colors), shape),
+      .drawBehind {
+        // The wash stays where it is and fades while the page slides, or its edge shows between two pages.
+        val off = HomeTab.CHAT.ordinal - (deck?.position ?: HomeTab.CHAT.ordinal.toFloat())
+        val wash = Brush.verticalGradient(0f to Color.Transparent, 0.18f to ground.copy(alpha = veil), 1f to ground.copy(alpha = veil))
+        translate(left = -off * width) { drawRect(wash, alpha = (1f - abs(off)).coerceIn(0f, 1f)) }
+      },
   ) {
-    // Fade the veil, not the message layer. Keep Haze out of its own source.
-    Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.58f + focus * 0.42f }.glassFade(art))
-    val tint = colors.cell
     Column(
-      Modifier
-        .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            listOf(
-              tint.copy(alpha = 0.36f + focus * 0.24f),
-              tint.copy(alpha = 0.47f + focus * 0.34f),
-              tint.copy(alpha = 0.18f + focus * 0.53f),
-            ),
-          ),
-        ),
+      Modifier.fillMaxSize(),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (activeDesk) {

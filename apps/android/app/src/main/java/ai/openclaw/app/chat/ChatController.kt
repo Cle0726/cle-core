@@ -14,10 +14,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -187,6 +189,17 @@ class ChatController internal constructor(
   ) {
     _errorText.value = message
     historyLoadErrorGeneration = historyGeneration
+    eventsLost = false
+  }
+
+  // The error showing only says that a run's events got lost on the way, not that its reply failed.
+  private var eventsLost = false
+
+  // The conversation ends in an answer and nothing is running, so no reply on screen was cut short.
+  private fun answerStands(): Boolean {
+    if (synchronized(pendingRuns) { pendingRuns.isNotEmpty() }) return false
+    val last = _messages.value.lastOrNull() ?: return false
+    return last.role == "assistant" && last.content.any { it.type == "text" && !it.text.isNullOrBlank() }
   }
 
   private val _outboxItems = MutableStateFlow<List<ChatOutboxItem>>(emptyList())
@@ -853,7 +866,6 @@ class ChatController internal constructor(
           put("sessionKey", JsonPrimitive(sessionKey))
           put("message", JsonPrimitive(text))
           if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
-          put("timeoutMs", JsonPrimitive(30_000))
           put("idempotencyKey", JsonPrimitive(runId))
           if (attachments.isNotEmpty()) {
             put(
@@ -1092,7 +1104,8 @@ class ChatController internal constructor(
       }
     } catch (err: Throwable) {
       if (!isCurrentHistoryLoad(sessionKey, _sessionKey.value, generation, historyLoadGeneration.get())) return
-      updateErrorText(err.message, historyGeneration = generation)
+      // Under a whole answer there is nothing to report as unfinished.
+      if (!answerStands()) updateErrorText(err.message, historyGeneration = generation)
       _historyLoading.value = false
     } finally {
       if (isCurrentHistoryLoad(sessionKey, _sessionKey.value, generation, historyLoadGeneration.get())) {
@@ -1197,6 +1210,8 @@ class ChatController internal constructor(
             }.forEach(::clearPendingRun)
         }
         clearTransientRunUiIfIdle()
+        // The lost run is over and its answer is here: nothing is left to say about it.
+        if (eventsLost && history.inFlightRun == null && answerStands()) updateErrorText(null)
         // All live history paths (bootstrap, reconnect recovery, cache-first
         // replace) adopt the gateway's in-flight run snapshot so restored
         // runs keep their pending state and streaming text.
@@ -1653,7 +1668,6 @@ class ChatController internal constructor(
           put("sessionKey", JsonPrimitive(queuedSessionKey))
           put("message", JsonPrimitive(item.text))
           if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
-          put("timeoutMs", JsonPrimitive(30_000))
           // The row id is the idempotency key, so gateway-side dedupe makes redelivery of an
           // acked-but-crashed item harmless.
           put("idempotencyKey", JsonPrimitive(item.id))
@@ -1699,14 +1713,16 @@ class ChatController internal constructor(
         val wasTimedOut = runId != null && timedOutRunIds.remove(runId)
         if (runId != null && runId == lastHandledTerminalRunId) return
         if (runId != null && !isOwned && !wasTimedOut) {
-          val hasLocalRun =
-            synchronized(pendingRuns) { pendingRuns.isNotEmpty() } || unresolvedRepliesByRunId.isNotEmpty()
-          if (!hasLocalRun) {
-            // Another client or chat.inject can finish the open session. Refresh
-            // idle history without allowing its terminal state to own local UI.
-            lastHandledTerminalRunId = runId
-            refreshCurrentHistoryBestEffort(updateSessionInfo = true)
+          // Another client, chat.inject or an answered card can finish a turn in the open
+          // session. Always refresh history, even while a local send is still waiting to be
+          // matched, without allowing its terminal state to own local UI.
+          lastHandledTerminalRunId = runId
+          // The run whose events were lost turns out to have failed: that reply was cut short.
+          val stop = payload["message"].asObjectOrNull()?.get("stopReason").asStringOrNull()
+          if (eventsLost && (state != "final" || stop == "error" || stop == "aborted")) {
+            updateErrorText(payload["errorMessage"].asStringOrNull() ?: "Chat failed")
           }
+          refreshCurrentHistoryBestEffort(updateSessionInfo = true)
           return
         }
         if (runId != null) lastHandledTerminalRunId = runId
@@ -1837,6 +1853,7 @@ class ChatController internal constructor(
       }
       "error" -> {
         updateErrorText("Event stream interrupted; try refreshing.")
+        eventsLost = true
         clearPendingRuns()
         pendingToolCallsById.clear()
         publishPendingToolCalls()
@@ -1877,12 +1894,15 @@ class ChatController internal constructor(
     pendingRunTimeoutJobs[runId]?.cancel()
     pendingRunTimeoutJobs[runId] =
       scope.launch {
+        val wait = currentCoroutineContext().job
         delay(pendingRunTimeoutMs)
         refreshHistorySnapshotBestEffort(
           sessionKey = _sessionKey.value,
           generation = historyLoadGeneration.get(),
           runIdsToReconcile = emptySet(),
         )
+        // The computer still reports the run: reading that started a new wait, which is the one to keep.
+        if (pendingRunTimeoutJobs[runId]?.let { it !== wait } == true) return@launch
         val runStillInFlight = synchronized(gatewayScopeApplyLock) { latestAppliedInFlightRunId == runId }
         val replyStillUnresolved = unresolvedRepliesByRunId.containsKey(runId)
         if (!runStillInFlight) {

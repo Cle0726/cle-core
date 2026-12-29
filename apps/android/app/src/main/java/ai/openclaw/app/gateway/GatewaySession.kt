@@ -172,6 +172,14 @@ class GatewaySession(
   private companion object {
     // Keep connect timeout above observed gateway unauthorized close on lower-end devices.
     private const val CONNECT_RPC_TIMEOUT_MS = 12_000L
+
+    // The challenge crosses the link service and waits for the computer, which can be busy.
+    private const val CONNECT_CHALLENGE_TIMEOUT_MS = 10_000L
+
+    // On a linked computer the pong queues behind whatever is still downloading, so a slow
+    // network needs more than one 30 s round. The service itself pings every 30 s.
+    private const val PING_INTERVAL_SECONDS = 30L
+    private const val LINKED_PING_INTERVAL_SECONDS = 90L
   }
 
   /**
@@ -757,7 +765,10 @@ class GatewaySession(
           .Builder()
           .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
           .readTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
-          .pingInterval(30, java.util.concurrent.TimeUnit.SECONDS)
+          .pingInterval(
+            if (endpoint.isLinked) LINKED_PING_INTERVAL_SECONDS else PING_INTERVAL_SECONDS,
+            java.util.concurrent.TimeUnit.SECONDS,
+          )
       val tlsConfig =
         buildGatewayTlsConfig(tls) { fingerprint ->
           onTlsFingerprint?.invoke(tls?.stableId ?: endpoint.stableId, fingerprint)
@@ -1181,7 +1192,7 @@ class GatewaySession(
 
     private suspend fun awaitConnectNonce(): String =
       try {
-        withTimeout(2_000) { connectNonceDeferred.await() }
+        withTimeout(CONNECT_CHALLENGE_TIMEOUT_MS) { connectNonceDeferred.await() }
       } catch (err: Throwable) {
         throw IllegalStateException("connect challenge timeout", err)
       }

@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.bouncycastle.crypto.agreement.X25519Agreement
@@ -35,15 +36,18 @@ import java.util.Base64
 class PinkieAccountApiTest {
   private val server = MockWebServer()
   private val replies = mutableMapOf<String, MockResponse>()
+  private var customHandler: ((RecordedRequest) -> MockResponse)? = null
   private val seen = mutableListOf<RecordedRequest>()
   private val session = PinkieSession(username = "studio01", deviceId = "00112233445566aa", linkToken = "link", modelKey = "sk-phone")
 
   @Before
   fun start() {
+    customHandler = null
     server.dispatcher =
       object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
           synchronized(seen) { seen += request }
+          customHandler?.let { return it(request) }
           return replies["${request.method} ${request.route}"] ?: MockResponse().setResponseCode(404).setBody("{}")
         }
       }
@@ -56,7 +60,7 @@ class PinkieAccountApiTest {
   private val RecordedRequest.route: String
     get() = requestUrl?.encodedPath.orEmpty()
 
-  private fun api() = PinkieAccountApi(server.url("/").toString())
+  private fun api() = PinkieAccountApi(server.url("/").toString(), retryDelayMs = 10L)
 
   private fun reply(
     route: String,
@@ -257,5 +261,118 @@ class PinkieAccountApiTest {
       assertEquals("Bearer sk-phone", seen.last().getHeader("Authorization"))
       reply("POST /v1/chat/completions", "{}", code = 402)
       problem { api().ask(session, "s", "u") }
+    }
+
+  @Test
+  fun chatStreamReconnectsOnPrimaryDropAndDegradesThroughLightweightChain() =
+    runTest {
+      val models = mutableListOf<String>()
+      var hy4Attempts = 0
+      customHandler = { req ->
+        val parsed = Json.parseToJsonElement(req.body.clone().readUtf8()) as JsonObject
+        val model = parsed.text("model").orEmpty()
+        synchronized(models) { models += model }
+        when (model) {
+          "hy4-flash" -> {
+            hy4Attempts++
+            if (hy4Attempts == 1) {
+              MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            } else {
+              MockResponse().setResponseCode(503).setBody("""{"error":{"message":"upstream busy"}}""")
+            }
+          }
+          "deepseek-v4-flash" -> {
+            // Role-only empty SSE stream should seamlessly degrade to the next lightweight model.
+            MockResponse()
+              .setResponseCode(200)
+              .setBody("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n")
+          }
+          "qwen3.7-flash" -> {
+            // Thinking reasoning_content stays enabled on server; client streams visible content cleanly.
+            MockResponse()
+              .setResponseCode(200)
+              .setBody(
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"思考过程\"}}]}\n\n" +
+                  "data: {\"choices\":[{\"delta\":{\"content\":\"降级\"}}]}\n\n" +
+                  "data: {\"choices\":[{\"delta\":{\"content\":\"成功\"}}]}\n\n" +
+                  "data: [DONE]\n\n",
+              )
+          }
+          else -> MockResponse().setResponseCode(502).setBody("{}")
+        }
+      }
+      val deltas = mutableListOf<String>()
+      val replyText =
+        api().chatStream(session, listOf(DirectChatTurn(role = "user", content = "你好"))) { delta ->
+          deltas += delta
+        }
+      assertEquals("降级成功", replyText)
+      assertEquals(listOf("降级", "成功"), deltas)
+      assertEquals(listOf("hy4-flash", "hy4-flash", "deepseek-v4-flash", "qwen3.7-flash"), models)
+    }
+
+  @Test
+  fun chatStreamFailsFastOnUnauthorizedAndUserQuotaExhausted() =
+    runTest {
+      val models = mutableListOf<String>()
+      customHandler = { req ->
+        val parsed = Json.parseToJsonElement(req.body.clone().readUtf8()) as JsonObject
+        synchronized(models) { models += parsed.text("model").orEmpty() }
+        MockResponse().setResponseCode(401).setBody("""{"error":{"message":"Invalid token"}}""")
+      }
+      val unauth = problem { api().chatStream(session, listOf(DirectChatTurn("user", "hi"))) {} }
+      assertTrue(unauth.signedOut)
+      assertEquals(listOf("hy4-flash"), models)
+
+      models.clear()
+      customHandler = { req ->
+        val parsed = Json.parseToJsonElement(req.body.clone().readUtf8()) as JsonObject
+        synchronized(models) { models += parsed.text("model").orEmpty() }
+        MockResponse()
+          .setResponseCode(429)
+          .setBody("""{"error":{"code":"insufficient_user_quota","message":"本周额度已用完"}}""")
+      }
+      val quota = problem { api().chatStream(session, listOf(DirectChatTurn("user", "hi"))) {} }
+      assertEquals("insufficient_user_quota", quota.code)
+      assertEquals(listOf("hy4-flash"), models)
+    }
+
+  @Test
+  fun chatStreamKeepsPartialReplyAndLightweightChainExcludesFlagships() =
+    runTest {
+      val heavy = Regex("claude|opus|sonnet|gpt-6|gpt-5\\.|qwen4-max|deepseek-v4-pro|gemini-4-|dot-|cue-|muse-|hark-", RegexOption.IGNORE_CASE)
+      assertTrue(PinkieAccountApi.PHONE_LIGHT_MODELS.size >= 10)
+      assertEquals("hy4-flash", PinkieAccountApi.PHONE_LIGHT_MODELS.first())
+      assertTrue(PinkieAccountApi.PHONE_LIGHT_MODELS.none { heavy.containsMatchIn(it) })
+
+      var calls = 0
+      val firstEvent = "data: {\"choices\":[{\"delta\":{\"content\":\"前半段\"}}]}\n\n"
+      val tailEvent = "data: {\"choices\":[{\"delta\":{\"content\":\"${"x".repeat(200)}\"}}]}\n\n"
+      customHandler = {
+        calls++
+        MockResponse()
+          .setResponseCode(200)
+          .setBody(firstEvent + tailEvent)
+          .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+      }
+      val partial = api().chatStream(session, listOf(DirectChatTurn("user", "hi"))) {}
+      assertEquals("前半段", partial)
+      assertEquals(1, calls)
+    }
+
+  @Test
+  fun safeGetCallRetriesOnceOnTransientSocketDrop() =
+    runTest {
+      var hits = 0
+      customHandler = {
+        hits++
+        if (hits == 1) {
+          MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        } else {
+          MockResponse().setResponseCode(200).setBody("""{"devices":[{"id":"pc","name":"PC","platform":"windows","online":true}]}""")
+        }
+      }
+      assertEquals(listOf("PC"), api().computers(session).map { it.name })
+      assertEquals(2, hits)
     }
 }

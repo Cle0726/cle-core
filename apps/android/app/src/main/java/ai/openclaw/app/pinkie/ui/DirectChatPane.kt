@@ -4,7 +4,6 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.timetable.Timetable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,9 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imeNestedScroll
@@ -22,12 +22,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
@@ -45,14 +42,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import java.util.UUID
 
 /** Standalone phone conversation that works with zero computer paired or online. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -63,9 +63,6 @@ internal fun DirectChatPane(
   timetable: Timetable,
   behind: HazeState,
   notice: @Composable () -> Unit = {},
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   onComputers: () -> Unit,
   schedule: @Composable () -> Unit,
@@ -73,6 +70,7 @@ internal fun DirectChatPane(
   var input by rememberSaveable { mutableStateOf("") }
   var attachNote by remember { mutableStateOf<String?>(null) }
   var floating by remember { mutableIntStateOf(0) }
+  val flights = remember { SendFlights() }
   val touch = remember { RibbonDrag() }
   var reading by remember { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
@@ -93,9 +91,23 @@ internal fun DirectChatPane(
   }
 
   val listState = rememberLazyListState()
+  flights.AnchorSends(listState)
   val hasLive = state.sending || !state.streamingText.isNullOrBlank()
   val isEmpty = state.messages.isEmpty() && !hasLive
+  // When a reverse list fits on screen its top edge is fixed. Animating reverse
+  // offsets in that case moves old rows down as the composer shrinks, then back up.
+  val needsRoom = android.animation.ValueAnimator.areAnimatorsEnabled() && (listState.canScrollForward || listState.canScrollBackward)
   TrackRibbon(listState, "direct-phone", isEmpty, touch) { reading = it }
+
+  val haptics = LocalHapticFeedback.current
+  // Only an ending that happens while the chat is open is felt, not the one already there.
+  var felt by remember { mutableStateOf(state.lastEnding?.seq) }
+  LaunchedEffect(state.lastEnding?.seq) {
+    val ending = state.lastEnding ?: return@LaunchedEffect
+    if (ending.seq == felt) return@LaunchedEffect
+    felt = ending.seq
+    if (ending.state == "error") haptics.performHapticFeedback(sendFailurePulse)
+  }
 
   LaunchedEffect(state.messages.size, state.streamingText?.length) {
     if (!reading && !isEmpty) {
@@ -105,48 +117,64 @@ internal fun DirectChatPane(
 
   val sendPrompt: (String) -> Unit = { text ->
     val clean = text.trim()
-    if (clean.isNotEmpty() && app.directChat.send(clean, timetable)) {
+    val id = UUID.randomUUID().toString()
+    if (clean.isNotEmpty() && app.directChat.send(clean, timetable, id = id)) {
+      if (input.trim() == clean) flights.launch(id) else haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+      reading = false
       input = ""
       attachNote = null
     }
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
-    HomePaper(modifier = Modifier.hazeSource(behind))
+    HomePaper(modifier = Modifier.hazeSource(behind).deckPaper())
+    // Keep the transcript between the real header and composer, including their insets.
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatHeaderHeight(LocalUpdateHeight.current)
+    var chip by remember { mutableIntStateOf(0) }
     Column(
       modifier =
         Modifier
-          .fillMaxSize()
-          .statusBarsPadding()
-          .padding(top = 68.dp),
+          .onPage(HomeTab.CHAT)
+          .fillMaxSize(),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      MistTray(behind, activeDesk = false, expanded = false, onFold = {}) {
-        schedule()
+      MistTray(activeDesk = false, expanded = false, wordy = !isEmpty, onFold = {}) {
         Box(modifier = Modifier.fillMaxSize()) {
           val bottomDp = with(LocalDensity.current) { floating.toDp() }
-          val reversed = remember(state.messages) { state.messages.asReversed() }
+          val top = bar + with(LocalDensity.current) { chip.toDp() }
           LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.fillMaxSize().imeNestedScroll(),
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .padding(top = top, bottom = bottomDp)
+                .imeNestedScroll(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = bottomDp + 12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
-            if (state.sending && state.streamingText.isNullOrBlank()) {
-              item(key = "direct-thinking") {
-                Working("正在落笔构思…", active = true)
+            val broken = state.messages.lastOrNull { it.failed }?.id
+            for (i in state.messages.indices.reversed()) {
+              val msg = state.messages[i]
+              if (msg.role == "assistant" && state.messages.getOrNull(i - 1)?.role == "user") continue
+              val answer = state.messages.getOrNull(i + 1)?.takeIf { msg.role == "user" && it.role == "assistant" }
+              if (state.replyingTo == msg.id || answer != null) {
+                item(key = "reply:${msg.id}") {
+                  ReplySlot(answer?.text ?: state.streamingText, streaming = answer == null, flight = flights[msg.id])
+                }
               }
-            }
-            state.streamingText?.takeIf { it.isNotBlank() }?.let { liveText ->
-              item(key = "direct-streaming") {
-                PinkieText(liveText, streaming = true)
+              item(key = msg.id) {
+                val flight = flights[msg.id]
+                Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null) {
+                    if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                  }
+                }
               }
-            }
-            items(reversed, key = { it.id }) { msg ->
-              DirectMessageRow(msg)
             }
           }
+          TopFade(top, listState.canScrollForward, Modifier.align(Alignment.TopCenter))
+          Box(Modifier.align(Alignment.TopCenter).padding(top = bar).onSizeChanged { chip = it.height }) { schedule() }
           if (isEmpty) {
             DirectEmptyStage(
               hasTimetable = timetable.courses.isNotEmpty(),
@@ -172,14 +200,13 @@ internal fun DirectChatPane(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      val shownError = attachNote ?: state.error
-      if (!shownError.isNullOrBlank()) {
-        Problem(shownError)
-      }
+      val shownError = attachNote ?: state.error?.takeUnless { state.messages.any { it.failed } }
+      Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onTasks, onWorks, onMemory, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
         DirectComposer(
           input = input,
+          flights = flights,
           sending = state.sending,
           behind = behind,
           onInput = {
@@ -192,18 +219,35 @@ internal fun DirectChatPane(
         )
       }
     }
+    FlightOverlay(flights)
   }
 }
 
+/** Why it broke off, when that says more than the letter's own line does. */
+internal fun brokenDetail(error: String?): String? = error?.takeIf { it.isNotBlank() && it != "暂时没有收到回复，请重试。" && it != "模型暂时没有回答。" }
+
 @Composable
-private fun DirectMessageRow(message: DirectChatMessage) {
+private fun DirectMessageRow(
+  message: DirectChatMessage,
+  flight: Flight?,
+  detail: String?,
+  retry: () -> Unit,
+) {
   val mine = message.role.equals("user", ignoreCase = true)
   if (mine) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-      SelectionContainer { MyWords(message.text) }
+      SelectionContainer { MyWords(message.text, flight) }
+      if (message.failed) {
+        // Room is held while the bubble is still in the air: the letter must not arrive before it.
+        if (flight != null) {
+          Box(Modifier.size(48.dp))
+        } else {
+          BrokenReply(detail = detail, onRetry = retry, modifier = Modifier.align(Alignment.Start).padding(top = Space.S))
+        }
+      }
     }
   } else {
-    PinkieText(message.text, streaming = false)
+    ReplySlot(message.text, streaming = false)
   }
 }
 
@@ -220,23 +264,19 @@ private fun DirectEmptyStage(
   Column(
     modifier = modifier.fillMaxWidth(),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    verticalArrangement = Arrangement.spacedBy(Space.XL),
   ) {
     Text(
-      "不用连电脑，现在就能直接和碧琪聊天",
-      style = MaterialTheme.typography.titleSmall,
+      "手机上直接聊",
+      fontFamily = songti,
+      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.titleLarge,
       color = colors.ink,
       textAlign = TextAlign.Center,
     )
-    Text(
-      "导入课表后会自动在上课前提醒；需要操作电脑时点右上角连上电脑即可。",
-      style = MaterialTheme.typography.bodySmall,
-      color = colors.inkSoft,
-      textAlign = TextAlign.Center,
-    )
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
       if (hasTimetable) {
         QuickChip("今天有什么课？") { onPrompt("今天和明天有什么课？") }
@@ -257,20 +297,23 @@ private fun QuickChip(
   val colors = LocalGlass.current
   Text(
     label,
-    style = MaterialTheme.typography.bodySmall,
+    style = MaterialTheme.typography.bodyMedium,
+    fontWeight = FontWeight.Bold,
     color = colors.ink,
     modifier =
       Modifier
-        .clip(CircleShape)
-        .background(colors.glassFallback)
-        .border(1.dp, colors.hairline, CircleShape)
+        .fillMaxWidth(0.76f)
+        .stamp(sheetPaper())
         .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 9.dp),
+        .padding(horizontal = Space.L, vertical = Space.L),
+    fontFamily = songti,
+    textAlign = TextAlign.Center,
   )
 }
 
 @Composable
 private fun DirectComposer(
+  flights: SendFlights,
   input: String,
   sending: Boolean,
   behind: HazeState,
@@ -284,8 +327,10 @@ private fun DirectComposer(
     modifier =
       Modifier
         .fillMaxWidth()
-        .glass(behind, RoundedCornerShape(28.dp))
-        .padding(horizontal = 6.dp, vertical = 4.dp),
+        .flightOrigin(flights)
+        .glass(behind, Radii.card, Material.Hero)
+        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f), Radii.card)
+        .padding(horizontal = 7.dp, vertical = 8.dp),
     verticalAlignment = Alignment.Bottom,
   ) {
     IconButton(
@@ -298,19 +343,27 @@ private fun DirectComposer(
     BasicTextField(
       value = input,
       onValueChange = onInput,
+      onTextLayout = { flights.layout = it },
       maxLines = 6,
       textStyle = MaterialTheme.typography.bodyLarge.copy(color = LocalGlass.current.ink),
       cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-      modifier = Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 10.dp),
+      modifier =
+        Modifier
+          .weight(1f)
+          .keepHorizontal()
+          .align(Alignment.CenterVertically)
+          .padding(vertical = 10.dp)
+          .holdSourceHeight(flights)
+          .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {
-          if (input.isEmpty()) Text("和碧琪聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          if (input.isEmpty() && !flights.lifting) Text("和 Pinkie 聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
           field()
         }
       },
     )
     val stopping = sending && input.isBlank()
-    val ready = !sending && input.isNotBlank()
+    val ready = input.isNotBlank()
     SendButton(stopping = stopping, sending = sending && !stopping, ready = ready, onSend = onSend, onStop = onStop)
   }
 }

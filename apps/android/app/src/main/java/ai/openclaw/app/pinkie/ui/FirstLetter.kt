@@ -6,9 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -47,8 +49,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,8 +62,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,8 +79,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -81,16 +92,63 @@ import kotlin.math.abs
 import kotlin.math.tanh
 
 @Composable
-internal fun AirMail(modifier: Modifier) {
+internal fun AirMail(
+  modifier: Modifier,
+  page: Int,
+) {
   val dark = isSystemInDarkTheme()
+  val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow
+    .collectAsState()
+  val moving = lifecycle == Lifecycle.State.RESUMED && ValueAnimator.areAnimatorsEnabled()
+  val drift = remember { Animatable(0f) }
+  val glide = remember { Animatable(0f) }
+  val turn = remember { Animatable(0f) }
+  LaunchedEffect(moving) {
+    if (!moving) return@LaunchedEffect
+    launch { drift.animateTo(1f, infiniteRepeatable(tween(15000), RepeatMode.Reverse)) }
+    launch { glide.animateTo(1f, infiniteRepeatable(tween(3100), RepeatMode.Reverse)) }
+  }
+  LaunchedEffect(page, moving) {
+    if (moving) turn.animateTo(page.toFloat(), tween(490, easing = pageEase)) else turn.snapTo(page.toFloat())
+  }
+  // The original illustration has clear paper between the sky, post and foothills.
+  // Crop on those quiet seams so the envelope travels with its strings, independently of the clouds.
   Image(
     painterResource(R.drawable.pinkie_airmail),
     null,
-    modifier.fillMaxSize().background(Color(0xFF201E2C)),
+    modifier
+      .fillMaxSize()
+      .background(Brush.verticalGradient(PinkieSkin.light.stops(dark)))
+      .drawWithContent {
+        val sky = size.height * 0.104f
+        val paper = size.height * 0.31f
+        val slide = turn.value * size.width * 0.023f
+        clipRect(bottom = sky) {
+          scale(1.18f, 1f, center) {
+            translate(left = drift.value * size.width * 0.06f - slide) { this@drawWithContent.drawContent() }
+          }
+        }
+        clipRect(top = sky, bottom = paper) {
+          scale(1.11f, 1f, center) {
+            translate(left = -slide + 5.dp.toPx() * glide.value, top = 8.dp.toPx() * glide.value) { this@drawWithContent.drawContent() }
+          }
+        }
+        clipRect(top = paper) {
+          scale(1.06f, 1f, center) {
+            translate(left = -drift.value * size.width * 0.018f) { this@drawWithContent.drawContent() }
+          }
+        }
+      },
     contentScale = ContentScale.FillBounds,
     alpha = if (dark) 0.22f else 1f,
   )
 }
+
+// On short displays the hanging letter shares the navigation row. Leave its right quarter free.
+internal fun guideSkipInset(
+  width: Dp,
+  height: Dp,
+): Dp = if (height < 700.dp) width * 0.25f else 0.dp
 
 internal fun pageTurn(
   page: Int,
@@ -180,22 +238,23 @@ internal fun FirstLetter(
   val back = { if (page > 0) page -= 1 else onEnd() }
   BackHandler { back() }
   Box(Modifier.fillMaxSize()) {
-    AirMail(Modifier.hazeSource(behind))
+    AirMail(Modifier.hazeSource(behind), page)
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
       val room = maxHeight
+      val skipInset = guideSkipInset(maxWidth.coerceAtMost(480.dp), room)
       Column(
         Modifier
           .widthIn(max = 480.dp)
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
           .heightIn(min = room)
-          .padding(horizontal = 24.dp, vertical = 18.dp),
+          .padding(start = Space.XL, top = Space.XS, end = Space.XL, bottom = Space.L),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           if (page > 0) RoundButton(PocketGlyph.KeyboardArrowLeft, "上一步", behind, onClick = back)
           Spacer(Modifier.weight(1f))
-          TextButton(onClick = onEnd) { Text("跳过", color = LocalGlass.current.primary) }
+          TextButton(onClick = onEnd, modifier = Modifier.padding(end = skipInset)) { Text("跳过", color = LocalGlass.current.primary) }
         }
         Spacer(Modifier.weight(1.3f))
         AnimatedContent(
@@ -215,18 +274,23 @@ internal fun FirstLetter(
           label = "welcome",
         ) { index ->
           Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(if (index == 0) 138.dp else 206.dp), contentAlignment = Alignment.Center) {
+            // Every page shows the computer as a print laid on the paper.
+            Box(
+              Modifier
+                .rotate(if (index == 1) 1.2f else -1.2f)
+                .letterPaper()
+                .padding(Space.M),
+              contentAlignment = Alignment.Center,
+            ) {
               if (index == 0) {
-                val points = minOf(92f, room.value * 0.10f, maxWidth.value / 3.55f)
-                var replay by remember { mutableIntStateOf(0) }
-                Box(
-                  Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = "重播签名",
-                  ) { replay++ },
-                ) {
-                  key(replay) { RibbonTitle("letter", points) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.M)) {
+                  Image(
+                    painterResource(R.drawable.pinkie_practice),
+                    null,
+                    Modifier.size(238.dp, 154.dp).clip(Radii.tag),
+                    contentScale = ContentScale.Crop,
+                  )
+                  Text("电脑画面", fontFamily = songti, color = LocalGlass.current.primary)
                 }
               } else {
                 Practice(index == 2, behind)
@@ -236,27 +300,33 @@ internal fun FirstLetter(
             val headline = listOf("让自己的电脑，随身走。", "边聊，边看它在做什么。", "想自己来，随时接管。")
             val copy =
               listOf(
-                "在手机和电脑上登录同一账号。电脑在线时会自动连接，不用扫码。",
-                "上滑电脑画面，把它变成小窗。向外甩到边缘收起，轻点拉手就能拉回来。",
-                "点「接管」后，由你操作电脑。处理完再点「交还」，让 Pinkie 继续。",
+                "手机和电脑登录同一账号，电脑在线自动连接。",
+                "上滑画面变小窗，甩到边缘收起。",
+                "点「接管」由你操作，处理完点「交还」。",
               )
-            Text(headline[index], style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text(copy[index], Modifier.widthIn(max = 292.dp).heightIn(min = 90.dp), style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft, textAlign = TextAlign.Center)
+            Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+              Text(headline[index], style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = songti, color = LocalGlass.current.ink)
+              Text(copy[index], style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+            }
           }
         }
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-          repeat(3) { index ->
-            val dot by animateDpAsState(if (index == page) 24.dp else 6.dp, label = "page")
-            Box(Modifier.size(dot, 6.dp).background(LocalGlass.current.primary.copy(alpha = if (index == page) 1f else 0.18f), CircleShape))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            repeat(3) { index ->
+              val dot by animateDpAsState(if (index == page) 24.dp else 6.dp, label = "page")
+              Box(Modifier.size(dot, 6.dp).background(LocalGlass.current.primary.copy(alpha = if (index == page) 1f else 0.18f), CircleShape))
+            }
           }
-        }
-        Spacer(Modifier.height(24.dp))
-        val last = if (returning) "回到首页" else "前往登录"
-        MainPill(if (page < 2) "下一步" else last, Modifier.fillMaxWidth().height(56.dp), forward = true) {
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          if (page < 2) page += 1 else onEnd()
+          Spacer(Modifier.weight(1f))
+          if (page < 2) {
+            QuietPill("下一步") {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              page += 1
+            }
+          } else {
+            SealButton(if (returning) "回去" else "开始", if (returning) "回到首页" else "前往登录", true, onClick = onEnd)
+          }
         }
       }
     }
@@ -297,7 +367,7 @@ private fun Practice(
           .fillMaxWidth()
           .height(145.dp)
           .graphicsLayer { alpha = paper * 0.8f }
-          .glass(behind, RoundedCornerShape(27.dp), elevation = 6.dp)
+          .glass(behind, Radii.card)
           .padding(horizontal = 18.dp, vertical = 21.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
       ) {

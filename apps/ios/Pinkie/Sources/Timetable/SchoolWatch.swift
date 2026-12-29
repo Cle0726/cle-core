@@ -286,7 +286,7 @@ enum StandInModel {
     }
 
     static func ask(_: String, _ table: String) async throws -> String {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8765/model")!)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:28765/model")!)
         request.httpMethod = "POST"
         request.httpBody = Data(table.utf8)
         let (data, response) = try await URLSession.shared.data(for: request)

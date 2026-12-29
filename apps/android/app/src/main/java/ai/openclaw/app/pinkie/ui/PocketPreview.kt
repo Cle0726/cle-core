@@ -73,7 +73,7 @@ internal fun PocketPreview(
             withContext(Dispatchers.IO) {
               runCatching {
                 val output = checkNotNull(context.contentResolver.openOutputStream(target, "wt"))
-                output.use { out -> source.inputStream().use { it.copyTo(out) } } == item.size.toLong()
+                output.use { out -> source.inputStream().use { it.copyTo(out) } } == item.size
               }.getOrDefault(false)
             }
           Toast.makeText(context, if (saved) "文件已保存" else "保存失败，请重试", Toast.LENGTH_SHORT).show()
@@ -102,7 +102,7 @@ internal fun PocketPreview(
       failed -> TextButton(onClick = { retry++ }) { Text("无法读取文件，点按重试") }
       source == null -> {
         Text("从电脑读取…", color = LocalGlass.current.inkSoft)
-        LinearProgressIndicator(progress = { received.toFloat() / maxOf(1, item.size) }, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(progress = { received.toFloat() / maxOf(1L, item.size) }, modifier = Modifier.fillMaxWidth())
       }
       else -> {
         fun launch(share: Boolean) {

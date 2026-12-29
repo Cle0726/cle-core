@@ -70,25 +70,38 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if !self.timetable.shown, self.model.session != nil, !self.choosing {
-                HomePaper()
-            } else if self.model.session == nil, !self.timetable.shown {
-                AirMail()
-            } else {
+            if self.model.session != nil {
+                PageStack(isOver: self.timetable.shown, onBack: { self.timetable.shown = false }) {
+                    PageStack(isOver: self.choosing, onBack: { self.choosing = false }) {
+                        // The wallpaper is inside, so the drawer pushes it aside together with the page.
+                        RoomShell(model: self.model) {
+                            ZStack {
+                                HomePaper()
+                                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
+                            }
+                        }
+                    } over: {
+                        ZStack {
+                            Backdrop()
+                            ComputersView(model: self.model, letter: self.letter, onClose: { self.choosing = false })
+                        }
+                    }
+                } over: {
+                    ZStack {
+                        Backdrop()
+                        TimetableView(store: self.timetable) { self.timetable.shown = false }
+                    }
+                }
+            } else if self.timetable.shown, self.timetable.alone {
                 Backdrop()
-            }
-            if self.timetable.shown, self.model.session != nil || self.timetable.alone {
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
-            } else if self.model.session == nil {
+            } else {
+                if self.timetable.shown { Backdrop() } else { AirMail() }
                 if self.read {
                     SignInView(model: self.model, letter: self.letter)
                 } else {
                     FirstLetter(returning: false) { self.read = true }
                 }
-            } else if self.choosing {
-                ComputersView(model: self.model, letter: self.letter, onClose: { self.choosing = false })
-            } else {
-                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
             }
         }
         .modifier(UpdateReminder(allowed: self.model.session != nil))
