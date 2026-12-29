@@ -12,6 +12,7 @@ import {
   queueReplyRunMessage,
   waitForReplyRunEndBySessionId,
 } from "../../auto-reply/reply/reply-run-registry.js";
+import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import {
   markDiagnosticEmbeddedRunEnded,
   markDiagnosticEmbeddedRunStarted,
@@ -40,6 +41,7 @@ import {
   type EmbeddedAgentQueueHandle,
   type EmbeddedAgentQueueMessageOptions,
   type EmbeddedRunWaiter,
+  type ThinkingModelSelection,
 } from "./run-state.js";
 import { resolveEmbeddedSessionFileKey } from "./session-file-key.js";
 
@@ -807,6 +809,19 @@ export function setActiveEmbeddedRun(
   if (!sessionId.startsWith("probe-")) {
     diag.debug(`run registered: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
   }
+}
+
+/** Hands a new thinking level to the session's running attempt; false when it cannot take it. */
+export function setActiveEmbeddedRunThinkingLevel(
+  sessionId: string,
+  level: ThinkLevel,
+  selection?: ThinkingModelSelection,
+): boolean {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle?.setThinkingLevel || handle.isStopped?.()) {
+    return false;
+  }
+  return handle.setThinkingLevel(level, selection);
 }
 
 export function updateActiveEmbeddedRunSnapshot(

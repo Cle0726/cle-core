@@ -43,6 +43,10 @@ export type TimelineProcessCard = TimelineItem & {
   processPriorKey: string;
   processSuperseded: boolean;
   processUnfinished: boolean;
+  /** Starts open: its job is still going, or it stopped without an answer. */
+  processOpen?: boolean;
+  /** Part of the job the user's latest message started or carried on. */
+  processJob?: boolean;
   processLive: boolean;
   processCurrent: boolean;
   processThinking: string;

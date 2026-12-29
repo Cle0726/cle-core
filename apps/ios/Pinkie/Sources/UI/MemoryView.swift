@@ -29,7 +29,7 @@ struct MemorySheet: View {
     @State private var doing = Doing()
 
     private var host: String? { self.model.connection == .on ? self.model.computerId : nil }
-    private var hostName: String { self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑" }
+    private var hostName: String { self.model.computers?.first { $0.id == self.host }?.name ?? "本机" }
     private var words: String { self.query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var title: String {
@@ -48,31 +48,21 @@ struct MemorySheet: View {
             case .clear: self.clearView
             }
         }
-        .task(id: [self.host ?? "", self.words]) {
-            guard self.host != nil else { return }
-            if !self.words.isEmpty { try? await Task.sleep(for: .milliseconds(260)) }
-            guard !Task.isCancelled else { return }
-            try? await self.model.memory.refresh(query: self.words)
-        }
+        .onChange(of: self.model.computerId) { self.editing = nil; self.mode = .list }
     }
 
     @ViewBuilder private var listView: some View {
-        let connected = self.host != nil
-        let state = self.model.memory.loadState
-        let records = self.model.memory.records
-        Text("\(self.hostName) · 独立手机记忆，不与电脑各模式串用，换手机登录同账号自动同步。")
+        let state = self.model.memories.loadState
+        let records = self.model.memories.records.filter { row in self.words.isEmpty || row.text.localizedCaseInsensitiveContains(self.words) || (row.tags ?? []).contains { $0.localizedCaseInsensitiveContains(self.words) } }
+        Text("\(self.hostName) · 手机记忆")
             .font(.footnote)
             .foregroundStyle(Glass.inkSoft)
         Field(label: "搜索手机记忆", text: self.$query)
         Group {
-            if !connected {
-                Text("连接电脑后可查看和管理手机记忆。").foregroundStyle(Glass.inkSoft).padding(.vertical, 12)
-            } else if state == .unsupported {
-                Text("这台电脑还没有升级独立手机记忆功能，升级电脑端后即可使用。").foregroundStyle(Glass.inkSoft).padding(.vertical, 12)
-            } else if state == .failed {
+            if state == .failed {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("未能读取这台电脑的手机记忆。").foregroundStyle(Glass.inkSoft)
-                    Button("重新读取") { self.doing.run { try await self.model.memory.refresh(query: self.words) } }
+                    Text("未能读取手机记忆。").foregroundStyle(Glass.inkSoft)
+                    Button("重新读取") { self.doing.run { self.model.memories.reload() } }
                         .buttonStyle(QuietPill())
                 }
                 .padding(.vertical, 8)
@@ -122,8 +112,8 @@ struct MemorySheet: View {
         HStack(spacing: 10) {
             Button { self.beginEdit(nil) } label: { Text("新增记忆").frame(maxWidth: .infinity) }
                 .buttonStyle(MainPill())
-                .disabled(!connected || state == .unsupported)
-            if connected, !records.isEmpty {
+                .disabled(state != .ready)
+            if !records.isEmpty {
                 Button {
                     self.doing.clear()
                     self.mode = .clear
@@ -165,7 +155,7 @@ struct MemorySheet: View {
                             Button("不删") { self.confirmDelete = false }.disabled(self.doing.busy)
                             Button("确认删除", role: .destructive) {
                                 self.doing.run {
-                                    try await self.model.memory.forget(id: target.id)
+                                    try self.model.memories.forget(id: target.id)
                                     self.mode = .list
                                     self.editing = nil
                                 }
@@ -193,7 +183,7 @@ struct MemorySheet: View {
             let clean = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
             Button {
                 self.doing.run {
-                    try await self.model.memory.save(text: clean, kind: self.kind, pinned: self.pinned, id: self.editing?.id)
+                    try self.model.memories.save(text: clean, kind: self.kind, pinned: self.pinned, id: self.editing?.id)
                     self.mode = .list
                     self.editing = nil
                 }
@@ -204,7 +194,7 @@ struct MemorySheet: View {
     }
 
     @ViewBuilder private var clearView: some View {
-        Text("只会清空这台电脑上的手机独立记忆，不会影响电脑上任何模式的记忆。清空后无法恢复，确定继续吗？")
+        Text("确定清空手机记忆？")
         Spacer(minLength: 0)
         Problem(text: self.doing.problem)
         HStack(spacing: 10) {
@@ -216,7 +206,7 @@ struct MemorySheet: View {
                 .disabled(self.doing.busy)
             Button {
                 self.doing.run {
-                    try await self.model.memory.clearAll()
+                    try self.model.memories.clearAll()
                     self.mode = .list
                 }
             } label: { PillFace(text: "清空全部", busy: self.doing.busy).frame(maxWidth: .infinity) }

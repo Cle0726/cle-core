@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
+import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
@@ -85,12 +86,20 @@ private enum class HomeSheet { SESSIONS, MENU, TASKS, WORKS, GUIDE, MEMORY, PROF
 internal fun HomeScreen(
   app: NodeApp,
   viewModel: MainViewModel,
+  hasComputer: Boolean,
   onComputers: () -> Unit,
 ) {
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
+  val directState by app.directChat.state.collectAsState()
+  var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(connection.isConnected) {
+    if (connection.isConnected) preferPhoneChat = false
+  }
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
   val shared by app.pinkieShare.pending.collectAsState()
+  val summarize = shared?.let { it.external && it.files.isEmpty() && it.text.isNotBlank() } == true
+  val directMode = !hasComputer || preferPhoneChat || summarize
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   var fullScreen by rememberSaveable { mutableStateOf(false) }
@@ -122,6 +131,7 @@ internal fun HomeScreen(
   }
 
   LaunchedEffect(shared) {
+    if (summarize) preferPhoneChat = true
     if (shared != null) {
       plans = false
       fullScreen = false
@@ -166,39 +176,75 @@ internal fun HomeScreen(
     }
   }
   Box(modifier = Modifier.fillMaxSize()) {
-    ChatPane(
-      activeDesk = activeDesk,
-      expanded = expanded,
-      onFold = foldDesk,
-      schedule = { NextClass(table) { app.timetable.shown.value = true } },
-      viewModel = viewModel,
-      cards = cards,
-      answers = app.pinkieCards,
-      behind = behind,
-      onOpenCard = { openCard = it },
-      notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
-      onTasks = { sheet = HomeSheet.TASKS },
-      onWorks = { sheet = HomeSheet.WORKS },
-      ongoing = running > 0 || live.working != null,
-      controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
-      onChats = { sheet = HomeSheet.SESSIONS },
-      onMemory = { sheet = HomeSheet.MEMORY },
-      onSchedule = { app.timetable.shown.value = true },
-    ) {
-      Desk(
-        live = app.liveScreen,
-        connected = connection.isConnected,
-        watching = watching && activeDesk,
-        expanded = expanded,
-        task = if (running > 0) toolStatusLabel(tools) else null,
-        onSessions = { sheet = HomeSheet.SESSIONS },
-        onFold = foldDesk,
-        onOpen = { fullScreen = true },
-        onTakeOver = {
-          takeOnOpen = true
-          fullScreen = true
+    if (directMode) {
+      DirectChatPane(
+        app = app,
+        state = directState,
+        timetable = table,
+        behind = behind,
+        notice = { member?.let { UsageNotice(it, behind) { plans = true } } },
+        onTasks = { sheet = HomeSheet.TASKS },
+        onWorks = { sheet = HomeSheet.WORKS },
+        onMemory = { sheet = HomeSheet.MEMORY },
+        onSchedule = { app.timetable.shown.value = true },
+        onComputers = {
+          preferPhoneChat = false
+          onComputers()
         },
+        schedule = { NextClass(table) { app.timetable.shown.value = true } },
       )
+    } else {
+      ChatPane(
+        activeDesk = activeDesk,
+        expanded = expanded,
+        onFold = foldDesk,
+        schedule = { NextClass(table) { app.timetable.shown.value = true } },
+        viewModel = viewModel,
+        cards = cards,
+        answers = app.pinkieCards,
+        behind = behind,
+        onOpenCard = { openCard = it },
+        notice = {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!connection.isConnected) {
+              Text(
+                "电脑未在线 · 点此先用手机直连聊天",
+                style = MaterialTheme.typography.labelMedium,
+                color = LocalGlass.current.ink,
+                modifier =
+                  Modifier
+                    .clip(Radii.cell)
+                    .background(LocalGlass.current.glassFallback)
+                    .clickable { preferPhoneChat = true }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+              )
+            }
+            member?.let { UsageNotice(it, behind) { plans = true } }
+          }
+        },
+        onTasks = { sheet = HomeSheet.TASKS },
+        onWorks = { sheet = HomeSheet.WORKS },
+        ongoing = running > 0 || live.working != null,
+        controlLabel = if (connection.isConnected && live.control != null) liveLabel(live) else null,
+        onChats = { sheet = HomeSheet.SESSIONS },
+        onMemory = { sheet = HomeSheet.MEMORY },
+        onSchedule = { app.timetable.shown.value = true },
+      ) {
+        Desk(
+          live = app.liveScreen,
+          connected = connection.isConnected,
+          watching = watching && activeDesk,
+          expanded = expanded,
+          task = if (running > 0) toolStatusLabel(tools) else null,
+          onSessions = { sheet = HomeSheet.SESSIONS },
+          onFold = foldDesk,
+          onOpen = { fullScreen = true },
+          onTakeOver = {
+            takeOnOpen = true
+            fullScreen = true
+          },
+        )
+      }
     }
     HomeBar(
       pending = running > 0,
@@ -209,9 +255,12 @@ internal fun HomeScreen(
       action = memoryAction(tools.lastOrNull()),
       viewModel = viewModel,
       connected = connection.isConnected,
+      directMode = directMode,
+      directState = directState,
       behind = behind,
       onSessions = { sheet = HomeSheet.SESSIONS },
       onScreen = { fullScreen = true },
+      onComputers = onComputers,
       onMenu = { sheet = HomeSheet.MENU },
     )
     if (activeDesk && !expanded && watching) {
@@ -238,30 +287,52 @@ internal fun HomeScreen(
         val session by viewModel.chatSessionKey.collectAsState()
         val streaming by viewModel.chatStreamingAssistantText.collectAsState()
         GlassSheet(behind = behind, onClose = { sheet = null }, title = "工作台") {
-          androidx.compose.runtime.key(session, connection.isConnected) {
-            PocketDesk(
-              app,
-              viewModel,
-              session,
-              if (sheet == HomeSheet.TASKS) 0 else 1,
-              connection.isConnected,
-              lifecycle == Lifecycle.State.RESUMED,
-              running > 0,
-              toolStatusLabel(tools),
-              cards.size + approvals.size,
-              pick,
-              onReturn = { sheet = null },
-              onTake = {
+          if (!connection.isConnected) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Text(
+                "连接电脑后，这里会显示电脑上的任务进度与生成的作品；现在可以直接在手机上和碧琪聊天或使用课表。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalGlass.current.inkSoft,
+              )
+              MainPill(text = "连接电脑", modifier = Modifier.fillMaxWidth()) {
                 sheet = null
-                takeOnOpen = true
-                fullScreen = true
-              },
-              replying = !streaming.isNullOrBlank(),
-            )
+                onComputers()
+              }
+            }
+          } else {
+            androidx.compose.runtime.key(session, connection.isConnected) {
+              PocketDesk(
+                app,
+                viewModel,
+                session,
+                if (sheet == HomeSheet.TASKS) 0 else 1,
+                connection.isConnected,
+                lifecycle == Lifecycle.State.RESUMED,
+                running > 0,
+                toolStatusLabel(tools),
+                cards.size + approvals.size,
+                pick,
+                onReturn = { sheet = null },
+                onTake = {
+                  sheet = null
+                  takeOnOpen = true
+                  fullScreen = true
+                },
+                replying = !streaming.isNullOrBlank(),
+              )
+            }
           }
         }
       }
-      HomeSheet.SESSIONS -> SessionsSheet(app = app, viewModel = viewModel, behind = behind, onClose = { sheet = null })
+      HomeSheet.SESSIONS ->
+        SessionsSheet(
+          app = app,
+          viewModel = viewModel,
+          directMode = directMode,
+          behind = behind,
+          onComputers = onComputers,
+          onClose = { sheet = null },
+        )
       HomeSheet.MEMORY -> MemorySheet(app = app, viewModel = viewModel, connected = connection.isConnected, behind = behind, onClose = { sheet = null })
       HomeSheet.PROFILE ->
         ProfileSheet(
@@ -352,14 +423,31 @@ private fun HomeBar(
   action: String?,
   viewModel: MainViewModel,
   connected: Boolean,
+  directMode: Boolean,
+  directState: DirectChatState,
   behind: HazeState,
   onSessions: () -> Unit,
   onScreen: () -> Unit,
+  onComputers: () -> Unit,
   onMenu: () -> Unit,
 ) {
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
+  val barCue = if (directMode) "direct-phone" else sessionKey
+  val barScope = if (directMode) "手机直连" else chatScope(sessionKey)
+  val barSemantic =
+    when {
+      connected -> "电脑在线"
+      directMode -> "手机直连"
+      else -> "正在连接电脑"
+    }
+  val clickLabel =
+    if (directMode) {
+      "Pinkie 对话 · 手机直连"
+    } else {
+      "Pinkie 对话列表 · " + chatScope(sessionKey) + " · " + sessionTitle(sessionKey, mainKey, sessions)
+    }
   Row(
     modifier =
       Modifier
@@ -377,8 +465,8 @@ private fun HomeBar(
           .weight(1f, fill = false)
           .launchLetter()
           .jelly(pill, down = 0.96f)
-          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = "Pinkie 对话列表 · " + chatScope(sessionKey) + " · " + sessionTitle(sessionKey, mainKey, sessions), onClick = onSessions)
-          .clearAndSetSemantics { contentDescription = if (connected) "电脑在线" else "正在连接电脑" }
+          .clickable(interactionSource = pill, indication = LocalIndication.current, onClickLabel = clickLabel, onClick = onSessions)
+          .clearAndSetSemantics { contentDescription = barSemantic }
           .height(64.dp)
           .padding(horizontal = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -386,40 +474,64 @@ private fun HomeBar(
     ) {
       val streaming by viewModel.chatStreamingAssistantText.collectAsState()
       val state =
-        signature(
-          pending = pending,
-          operating = live.working?.session == sessionKey,
-          controlled = live.control != null,
-          connected = connected,
-          waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
-          tool = tool,
-          action = action,
-          replying = !streaming.isNullOrBlank(),
-        )
-      var ending by remember(sessionKey, connected) { mutableStateOf<Signature?>(null) }
-      LaunchedEffect(sessionKey, connected) {
-        if (connected) {
+        if (directMode) {
+          signature(
+            pending = directState.sending,
+            operating = false,
+            controlled = false,
+            connected = true,
+            replying = !directState.streamingText.isNullOrBlank(),
+          )
+        } else {
+          signature(
+            pending = pending,
+            operating = live.working?.session == sessionKey,
+            controlled = live.control != null,
+            connected = connected,
+            waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
+            tool = tool,
+            action = action,
+            replying = !streaming.isNullOrBlank(),
+          )
+        }
+      var ending by remember(barCue, connected, directMode) { mutableStateOf<Signature?>(null) }
+      LaunchedEffect(sessionKey, connected, directMode) {
+        if (connected && !directMode) {
           viewModel.chatRunEndings.collect { event ->
             if (event.session == sessionKey) ending = signatureEnding(event.state)
           }
         }
       }
-      LaunchedEffect(sessionKey, state, ending) {
+      var seenDirectEnding by remember(barCue) { mutableStateOf(directState.lastEnding?.seq ?: 0L) }
+      LaunchedEffect(directMode, directState.lastEnding?.seq) {
+        val event = directState.lastEnding
+        if (directMode && event != null && event.seq != seenDirectEnding) {
+          seenDirectEnding = event.seq
+          ending = signatureEnding(event.state)
+        }
+      }
+      LaunchedEffect(barCue, state, ending) {
         val result = ending ?: return@LaunchedEffect
         // The owned terminal event and the pending-count update can arrive one frame apart.
         if (state == Signature.Name) delay(result.endingMs) else delay(100)
         ending = null
       }
-      androidx.compose.runtime.key(sessionKey) {
+      androidx.compose.runtime.key(barCue) {
         RibbonTitle(
-          cue = sessionKey,
+          cue = barCue,
           state = if (state == Signature.Name) ending ?: state else state,
-          scope = chatScope(sessionKey),
-          tool = tool,
+          scope = barScope,
+          tool = if (directMode) null else tool,
         )
       }
     }
-    RoundButton(PocketGlyph.DesktopWindows, "看电脑", behind, enabled = connected, onClick = onScreen)
+    RoundButton(
+      PocketGlyph.DesktopWindows,
+      if (connected) "看电脑" else "连电脑",
+      behind,
+      enabled = true,
+      onClick = if (connected) onScreen else onComputers,
+    )
   }
 }
 
@@ -472,9 +584,34 @@ internal fun canDeleteSession(
 private fun SessionsSheet(
   app: NodeApp,
   viewModel: MainViewModel,
+  directMode: Boolean,
   behind: HazeState,
+  onComputers: () -> Unit,
   onClose: () -> Unit,
 ) {
+  if (directMode) {
+    val directState by app.directChat.state.collectAsState()
+    GlassSheet(behind = behind, onClose = onClose, title = "对话") {
+      Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SheetRow("手机直连对话 · 无需电脑", selected = true) { onClose() }
+        Text(
+          "当前在手机上直接和碧琪聊天；连接电脑后可同步查看电脑上的历史对话。",
+          style = MaterialTheme.typography.bodySmall,
+          color = LocalGlass.current.inkSoft,
+          modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        MainPill(text = "开始新对话", enabled = !directState.sending, modifier = Modifier.fillMaxWidth()) {
+          app.directChat.reset()
+          onClose()
+        }
+        QuietPill(text = "连接电脑", modifier = Modifier.fillMaxWidth()) {
+          onClose()
+          onComputers()
+        }
+      }
+    }
+    return
+  }
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
   val current by viewModel.chatSessionKey.collectAsState()

@@ -151,11 +151,6 @@ html[data-pinkie-platform="windows"] .pinkie-art-page__head {
   overflow: auto;
   padding: 16px 32px 40px;
 }
-.pinkie-art-note {
-  margin: 0 0 14px;
-  color: var(--pa-muted);
-  font-size: 12.5px;
-}
 .pinkie-art-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -609,6 +604,54 @@ html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card {
   cursor: default;
 }
 
+/* 图片以外的文件：一行链接。大小和按钮悬停、键盘聚焦时出现（触屏一直显示）。 */
+.pinkie-file-card.pinkie-link-file {
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+html:not([data-laolao-mode="metre"]) .pinkie-file-cards > .pinkie-file-card.pinkie-link-file {
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+.pinkie-link-file .pinkie-file-card__icon {
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+}
+.pinkie-link-file .pinkie-file-card__icon .pinkie-art-icon {
+  width: 1.1em;
+  height: 1.1em;
+}
+.pinkie-link-file .pinkie-file-card__info {
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.pinkie-link-file .pinkie-file-card__name {
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .pinkie-link-file:not(.is-unavailable) .pinkie-file-card__meta,
+  .pinkie-link-file .pinkie-file-card__actions {
+    opacity: 0;
+  }
+  .pinkie-link-file:hover :is(.pinkie-file-card__meta, .pinkie-file-card__actions),
+  .pinkie-link-file:focus-within :is(.pinkie-file-card__meta, .pinkie-file-card__actions) {
+    opacity: 1;
+  }
+}
+
 /* P1 project settings */
 .pinkie-project-settings {
   width: min(560px, calc(100vw - 32px));
@@ -899,4 +942,46 @@ html[data-pinkie-night] .pinkie-shortcuts__row {
 }
 html[data-pinkie-night] .pinkie-shortcuts__row dd {
   background: rgba(255, 235, 245, 0.08);
+}
+
+/* 点选修改：按钮保持按下，预览上盖一层描出鼠标下的那一块。 */
+.pinkie-art-btn.pinkie-art-pick:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.pinkie-art-btn.pinkie-art-pick[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent, #d6568f) 18%, transparent);
+  border-color: var(--accent, #d6568f);
+}
+.pinkie-art-view__body.is-picking {
+  position: relative;
+}
+.pinkie-art-pick-layer {
+  position: absolute;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.pinkie-art-pick-mark {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--accent, #d6568f);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent, #d6568f) 14%, transparent);
+}
+.pinkie-art-pick-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(32 22 30 / 88%);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }

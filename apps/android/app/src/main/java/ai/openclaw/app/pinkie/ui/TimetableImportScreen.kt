@@ -8,9 +8,12 @@ import ai.openclaw.app.pinkie.timetable.SchoolAdapter
 import ai.openclaw.app.pinkie.timetable.SchoolPage
 import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolVisit
+import ai.openclaw.app.pinkie.timetable.TableReading
 import ai.openclaw.app.pinkie.timetable.TimetableImport
 import ai.openclaw.app.pinkie.timetable.matching
 import ai.openclaw.app.pinkie.timetable.pageSays
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,10 +58,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -113,7 +119,12 @@ internal fun TimetableImportScreen(
   val context = LocalContext.current
   val page = remember { SchoolPage(context) }
   val answers = remember { mutableMapOf<String, String>() }
-  val importing = remember { TimetableImport(school.name, app.timetable, answers) { script -> page.view.evaluateJavascript(script, null) } }
+  val scope = rememberCoroutineScope()
+  val importing =
+    remember {
+      val model = if (adapter.readsByModel) TableReading.model(app, scope) else null
+      TimetableImport(school.name, app.timetable, answers, model) { script -> page.view.evaluateJavascript(script, null) }
+    }
   val state by importing.state.collectAsState()
   val focus = LocalFocusManager.current
   val behind = rememberHazeState()
@@ -121,6 +132,8 @@ internal fun TimetableImportScreen(
   val visit = remember { SchoolVisit(app.schools) }
   var keep by remember { mutableStateOf(app.schools.keep) }
   var signedIn by remember { mutableStateOf(false) }
+  var scanning by remember { mutableStateOf(false) }
+  var trouble by remember { mutableStateOf<String?>(null) }
 
   fun read(asking: TimetableImport.Asking) {
     importing.begin(asking)
@@ -129,24 +142,35 @@ internal fun TimetableImportScreen(
 
   LaunchedEffect(Unit) {
     page.listen(SchoolScripts(app.assets).signIn()) { origin, message ->
+      if (page.failing) return@listen
       importing.receive(message)
       visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
       when (pageSays(message)) {
-        "form" -> signedIn = false
+        "form" -> {
+          signedIn = false
+          scanning = false
+        }
+        "qr" -> {
+          signedIn = false
+          scanning = true
+        }
         "clear" -> {
           signedIn = true
+          scanning = false
+          trouble = null
           if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
         }
       }
     }
     val last = app.schools.last
-    val start = if (last?.id == school.id && last.script == adapter.script) last.address else adapter.url
+    // The model starts from the page it read; the other scripts from where the user went in.
+    val start = if (last?.id == school.id && last.script == adapter.script) last.page.takeIf { adapter.readsByModel && it.isNotBlank() } ?: last.address else adapter.url
     page.address = start
     page.go(start)
   }
   LaunchedEffect(state.finished) {
     if (state.finished) {
-      app.schoolWatch.begin(LastSchool(school.id, adapter.script, page.entrance, page = page.address, desktop = page.desktop, answers = answers), importing.notices)
+      app.schoolWatch.begin(LastSchool(school.id, adapter.script, page.entrance, page = page.address, desktop = page.desktop, answers = answers), importing.notices, importing.table)
       onDone(state.needsSetup)
     }
   }
@@ -177,29 +201,77 @@ internal fun TimetableImportScreen(
         if (page.progress < 100) LinearProgressIndicator(progress = { page.progress / 100f }, modifier = Modifier.fillMaxWidth())
       }
       // Without the clip a page's first frame paints over the bar above it.
-      AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds())
+      Box(modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+        AndroidView(factory = { page.view }, onRelease = { it.destroy() }, modifier = Modifier.fillMaxSize())
+        // The browser's own error page is in English; the line below says it instead.
+        if (page.unreachable) Box(Modifier.matchParentSize().background(LocalGlass.current.base))
+      }
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val line =
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
+            page.unreachable -> "网页打不开"
+            state.reading -> "找到课表，正在读…"
+            state.trouble != null -> state.trouble.orEmpty()
+            // Saved, and about to leave this page: nothing left to read or to press.
+            state.finished -> "已导入"
             signedIn -> state.message ?: "正在读取课表…"
+            trouble != null -> trouble.orEmpty()
+            scanning -> "微信扫码登录后自动导入"
             else -> "登录后自动导入"
           }
-        Text(line, style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkSoft, maxLines = 2)
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null || page.unreachable) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
+        if (state.reading) {
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(Radii.cell))
+          QuietPill("取消", modifier = Modifier.fillMaxWidth()) { importing.cancel("已取消") }
+        }
+        if (state.trouble != null || page.unreachable) {
+          MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
+        }
         Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
           SwitchRow("保持登录", on = keep, enabled = true) {
             keep = it
             app.schools.keep = it
           }
         }
+        if (scanning && !page.unreachable) {
+          MainPill(text = "存二维码，去微信扫", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) {
+            scope.launch {
+              trouble =
+                if (!page.saveCode()) {
+                  "二维码没有存成功，请截屏后用微信扫"
+                } else {
+                  try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "weixin://".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "在微信「扫一扫」里从相册选二维码"
+                  } catch (_: ActivityNotFoundException) {
+                    "没有找到微信，二维码已存到相册"
+                  }
+                }
+            }
+          }
+        }
         // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-        if (signedIn && !(state.running && adapter.readsAnywhere)) {
+        if (signedIn && !page.unreachable && !state.finished && !(state.running && adapter.readsAnywhere) && !state.reading && state.trouble == null) {
           MainPill(text = "导入课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { read(TimetableImport.Asking.Everything) }
         }
       }
     }
     state.question?.let { question ->
-      QuestionSheet(question, behind, onDismiss = { importing.dismiss(question) }) { answer -> importing.reply(question, answer) }
+      // The callbacks name the question themselves: one kept from the sheet before would answer nothing.
+      QuestionSheet(
+        question,
+        behind,
+        onDismiss = {
+          importing.dismiss(question)
+          // Looked at and turned down: the saved classes stay, and this page is not brought up again.
+          if (question is ImportQuestion.Review) app.schoolWatch.dismissChange()
+        },
+        onAnswer = { answer ->
+          importing.reply(question, answer)
+          if (question is ImportQuestion.Review && answer.content == "false") app.schoolWatch.dismissChange()
+        },
+      )
     }
     if (page.untrusted != null) {
       GlassSheet(behind = behind, onClose = { page.trust(false) }, title = "这个网站的安全证书有问题") {
@@ -221,6 +293,24 @@ private fun QuestionSheet(
 ) {
   GlassSheet(behind = behind, onClose = onDismiss, title = question.title) {
     when (question) {
+      is ImportQuestion.Review -> {
+        Column(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          question.text.split('\n').filter { it.isNotBlank() }.forEach { line ->
+            val cell =
+              Modifier
+                .fillMaxWidth()
+                .clip(Radii.cell)
+                .background(LocalGlass.current.cell)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = cell)
+          }
+        }
+        MainPill(question.confirm, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { onAnswer(JsonPrimitive(true)) }
+        QuietPill("不对，不存", modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { onAnswer(JsonPrimitive(false)) }
+      }
       is ImportQuestion.Say -> {
         Text(question.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
         MainPill(question.confirm, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { onAnswer(JsonPrimitive(true)) }

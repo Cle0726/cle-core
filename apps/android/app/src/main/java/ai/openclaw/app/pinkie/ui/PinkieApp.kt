@@ -20,10 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Sign in, pick a computer, then talk to Pinkie on it. */
+/** Sign in, use Pinkie directly on this phone, and optionally connect to a computer. */
 @Composable
 fun PinkieApp(viewModel: MainViewModel) {
   val app = LocalContext.current.applicationContext as NodeApp
@@ -35,7 +36,7 @@ fun PinkieApp(viewModel: MainViewModel) {
   var showComputers by rememberSaveable { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
   LaunchedEffect(shared) {
-    if (shared != null && hasComputer) showComputers = false
+    if (shared != null) showComputers = false
   }
 
   // Alarms are gone after the app was force-stopped; opening it brings them back.
@@ -50,8 +51,13 @@ fun PinkieApp(viewModel: MainViewModel) {
           // Nothing typed under one account is left for the next.
           LaunchedEffect(Unit) {
             app.pinkieDraft.clear()
+            app.selectPhone(null)
+            app.todoReminders.schedule()
+            app.pinkieShare.pending.value
+              ?.let(app.pinkieShare::consume)
             app.pinkieCards.invalidateTrust()
             app.pinkieMemory.invalidate()
+            showComputers = false
           }
           if (first) {
             FirstLetter(returning = false) {
@@ -63,11 +69,41 @@ fun PinkieApp(viewModel: MainViewModel) {
           }
           return@Backdrop
         }
+        val activeSession = session
+        // If exactly one computer is already online after sign-in, pair with it quietly without blocking phone use.
+        LaunchedEffect(activeSession?.deviceId, hasComputer) {
+          if (hasComputer) return@LaunchedEffect
+          runCatching {
+            val online = app.pinkie.computers().filter { it.online == true }
+            online.singleOrNull()?.let { app.pinkie.connect(it) }
+          }
+        }
         // The connection runtime starts with the first signed-in screen and on every later launch.
         LaunchedEffect(Unit) { viewModel.setOnboardingCompleted(true) }
         val connection by viewModel.gatewayConnectionDisplay.collectAsState()
         val table by app.timetable.state.collectAsState()
         val host by viewModel.activeGatewayStableId.collectAsState()
+        val local = remember(activeSession?.username, host, connection.isConnected) { app.selectPhone(host?.takeIf { connection.isConnected }) }
+        LaunchedEffect(local, connection.isConnected, host) {
+          withContext(Dispatchers.IO) {
+            app.todoReminders.run()
+            local.briefing.schedule()
+            val computer = host ?: return@withContext
+            if (!connection.isConnected) return@withContext
+            val runtime = app.ensureRuntime()
+            val request: suspend (String, String, Long) -> String = { method, params, timeout ->
+              fun current() = app.phoneData === local && runtime.activeGatewayStableId.value == computer && app.pinkie.session.value == activeSession && runtime.gatewayConnectionDisplay.value.isConnected
+              check(current())
+              runtime.operatorRequest(method, params, timeout).also { check(current()) }
+            }
+            while (true) {
+              runCatching { local.briefing.sync(computer, request) }
+              runCatching { local.todos.sync(computer, request) }
+              runCatching { local.memories.sync(request) }
+              delay(30_000)
+            }
+          }
+        }
         val main by viewModel.mainSessionKey.collectAsState()
         var opened by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(host, main, connection.isConnected) {
@@ -94,12 +130,12 @@ fun PinkieApp(viewModel: MainViewModel) {
           TimetableScreen(app = app, onClose = { app.timetable.shown.value = false })
           return@Backdrop
         }
-        if (showComputers || !hasComputer) {
-          Box(Modifier.fillMaxSize().swipeBack(enabled = hasComputer) { showComputers = false }) {
-            ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }.takeIf { hasComputer }, onConnected = { showComputers = false })
+        if (showComputers) {
+          Box(Modifier.fillMaxSize().swipeBack(enabled = true) { showComputers = false }) {
+            ComputersScreen(app = app, viewModel = viewModel, onBack = { showComputers = false }, onConnected = { showComputers = false })
           }
         } else {
-          HomeScreen(app = app, viewModel = viewModel, onComputers = { showComputers = true })
+          HomeScreen(app = app, viewModel = viewModel, hasComputer = hasComputer, onComputers = { showComputers = true })
         }
       }
       TapLayer(taps)

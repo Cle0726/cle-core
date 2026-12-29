@@ -53,6 +53,24 @@
     return name && secrets === 1 ? { name: name, secret: secret, code: code } : null;
   }
 
+  // A code to scan with WeChat is a sign-in too, though there is nothing to fill in. Codes on ordinary pages
+  // (follow us, get the app) do not say 登录 next to it and are not one.
+  function scan() {
+    if (/(^|\.)weixin\.qq\.com$/.test(location.hostname)) return true;
+    var frames = all(document, 'iframe', function (frame) {
+      return frame.getClientRects().length > 0 && /^https?:\/\/([^/]+\.)?weixin\.qq\.com\//.test(frame.src);
+    });
+    if (frames.length) return true;
+    var words = document.body ? document.body.innerText : '';
+    if (!/(微信|扫码|扫一扫)[^。\n]{0,8}登录|登录[^。\n]{0,8}(扫码|扫一扫)/.test(words)) return false;
+    return all(document, 'img, canvas, svg', function (code) {
+      var box = code.getBoundingClientRect();
+      var near = code.parentElement;
+      var hint = [code.id, code.getAttribute('class'), code.getAttribute('alt'), near && near.id, near && near.getAttribute('class'), String(code.src || '').slice(0, 200)].join(' ');
+      return shown(code) && box.width >= 90 && Math.abs(box.width - box.height) <= box.width / 8 && /qr|ewm|erweima|二维码/i.test(hint);
+    }).length > 0;
+  }
+
   function button(secret) {
     for (var near = secret.parentElement; near; near = near.parentElement) {
       var found = all(near, 'button, input[type=submit], input[type=button], a, [role=button]', function (item) {
@@ -103,6 +121,9 @@
     if (form()) {
       since = 0;
       if (said !== 'form') send((said = 'form'));
+    } else if (scan()) {
+      since = 0;
+      if (said !== 'qr') send((said = 'qr'));
     } else if (!since) {
       since = Date.now();
     } else if (Date.now() - since >= 1200 && said !== 'clear') {

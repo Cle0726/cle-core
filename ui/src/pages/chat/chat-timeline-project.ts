@@ -27,12 +27,14 @@ import {
   isRuntimeNoticeMessage,
   isToolCallPart,
   isToolPreamble,
+  isToolResultPart,
   lowerRole,
   partCallId,
   partType,
   pinkieSplitTimelineMessage,
   textParts,
   userText,
+  type LooseRecord,
   type TimelineEntry,
   type TimelineItem,
   type TimelineProcessCard,
@@ -479,7 +481,8 @@ export function pinkieBuildTimeline(
               }
             : item,
         );
-  const visibleEntries = withNoticeBoundaries(Array.isArray(entries) ? entries : []);
+  const nativeEntries = Array.isArray(entries) ? entries : [];
+  const visibleEntries = withNoticeBoundaries(nativeEntries);
   // Failure summaries can be collapsed past the next user row; remember which
   // turns failed before that, so a failed run never reads as "接上了".
   const failedHeads = new Set<string>();
@@ -546,14 +549,17 @@ export function pinkieBuildTimeline(
     // When a fresh page's native ten-message tail has no user head, the
     // selected session's backend run state still tells us whether this orphan
     // chunk is live. Earlier chunks separated by compaction remain historical.
-    return pagePresentation(
-      projectOrphanEntries(
-        safeEntries,
-        getToolCalls,
-        maxRows,
-        pageIsLive && pinkieRunIsActive(sessionKey),
-        sessionKey,
+    return markOpenJobs(
+      pagePresentation(
+        projectOrphanEntries(
+          safeEntries,
+          getToolCalls,
+          maxRows,
+          pageIsLive && pinkieRunIsActive(sessionKey),
+          sessionKey,
+        ),
       ),
+      pageIsLive && backgroundJobsPending(nativeEntries),
     );
   }
 
@@ -596,7 +602,10 @@ export function pinkieBuildTimeline(
   if (pageIsLive) {
     keepUnfinishedChainOpen(timeline);
   }
-  return pagePresentation(timeline);
+  return markOpenJobs(
+    pagePresentation(timeline),
+    pageIsLive && backgroundJobsPending(nativeEntries),
+  );
 }
 
 /** The job still in progress is the latest turn plus every unfinished run
@@ -641,6 +650,83 @@ function keepUnfinishedChainOpen(timeline: TimelineItem[]): void {
       answered = true;
     }
   }
+}
+
+const BACKGROUND_STARTED_RE = /Background task started for \w+ generation\b/u;
+
+/** Picture or video jobs started since the user's last message that have not
+ * reported back. Their turn has already answered, but the job is not done. */
+function backgroundJobsPending(entries: TimelineItem[]): boolean {
+  let started = 0;
+  let reported = 0;
+  let delivered = 0;
+  for (const item of entries) {
+    for (const entry of item?.messages || []) {
+      const message = asLoose(entry?.message);
+      const role = lowerRole(message.role || item.role);
+      const parts = textParts(message);
+      const read = (wanted: LooseRecord[]) =>
+        wanted
+          .map((part) => (typeof part.text === "string" ? part.text : ""))
+          .join("\n");
+      if (role === "user") {
+        if (isRuntimeNoticeMessage(message)) {
+          reported += 1;
+        } else if (!isInternalUserMessage(message)) {
+          started = reported = delivered = 0;
+        }
+        continue;
+      }
+      // A single call and its result are shown as one assistant message.
+      const results = role === "assistant" ? parts.filter(isToolResultPart) : parts;
+      if (BACKGROUND_STARTED_RE.test(read(results))) {
+        started += 1;
+      }
+      if (role === "assistant") {
+        const said = parts.filter((part) => !isToolResultPart(part));
+        delivered += (read(said).match(/^MEDIA:/gmu) || []).length;
+      }
+    }
+  }
+  return started > Math.max(reported, delivered);
+}
+
+/** Which run cards start open. The process stays on screen for as long as the
+ * job is going and folds only once it is done, not between its turns. A job is
+ * everything since the user's last message (follow-up turns woken by
+ * background work included) plus the unfinished runs it carried on from. */
+function markOpenJobs(timeline: TimelineItem[], waiting: boolean): TimelineItem[] {
+  let lastHead = -1;
+  timeline.forEach((item, index) => {
+    if (isRealUserGroup(item)) {
+      lastHead = index;
+    }
+  });
+  const going =
+    waiting || timeline.some((item, index) => index > lastHead && item?.processLive === true);
+  let answered = false;
+  let earlierJob = false;
+  for (let index = timeline.length - 1; index >= 0; index -= 1) {
+    const item = timeline[index];
+    if (!item?.isProcessCard) {
+      continue;
+    }
+    const current = index > lastHead;
+    if (!current && !item.processUnfinished) {
+      earlierJob = true;
+    }
+    item.processJob = current || !earlierJob;
+    if (going && current) {
+      item.processOpen = true;
+    } else if (item.processLive || item.processUnfinished) {
+      // A stopped or superseded run folds once a later run reached the answer.
+      item.processOpen = Boolean(item.processLive) || !answered;
+    } else {
+      item.processOpen = false;
+      answered = true;
+    }
+  }
+  return timeline;
 }
 
 export function isCompactionEntry(item: TimelineItem | undefined): boolean {

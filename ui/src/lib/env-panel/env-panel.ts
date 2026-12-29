@@ -1,8 +1,8 @@
 /* 环境面板：右侧抽屉。当前项目在哪个文件夹、哪条分支、改了哪些文件、这个会话做出了什么，
  * 项目的「指令」「记忆」、手机连接开关、已启用的连接器和当前分支的 PR。
  * 后台任务和定时任务也在这里（这几个模式里输入框上的胶囊由样式藏掉）。
- * 会改东西的只有三处，都要用户点：手机开关（pinkie.phone.set）、「标记为就绪」（pinkie.pr.markReady）
- * 和停掉正在进行的复核（pinkie.reasoning.cancel）。
+ * 会改东西的只有四处，都要用户点：手机开关（pinkie.phone.set）、「标记为就绪」（pinkie.pr.markReady）、
+ * 「检查挂了自动修」开关（pinkie.pr.autofix）和停掉正在进行的复核（pinkie.reasoning.cancel）。
  * 其余只读，点一行交给工作台、作品库、项目设置、记忆抽屉和设置页打开。 */
 
 import {
@@ -63,6 +63,13 @@ interface Pr {
   statusCheckRollup?: { conclusion?: string; state?: string }[];
 }
 
+// 后端给了这一项才画开关；老版本的后端没有。
+interface AutoFix {
+  on?: boolean;
+  max?: number;
+  note?: string;
+}
+
 interface Host {
   __laolaoSidebar?: { gwRequest?: Request };
   __pinkieWorkbench?: { show?: () => unknown; diff?: (path: string) => unknown };
@@ -85,6 +92,7 @@ export function installEnvPanel(win: Window = window): {
   let connectors: string[] = [];
   let phone: Phone | null = null;
   let pr: Pr | null = null;
+  let autoFix: AutoFix | null = null;
   let slowAt = 0;
   let work: DeepThinkWorkStatus | null = null;
   let crons: { name: string; next: number }[] = [];
@@ -232,7 +240,34 @@ export function installEnvPanel(win: Window = window): {
       });
       card.append(ready);
     }
+    if (autoFix && current.state === "OPEN") {
+      card.append(...autoFixRows(current, autoFix));
+    }
     return card;
+  }
+
+  function autoFixRows(current: Pr, state: AutoFix): HTMLElement[] {
+    const on = state.on === true;
+    const toggle = row(
+      "",
+      "检查挂了自动修",
+      () => {
+        (toggle as HTMLButtonElement).disabled = true;
+        void act("pinkie.pr.autofix", {
+          sessionKey: sessionKey(),
+          number: current.number,
+          on: !on,
+        });
+      },
+      "task",
+    );
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-checked", String(on));
+    toggle.append(node("span", "pk-env__switch"));
+    const hint =
+      state.note ||
+      (on ? `检查没过时让碧琪修好再推到这个分支，最多 ${state.max ?? 3} 次。` : "");
+    return hint ? [toggle, node("div", "pk-env__hint", hint)] : [toggle];
   }
 
   // 指令按项目文件夹存，没绑定文件夹的会话不给这一行；记忆按模式和项目分开，抽屉自己认。
@@ -472,6 +507,7 @@ export function installEnvPanel(win: Window = window): {
       outputs = [];
       binding = null;
       pr = null;
+      autoFix = null;
       connectors = [];
       phone = null;
       slowAt = 0;
@@ -528,6 +564,7 @@ export function installEnvPanel(win: Window = window): {
     }
     const current = status?.["current"] as Pr | null | undefined;
     pr = current?.number ? current : null;
+    autoFix = (status?.["autofix"] as AutoFix | undefined) ?? null;
     const servers = Array.isArray(list?.["servers"])
       ? (list["servers"] as { name?: string; enabled?: boolean }[])
       : [];

@@ -3,19 +3,25 @@ package ai.openclaw.app
 import ai.openclaw.app.chat.ChatCacheDatabase
 import ai.openclaw.app.gateway.DeviceAuthStore
 import ai.openclaw.app.gateway.DeviceIdentityStore
+import ai.openclaw.app.pinkie.LocalMemory
+import ai.openclaw.app.pinkie.PhoneBriefing
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieChats
+import ai.openclaw.app.pinkie.PinkieDirectChat
 import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieMemory
 import ai.openclaw.app.pinkie.PinkieShareInbox
+import ai.openclaw.app.pinkie.phoneDirectory
 import ai.openclaw.app.pinkie.timetable.ClassReminders
 import ai.openclaw.app.pinkie.timetable.NoticeReader
 import ai.openclaw.app.pinkie.timetable.SchoolMemory
 import ai.openclaw.app.pinkie.timetable.SchoolWatch
 import ai.openclaw.app.pinkie.timetable.SchoolWatchJob
 import ai.openclaw.app.pinkie.timetable.TimetableStore
+import ai.openclaw.app.pinkie.todo.PhoneTodos
+import ai.openclaw.app.pinkie.todo.TodoReminders
 import android.app.Application
 import android.os.StrictMode
 import androidx.room.withTransaction
@@ -29,13 +35,13 @@ class NodeApp : Application() {
   val prefs: SecurePrefs by lazy { SecurePrefs(this) }
 
   /** The user's account and computers. */
-  val pinkie: PinkieLink by lazy { PinkieLink(prefs, runtime = ::ensureRuntime) }
+  val pinkie: PinkieLink by lazy { PinkieLink(prefs, runtime = ::ensureRuntime).also { it.acceptEvent = { event -> phoneData.briefing.accept(event) } } }
 
   /** The connected computer's screen. */
   val liveScreen: PinkieLiveScreen by lazy { PinkieLiveScreen { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
   /** What the connected computer wants a yes for. */
-  val pinkieCards: PinkieCards by lazy { PinkieCards { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+  val pinkieCards: PinkieCards by lazy { PinkieCards { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) }.also { it.filterNotice = { card -> todoReminders.filter(card) } } }
 
   /** Renames and deletes conversations on the connected computer. */
   val pinkieChats: PinkieChats by lazy { PinkieChats { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
@@ -48,6 +54,44 @@ class NodeApp : Application() {
 
   /** The composer's words and pictures, so leaving the chat page loses neither. */
   val pinkieDraft: PinkieDraft = PinkieDraft()
+
+  inner class PhoneData(
+    val directory: File,
+    username: String?,
+  ) {
+    val todos = PhoneTodos(File(directory, "todos.json"), onChange = { todoReminders.schedule() })
+    val briefing = PhoneBriefing(this@NodeApp, directory)
+    val memories = LocalMemory(File(directory, "memory.json"))
+    val chat = PinkieDirectChat(File(directory, "direct-chat.json"), pinkie::chatStream, todos = todos, memories = memories).also { it.bind(username) }
+  }
+
+  @Volatile private var activeData: PhoneData? = null
+  val phoneData: PhoneData get() = activeData ?: selectPhone(null)
+  val directChat: PinkieDirectChat get() = phoneData.chat
+  val todos: PhoneTodos get() = phoneData.todos
+  val todoReminders: TodoReminders by lazy { TodoReminders(this) { if (pinkie.session.value == null) emptyList() else todos.all() } }
+
+  @Synchronized
+  fun selectPhone(computer: String?): PhoneData {
+    val user = pinkie.session.value?.username
+    val directory = if (user == null) File(filesDir, "signed-out") else phoneDirectory(this, user, computer)
+    activeData?.let {
+      if (it.directory == directory) return it
+      it.chat.stop()
+      it.briefing.dismiss()
+      todoReminders.dismiss()
+    }
+    // Migrate the previous single-account transcript only for its recorded owner.
+    val old = File(filesDir, "direct-chat.json")
+    if (user != null && old.isFile && !directory.exists()) {
+      directory.mkdirs()
+      old.renameTo(File(directory, "direct-chat.json"))
+    }
+    return PhoneData(directory, user).also {
+      activeData = it
+      pinkieCards.bindBriefing(it.briefing)
+    }
+  }
 
   /** The user's classes, kept on this phone. */
   val schools: SchoolMemory by lazy { SchoolMemory(read = { prefs.getString("pinkie.schools") }, write = { prefs.putString("pinkie.schools", it) }) }

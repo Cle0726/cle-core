@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie
 import ai.openclaw.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -26,6 +27,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /** A failure whose message is already written for the user. */
@@ -35,6 +37,13 @@ class PinkieException(
   /** The service's own name for a refusal, such as EMAIL_TAKEN. */
   val code: String? = null,
 ) : Exception(message)
+
+/** One turn sent to the official model directly from the phone. */
+@Serializable
+data class DirectChatTurn(
+  val role: String,
+  val content: String,
+)
 
 /** What this phone keeps after signing in. Never holds the account password or the account's own token. */
 @Serializable
@@ -265,45 +274,104 @@ class PinkieAccountApi(
     session: PinkieSession,
     system: String,
     user: String,
+  ): String =
+    chatStream(
+      session = session,
+      messages =
+        listOf(
+          DirectChatTurn(role = "system", content = system),
+          DirectChatTurn(role = "user", content = user),
+        ),
+      temperature = 0.0,
+    ) {}
+
+  /** Multi-turn streaming chat with the official phone model, without requiring a computer. */
+  suspend fun chatStream(
+    session: PinkieSession,
+    messages: List<DirectChatTurn>,
+    temperature: Double? = null,
+    onDelta: (String) -> Unit,
   ): String {
-    fun message(
-      role: String,
-      text: String,
-    ) = buildJsonObject {
-      put("role", role)
-      put("content", text)
-    }
+    val encodedMessages =
+      JsonArray(
+        messages.map { turn ->
+          buildJsonObject {
+            put("role", turn.role)
+            put("content", turn.content)
+          }
+        },
+      )
+    val payload =
+      buildJsonObject {
+        put("model", PHONE_MODEL)
+        put("stream", true)
+        if (temperature != null) put("temperature", temperature)
+        put("messages", encodedMessages)
+      }
     val request =
       Request
         .Builder()
         .url(base.newBuilder().encodedPath("/v1/chat/completions").build())
         .header("Authorization", "Bearer ${session.modelKey}")
-        .post(
-          buildJsonObject {
-            put("model", PHONE_MODEL)
-            put("stream", true)
-            put("temperature", 0)
-            put("messages", JsonArray(listOf(message("system", system), message("user", user))))
-          }.toString().toRequestBody("application/json".toMediaType()),
-        ).build()
+        .post(payload.toString().toRequestBody("application/json".toMediaType()))
+        .build()
+    val httpCall =
+      client
+        .newBuilder()
+        .callTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+        .newCall(request)
     return withContext(Dispatchers.IO) {
+      val hook = coroutineContext[Job]?.invokeOnCompletion { if (it != null) httpCall.cancel() }
       try {
-        client.newBuilder().callTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
-          if (!response.isSuccessful) throw PinkieException("模型暂时没有回答。")
+        httpCall.execute().use { response ->
+          if (!response.isSuccessful) {
+            val raw = runCatching { response.body.string() }.getOrNull()
+            val body = raw?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            val error = body?.get("error") as? JsonObject
+            val msg =
+              error.text("message")
+                ?: when (response.code) {
+                  401 -> "登录状态已失效，请重新登录。"
+                  429 -> "请求太频繁或本周额度已用完，请稍后再试。"
+                  else -> "模型暂时没有回答。"
+                }
+            throw PinkieException(msg, signedOut = response.code == 401, code = error.text("code"))
+          }
+          var finished = false
           val answer = StringBuilder()
           val source = response.body.source()
           while (true) {
             val line = source.readUtf8Line() ?: break
             if (!line.startsWith("data:")) continue
-            val piece = runCatching { json.parseToJsonElement(line.removePrefix("data:").trim()) as? JsonObject }.getOrNull() ?: continue
+            val payloadLine = line.removePrefix("data:").trim()
+            if (payloadLine == "[DONE]") {
+              finished = true
+              break
+            }
+            if (payloadLine.isEmpty()) continue
+            val piece = runCatching { json.parseToJsonElement(payloadLine) as? JsonObject }.getOrNull() ?: continue
             val choice = (piece["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
-            answer.append((choice?.get("delta") as? JsonObject).text("content").orEmpty())
+            val chunk = (choice?.get("delta") as? JsonObject).text("content").orEmpty()
+            if (chunk.isNotEmpty()) {
+              answer.append(chunk)
+              onDelta(chunk)
+            }
           }
+          if (!finished && (answer.contains("<todo") || answer.contains("<remember"))) throw PinkieException("回复中断，没记上。")
           if (answer.isEmpty()) throw PinkieException("模型暂时没有回答。")
           answer.toString()
         }
+      } catch (err: CancellationException) {
+        throw err
+      } catch (err: PinkieException) {
+        throw err
       } catch (_: IOException) {
+        if (httpCall.isCanceled()) throw CancellationException()
         throw PinkieException("连不上官方服务，请检查网络后再试。")
+      } finally {
+        hook?.dispose()
       }
     }
   }

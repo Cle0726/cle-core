@@ -95,6 +95,15 @@ function resolveRecordingTimeouts(params: {
   };
 }
 
+// Pictures taken to look at something stay in the run; the reply only carries
+// them when the model attaches one because the user should see it.
+function notSentNote(paths: unknown[]) {
+  return {
+    type: "text" as const,
+    text: `Saved to ${paths.join(", ")}. Not sent to the chat; attach it to your reply if the user should see it.`,
+  };
+}
+
 export async function executeNodeMediaAction(
   input: ExecuteNodeMediaActionParams,
 ): Promise<AgentToolResult<unknown>> {
@@ -197,12 +206,14 @@ async function executeCameraSnap({
     });
   }
 
+  content.push(notSentNote(details.map((entry) => entry.path)));
   return await sanitizeToolResultImages(
     {
       content,
       details: {
         snaps: details,
         media: {
+          outbound: false,
           mediaUrls: details
             .map((entry) => entry.path)
             .filter((path): path is string => typeof path === "string"),
@@ -304,12 +315,14 @@ async function executePhotosLatest({
     });
   }
 
+  content.push(notSentNote(details.map((entry) => entry.path)));
   return await sanitizeToolResultImages(
     {
       content,
       details: {
         photos: details,
         media: {
+          outbound: false,
           mediaUrls: details
             .map((entry) => entry.path)
             .filter((path): path is string => typeof path === "string"),
@@ -450,7 +463,7 @@ async function executeScreenSnapshot({
       : screenSnapshotTempPath({ ext });
   const written = await writeScreenSnapshotToFile(filePath, payload.base64);
   return {
-    content: [{ type: "text", text: `FILE:${written.path}` }],
+    content: [{ type: "text", text: `FILE:${written.path}` }, notSentNote([written.path])],
     details: {
       path: written.path,
       format: payload.format,
@@ -458,6 +471,7 @@ async function executeScreenSnapshot({
       width: payload.width,
       height: payload.height,
       media: {
+        outbound: false,
         mediaUrl: written.path,
       },
     },

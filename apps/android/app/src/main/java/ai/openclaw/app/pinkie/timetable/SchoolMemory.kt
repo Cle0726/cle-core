@@ -37,6 +37,15 @@ private data class Remembered(
   val told: List<String> = emptyList(),
   val checkedAt: Long = 0L,
   val lostSignIn: Boolean = false,
+  /** Fingerprints of timetable pages already read. */
+  val tables: List<String> = emptyList(),
+  /** A page that reads differently from the saved classes and waits for the user. */
+  val changed: String? = null,
+  val failedAt: Long = 0L,
+  /** The last week the user was told about. */
+  val weekSent: String = "",
+  val moves: List<Move> = emptyList(),
+  val exams: List<String> = emptyList(),
 )
 
 /**
@@ -65,12 +74,50 @@ class SchoolMemory(
 
   fun checked(at: Long) = save(kept.copy(checkedAt = at, lostSignIn = false))
 
-  fun signInLost() = save(kept.copy(lostSignIn = true))
+  /** True the first time since the school last let us in: the one time to tell the user. */
+  fun signInLost(): Boolean {
+    val first = !kept.lostSignIn
+    save(kept.copy(lostSignIn = true))
+    return first
+  }
+
+  val changed: Boolean get() = kept.changed != null
+
+  fun knows(table: String) = table in kept.tables || table == kept.changed
+
+  /** The user saw or saved this page, or it says what is saved already. */
+  fun read(table: String) = save(kept.copy(tables = (kept.tables - table + table).takeLast(6), changed = null))
+
+  fun forgetChange() = kept.changed?.let(::read) ?: Unit
+
+  /** True the first time for this page: the one time to tell the user. */
+  fun differs(table: String): Boolean {
+    val first = kept.changed == null
+    save(kept.copy(changed = table))
+    return first
+  }
+
+  val failedAt: Long get() = kept.failedAt
+
+  fun failed(at: Long) = save(kept.copy(failedAt = at))
+
+  val weekSent: String get() = kept.weekSent
+
+  fun told(week: String) = save(kept.copy(weekSent = week))
+
+  val moves: List<Move> get() = kept.moves
+
+  val exams: List<String> get() = kept.exams
+
+  fun moved(
+    moves: List<Move>,
+    today: String,
+  ) = save(kept.copy(moves = (kept.moves + moves).distinct().filter { it.date >= today }.takeLast(40)))
 
   /** The messages among [texts] not seen before; from now on they count as seen. */
   fun untold(texts: List<String>): List<String> {
     val new = texts.distinct().filter { it !in kept.told }
-    if (new.isNotEmpty()) save(kept.copy(told = (kept.told + new).takeLast(100)))
+    if (new.isNotEmpty()) save(kept.copy(told = (kept.told + new).takeLast(100), exams = (kept.exams + new.filter { "考试" in it }).takeLast(10)))
     return new
   }
 

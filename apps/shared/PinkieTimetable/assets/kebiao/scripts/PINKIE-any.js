@@ -1,0 +1,262 @@
+// Any school at all. The user signs in however the school likes and walks to any page; this finds the timetable,
+// takes it apart, has the phone's model read it, checks the answer against the page and shows it to the user before
+// anything is kept. It runs again on every page, and keeps looking on pages that change without loading.
+(async function () {
+  const bridge = window.shiguangBridge;
+  const ask = window.shiguangBridgePromise;
+  if (window.pinkieLooking) return;
+  window.pinkieLooking = true;
+
+  const DAYS = [/(?:周|星期|礼拜)一|^mon/i, /(?:周|星期|礼拜)二|^tue/i, /(?:周|星期|礼拜)三|^wed/i, /(?:周|星期|礼拜)四|^thu/i, /(?:周|星期|礼拜)五|^fri/i, /(?:周|星期|礼拜)六|^sat/i, /(?:周|星期|礼拜)[日天]|^sun/i];
+  const dayOf = (text) => (text.length <= 16 ? DAYS.findIndex((day) => day.test(text.trim())) + 1 : 0);
+  const squeeze = (text) => String(text || '').replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
+  const bare = (text) => String(text || '').replace(/[\s★☆●○◇◆■□▲△*]/g, '');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function pages(from = document, found = []) {
+    found.push(from);
+    for (const frame of from.querySelectorAll('iframe, frame')) {
+      try {
+        if (frame.contentDocument && frame.contentDocument.body) pages(frame.contentDocument, found);
+      } catch (err) {
+        // Another site's frame is not ours to read.
+      }
+    }
+    return found;
+  }
+
+  const visible = (node) => node.getClientRects().length > 0 && node.ownerDocument.defaultView.getComputedStyle(node).visibility !== 'hidden';
+
+  function textOf(node, seen) {
+    if (node.nodeType === 3) return node.nodeValue;
+    if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|SELECT|BUTTON|INPUT)$/.test(node.tagName)) return '';
+    if (node.tagName === 'BR') return '\n';
+    if (seen && !visible(node)) return '';
+    const inner = [...node.childNodes].map((child) => textOf(child, seen)).join('');
+    return /^(DIV|P|LI|TR|DD|DT|H\d|SECTION)$/.test(node.tagName) ? `\n${inner}\n` : inner;
+  }
+
+  // Some systems show a short version and keep the full one, with weeks and teacher, hidden beside it.
+  function cellText(cell) {
+    const shown = squeeze(textOf(cell, true));
+    const first = bare(shown.split('\n')[0]);
+    if (!first) return shown;
+    const fuller = [...cell.querySelectorAll('*')].filter((node) => !visible(node)).map((node) => squeeze(textOf(node, false)));
+    return [shown, squeeze(cell.getAttribute('title'))].concat(fuller).filter((text) => bare(text).startsWith(first)).sort((a, b) => b.length - a.length)[0] || shown;
+  }
+
+  function gridOf(table) {
+    const grid = [];
+    [...table.rows].forEach((row, y) => {
+      grid[y] = grid[y] || [];
+      let x = 0;
+      for (const cell of row.cells) {
+        while (grid[y][x] !== undefined) x++;
+        const text = cellText(cell);
+        for (let down = 0; down < Math.min(cell.rowSpan || 1, table.rows.length - y); down++) {
+          for (let across = 0; across < Math.min(cell.colSpan || 1, 40); across++) (grid[y + down] = grid[y + down] || [])[x + across] = text;
+        }
+      }
+    });
+    return grid.map((row) => Array.from(row, (text) => text || ''));
+  }
+
+  // A week laid out as a table: the days across the top, or down the side.
+  function weekTable(grid) {
+    const width = Math.max(0, ...grid.map((row) => row.length));
+    const across = grid.findIndex((row) => new Set(row.map(dayOf).filter(Boolean)).size >= 5);
+    if (across >= 0) return { grid, dayAt: (y, x) => (y > across ? dayOf(grid[across][x] || '') : 0) };
+    for (let x = 0; x < Math.min(width, 3); x++) {
+      if (new Set(grid.map((row) => dayOf(row[x] || '')).filter(Boolean)).size >= 5) return { grid, dayAt: (y, at) => (at > x ? dayOf(grid[y][x] || '') : 0) };
+    }
+    return null;
+  }
+
+  // One class a line.
+  function listTable(grid) {
+    const head = grid.findIndex((row) => row.some((text) => /课程(名称?)?$|^课名$/.test(text.trim())) && row.some((text) => /时间|星期|周次|节次/.test(text)));
+    return head >= 0 && grid.length > head + 1 ? { grid: grid.slice(head), dayAt: () => 0 } : null;
+  }
+
+  const lines = (grid) => grid.map((row) => row.map((text) => text.replace(/\n/g, ' / ')).join(' | ')).join('\n');
+
+  function fromTables(kind) {
+    for (const page of pages()) {
+      const tables = [...page.querySelectorAll('table')].filter(visible).reverse(); // the inner ones first
+      for (const table of tables) {
+        const week = kind(gridOf(table));
+        if (!week) continue;
+        // The headings alone are a page still loading, or a term without classes.
+        const filled = week.grid.some((row, y) => y > 0 && row.some((text, x) => (kind === listTable ? text : week.dayAt(y, x) && bare(text).length > 3)));
+        if (filled) return { ...week, text: lines(week.grid) };
+      }
+    }
+    return null;
+  }
+
+  // Newer systems draw the week with boxes. Which day a box belongs to is where it stands.
+  function fromBoxes() {
+    for (const page of pages()) {
+      if (!page.body) continue;
+      const small = [...page.body.querySelectorAll('*')].filter((node) => visible(node) && squeeze(textOf(node, true)).length <= 16);
+      const heads = new Map();
+      for (const node of small) {
+        const day = dayOf(squeeze(textOf(node, true)));
+        if (day) heads.set(day, node.getBoundingClientRect());
+      }
+      if (heads.size < 5) continue;
+      const tops = [...heads.values()].map((box) => box.top);
+      if (Math.max(...tops) - Math.min(...tops) > 12) continue;
+      const top = Math.max(...[...heads.values()].map((box) => box.bottom));
+      const width = Math.min(...[...heads.values()].map((box) => box.width)) || 40;
+      const left = Math.min(...[...heads.values()].map((box) => box.left));
+      const columns = [...heads].map(([day, box]) => ({ day, middle: box.left + box.width / 2 }));
+      const gap = columns.length > 1 ? Math.abs(columns[0].middle - columns[1].middle) : width;
+      const blocks = [];
+      for (const node of page.body.querySelectorAll('*')) {
+        if (!visible(node)) continue;
+        const box = node.getBoundingClientRect();
+        if (box.top < top - 2 || box.width > gap * 1.3 || box.height < 8) continue;
+        const text = squeeze(textOf(node, true));
+        if (!text || text.length > 300) continue;
+        blocks.push({ node, box, text });
+      }
+      // The biggest box that still fits one day is one class.
+      const whole = blocks.filter((one) => !blocks.some((other) => other !== one && other.node.contains(one.node) && other.box.height < 400));
+      const placed = whole.map(({ box, text }) => {
+        const middle = box.left + box.width / 2;
+        const near = columns.slice().sort((a, b) => Math.abs(a.middle - middle) - Math.abs(b.middle - middle))[0];
+        const day = middle >= left && Math.abs(near.middle - middle) <= gap / 2 + 2 ? near.day : 0;
+        return { day, text, from: Math.round(box.top - top), to: Math.round(box.bottom - top) };
+      });
+      const classes = placed.filter((one) => one.day && bare(one.text).length > 3);
+      if (!classes.length) continue;
+      const grid = placed.map((one) => [one.day ? `星期${'一二三四五六日'[one.day - 1]}` : '节次栏', `高度 ${one.from}-${one.to}`, one.text]);
+      return { grid, dayAt: (y) => placed[y].day, text: `下面每行是一个方块：哪一天、在页面上的高度范围、文字。高度和「节次栏」重叠的，就是那几节。\n${lines(grid)}` };
+    }
+    return null;
+  }
+
+  const look = () => fromTables(weekTable) || fromBoxes() || fromTables(listTable);
+
+  // Menus call it many things. Each is tried once a visit, the plainest first.
+  function door() {
+    const tried = JSON.parse(sessionStorage.getItem('pinkieDoors') || '[]');
+    const doors = [];
+    for (const page of pages()) {
+      for (const node of page.querySelectorAll('a, button, li, span, div, td, [role=menuitem], [role=tab]')) {
+        const name = bare(node.textContent);
+        if (name.length > 14 || !/课表|课程表/.test(name) || /教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name) || tried.includes(name)) continue;
+        if ([...node.children].some((child) => bare(child.textContent) === name)) continue;
+        doors.push({ node, name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1) });
+      }
+    }
+    doors.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
+    if (!doors.length) return false;
+    sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, doors[0].name]));
+    doors[0].node.click();
+    return true;
+  }
+
+  // "1-16周", "1-15(单周)", "2,4-8双"; nothing said means every week.
+  function weeksOf(text) {
+    const weeks = new Set();
+    for (const part of String(text || '').split(/[,，、;；]/)) {
+      const found = /(\d+)(?:\s*[-~—至]\s*(\d+))?/.exec(part);
+      if (!found) continue;
+      const step = /[单双]/.exec(part);
+      for (let week = +found[1]; week <= +(found[2] || found[1]) && week <= 60; week++) if (week > 0 && (!step || (week % 2 === 1) === (step[0] === '单'))) weeks.add(week);
+    }
+    return [...weeks].sort((a, b) => a - b);
+  }
+
+  const clock = (value) => (/^([01]?\d|2[0-3]):[0-5]\d/.exec(String(value || '').trim()) || [''])[0].padStart(5, '0').replace(/^0+$/, '');
+
+  // The model may only say what the page says: every name must be on it, under the day the model gives.
+  function checked(answer, week) {
+    const said = JSON.parse(/\{[\s\S]*\}/.exec(String(answer))[0]);
+    const where = new Map();
+    const daysOf = (name) => {
+      if (!where.has(name)) {
+        const days = new Set();
+        let there = false;
+        week.grid.forEach((row, y) => row.forEach((text, x) => {
+          if (!bare(text).includes(name)) return;
+          there = true;
+          const day = week.dayAt(y, x);
+          if (day) days.add(day);
+        }));
+        where.set(name, there ? days : null);
+      }
+      return where.get(name);
+    };
+    const courses = [];
+    let doubtful = 0;
+    for (const one of Array.isArray(said.courses) ? said.courses : []) {
+      const name = String(one.name || '').replace(/[★☆●○◇◆■□▲△*]/g, '').trim();
+      const day = Number(one.day), from = Number(one.from), to = Number(one.to || one.from);
+      const start = clock(one.start), end = clock(one.end);
+      const days = name && daysOf(bare(name));
+      const timed = from >= 1 && to >= from && to <= 20;
+      if (!days || !(day >= 1 && day <= 7) || (days.size && !days.has(day)) || !(timed || (start && end))) {
+        doubtful++;
+        continue;
+      }
+      const place = String(one.room || '').trim(), who = String(one.teacher || '').trim();
+      const course = { name, teacher: bare(week.text).includes(bare(who)) ? who : '', position: bare(week.text).includes(bare(place)) ? place : '', day, weeks: weeksOf(one.weeks) };
+      courses.push(timed ? { ...course, startSection: from, endSection: to } : { ...course, isCustomTime: true, customStartTime: start, customEndTime: end });
+    }
+    const slots = (Array.isArray(said.slots) ? said.slots : []).map((slot) => ({ number: Number(slot.number), startTime: clock(slot.start), endTime: clock(slot.end) }))
+      .filter((slot) => slot.number > 0 && slot.startTime && slot.endTime > slot.startTime && week.text.includes(slot.startTime.replace(/^0/, '')));
+    return { courses, slots, doubtful };
+  }
+
+  const plain = (course) => {
+    const when = course.isCustomTime ? `${course.customStartTime}-${course.customEndTime}` : `${course.startSection}-${course.endSection}节`;
+    const weeks = course.weeks.length ? (course.weeks.length > 1 ? `${course.weeks[0]}-${course.weeks[course.weeks.length - 1]}周共${course.weeks.length}周` : `第${course.weeks[0]}周`) : '每周';
+    return `周${'一二三四五六日'[course.day - 1]} ${when}  ${course.name}${course.position ? `  ${course.position}` : ''}  ${weeks}`;
+  };
+
+  let refused = '';
+  let quiet = 0;
+  bridge.showToast('正在找课表…');
+  for (;;) {
+    const week = look();
+    if (week && week.text !== refused) {
+      // Boxes slide in and rows arrive one by one: read only what has stopped changing.
+      await wait(700);
+      const again = look();
+      if (!again || again.text !== week.text) continue;
+      refused = week.text;
+      bridge.showToast('找到课表，正在读…');
+      const answer = await ask.readTimetable(week.text);
+      // Pinkie says why, and offers another try.
+      if (answer === null) continue;
+      let found;
+      try {
+        found = checked(answer, week);
+      } catch (err) {
+        found = { courses: [], slots: [], doubtful: 0 };
+      }
+      if (!found.courses.length) {
+        bridge.showToast('这一页的课表没读懂，打开「我的课表」那一页再试');
+        continue;
+      }
+      found.courses.sort((a, b) => a.day - b.day || (a.startSection || 0) - (b.startSection || 0));
+      const extra = found.doubtful ? `\n\n另有 ${found.doubtful} 条和网页对不上，没有放进来。` : '';
+      const good = await ask.confirmTimetable(`读到 ${found.courses.length} 节课，核对一下`, found.courses.map(plain).join('\n') + extra, '存下来', found.courses);
+      if (!good) {
+        bridge.showToast('没有保存。换一页，或重新打开课表再试');
+        continue;
+      }
+      await ask.saveImportedCourses(found.courses);
+      const last = Math.max(0, ...found.courses.map((course) => course.endSection || 0));
+      if (found.slots.length >= last && last && found.slots.every((slot, i) => slot.number === i + 1)) await ask.savePresetTimeSlots(found.slots);
+      sessionStorage.removeItem('pinkieDoors');
+      return bridge.notifyTaskCompletion();
+    }
+    // Give a page time to bring its own table before pressing anything on it.
+    if (!week && ++quiet % 4 === 2 && !door() && quiet > 8) bridge.showToast('打开有课表的那一页，会自动读出来');
+    await wait(800);
+  }
+})();
