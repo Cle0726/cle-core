@@ -3,7 +3,7 @@
 // the rest folds under 「更多设置」. The level / group / row descriptions and the summary
 // helpers live in ./power-settings-model.ts; this module only owns the DOM wiring.
 // Reads and writes only through window.PinkieTuning, the existing motion switch
-// (window.__pinkieMotion), the 轻量模式 switch (window.__pinkieLite) and the
+// (window.__pinkieMotion), the 轻量模式 switch (window.Pinkie.lite) and the
 // 小碧琪 氛围 preference, so nothing here can disagree with another switch.
 // Nothing looks at the hardware.
 //
@@ -28,7 +28,6 @@ const NATIVE_FLAG = "__pinkiePowerNative";
 const POWER_KEY = "__pinkiePower";
 const MOTION_KEY = "__pinkieMotion";
 const BUDDY_KEY = "__pinkieBuddy";
-const LITE_KEY = "__pinkieLite";
 
 const BUDDY_PREF_KEY = "pinkie-buddy-prefs-v1";
 const RAIL_POLL_MS = 1500;
@@ -88,7 +87,7 @@ export interface PowerSettingsBootRoot {
   document?: Document;
   localStorage?: Storage;
   PinkieTuning?: PinkieTuningLike | null;
-  Pinkie?: { domWatch?: DomWatchPollLike | null } | null;
+  Pinkie?: { domWatch?: DomWatchPollLike | null; lite?: PinkieLiteSwitchLike | null } | null;
   requestAnimationFrame?: (callback: FrameRequestCallback) => number;
   addEventListener(type: string, listener: EventListener): void;
   removeEventListener(type: string, listener: EventListener): void;
@@ -97,7 +96,6 @@ export interface PowerSettingsBootRoot {
   [POWER_KEY]?: PinkiePowerApi;
   [MOTION_KEY]?: PinkieMotionSwitchLike | null;
   [BUDDY_KEY]?: PinkieBuddyLike | null;
-  [LITE_KEY]?: PinkieLiteSwitchLike | null;
 }
 
 export interface PowerSettingsBootHandle {
@@ -222,7 +220,8 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     levelNote: HTMLParagraphElement | null;
   } = { levels: new Map(), rows: [], status: null, custom: null, levelNote: null };
 
-  const liteOn = (): boolean => Boolean(root[LITE_KEY]?.on);
+  const lite = (): PinkieLiteSwitchLike | null => root.Pinkie?.lite ?? null;
+  const liteOn = (): boolean => Boolean(lite()?.on);
 
   function segment<V>(
     parent: HTMLElement,
@@ -250,7 +249,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
   }
 
   function buildLite(parent: HTMLElement): void {
-    if (!root[LITE_KEY]) {
+    if (!lite()) {
       return;
     }
     const box = el("div", "pinkie-power__lite", parent);
@@ -268,7 +267,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     toggle.setAttribute("aria-labelledby", "pinkie-power-lite-title");
     toggle.addEventListener("click", () => {
       const next = !liteOn();
-      root[LITE_KEY]?.set(next);
+      lite()?.set(next);
       say(next ? "轻量模式已打开" : "轻量模式已关掉");
       sync();
     });
@@ -479,7 +478,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     reset.type = "button";
     reset.addEventListener("click", () => {
       T()?.reset();
-      root[LITE_KEY]?.set(false);
+      lite()?.set(false);
       root[MOTION_KEY]?.set?.(false);
       setAmbient(true);
       say("已恢复默认");
