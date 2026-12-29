@@ -39,6 +39,13 @@ internal fun RoomEmpty(
   room: PinkieRoom,
   viewModel: MainViewModel,
   modifier: Modifier = Modifier,
+) = LetterType { RoomSheet(room, viewModel, modifier) }
+
+@Composable
+private fun RoomSheet(
+  room: PinkieRoom,
+  viewModel: MainViewModel,
+  modifier: Modifier,
 ) {
   val colors = LocalGlass.current
   val gold = stationeryGold()
@@ -48,7 +55,7 @@ internal fun RoomEmpty(
     modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
-      .padding(start = 28.dp, end = 28.dp, top = 27.dp, bottom = Space.XL)
+      .padding(start = 28.dp, end = 28.dp, top = 34.dp, bottom = Space.XL)
       .letterPaper(airmail = true)
       .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 22.dp),
   ) {

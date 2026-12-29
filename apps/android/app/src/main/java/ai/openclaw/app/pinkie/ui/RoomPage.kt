@@ -123,6 +123,13 @@ internal fun RoomTitle(
   name: String,
   state: String?,
   onBack: () -> Unit,
+) = LetterType { RoomName(name, state, onBack) }
+
+@Composable
+private fun RoomName(
+  name: String,
+  state: String?,
+  onBack: () -> Unit,
 ) {
   val colors = LocalGlass.current
   val press = remember { MutableInteractionSource() }

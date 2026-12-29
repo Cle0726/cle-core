@@ -121,7 +121,26 @@ private sealed interface RoomEdit {
  * edges and the scrolling.
  */
 @Composable
-internal fun RoomList(panel: RoomPanel) {
+internal fun RoomList(panel: RoomPanel) = LetterType { RoomLetters(panel) }
+
+/** The sample sets its type with no added spacing; Material's own styles put some between characters. */
+@Composable
+internal fun LetterType(content: @Composable () -> Unit) {
+  val type = MaterialTheme.typography
+  MaterialTheme(
+    typography =
+      type.copy(
+        titleMedium = type.titleMedium.copy(letterSpacing = 0.sp),
+        bodyLarge = type.bodyLarge.copy(letterSpacing = 0.sp),
+        bodyMedium = type.bodyMedium.copy(letterSpacing = 0.sp),
+        bodySmall = type.bodySmall.copy(letterSpacing = 0.sp),
+      ),
+    content = content,
+  )
+}
+
+@Composable
+private fun RoomLetters(panel: RoomPanel) {
   val haptics = LocalHapticFeedback.current
   val doing = rememberAction()
   var query by rememberSaveable { mutableStateOf("") }
