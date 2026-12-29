@@ -127,15 +127,6 @@ jobs:
           # Booted after the build: an 8 GB Mac should not carry both at once.
           xcrun simctl boot "$phone"
           xcrun simctl bootstatus "$phone" -b
-          # A simulator made a moment ago, on a Mac that has just built the app, loses taps and drags: the
-          # pictures of failed runs show the card and its sheet untouched. Start once the machine has settled.
-          cores=$(sysctl -n hw.ncpu)
-          for i in $(seq 1 60); do
-            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            echo "load $load on $cores cores"
-            test "$load" -ge "$cores" || break
-            sleep 5
-          done
           for look in light dark; do
             xcrun simctl ui "$phone" appearance "$look"
             xcrun simctl io "$phone" recordVideo --codec=h264 --force "shots/$look.mp4" & film=$!
