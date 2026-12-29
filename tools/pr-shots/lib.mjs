@@ -228,7 +228,7 @@ function collectLayoutIssues() {
       while (layer && up(layer) && !holds(up(layer), el)) layer = up(layer);
       add(blocked === 5 ? "covered" : "partly-covered", describe(el), `${describe(by)} in ${describe(layer)} z=${cs(layer || by).zIndex}`, r);
     }
-    if (blocked < 5) reachable.push({ el, r });
+    if (blocked < 5) reachable.push({ el, r: new DOMRect(l, t, rr - l, b - t) });
   }
   for (let i = 0; i < reachable.length; i += 1) {
     for (let j = i + 1; j < reachable.length; j += 1) {
@@ -237,7 +237,7 @@ function collectLayoutIssues() {
       if (holds(a.el, b.el) || holds(b.el, a.el)) continue;
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (w > 3 && h > 3) add("controls-overlap", describe(a.el), describe(b.el), a.r);
+      if (w > 3 && h > 3) add("controls-overlap", describe(a.el), `${describe(b.el)} ${box(b.r)} ${Math.round(w)}x${Math.round(h)}`, a.r);
     }
   }
 
@@ -312,7 +312,7 @@ function collectLayoutIssues() {
     const c = clipOf(el);
     if (r.right - c.r > 3 && !c.scrollX) add("layer-spills-right", describe(el), describe(c.clipper), r);
     if (c.l - r.left > 3 && !c.scrollX) add("layer-spills-left", describe(el), describe(c.clipper), r);
-    if (r.bottom - c.b > 3 && !c.scrollY) add("layer-spills-bottom", describe(el), undefined, r);
+    if (r.bottom - c.b > 3 && !c.scrollY) add("layer-spills-bottom", describe(el), `clip bottom ${Math.round(c.b)} ${describe(up(el))}`, r);
     if (c.t - r.top > 3 && !c.scrollY) add("layer-spills-top", describe(el), undefined, r);
   }
   return issues;
@@ -492,6 +492,41 @@ async function exploreLayers(page, { emit, composerOnly, pairs }) {
   }
 }
 
+function dumpGeometry() {
+  const out = {};
+  for (const [key, selector] of Object.entries({
+    input: ".agent-chat__input",
+    box: ".agent-chat__composer-combobox",
+    area: ".agent-chat__composer-combobox textarea",
+    stash: ".pk-stash",
+    send: ".agent-chat__input button.chat-send-btn",
+    tray: ".agent-chat__input .pinkie-tray-btn",
+    model: ".agent-chat__input .chat-composer-model-control",
+    effort: ".agent-chat__input .pinkie-effort-trigger",
+    tier: ".agent-chat__input .pinkie-effort-trigger .pinkie-external-tier",
+    perm: ".pk-perm-chip",
+    back: ".pk-metre-backstage",
+    mode: "aside.sidebar .laolao-mode-switcher",
+    sidebar: "aside.sidebar",
+    env: ".pk-env-toggle",
+    main: ".chat-main",
+    board: "#pk-metre-board",
+    wsHeader: ".pk-workspace-header",
+    rail: ".chat-workspace-rail",
+    topbar: "openclaw-app-topbar",
+  })) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    const s = getComputedStyle(el);
+    out[key] = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+    if (key === "box" || key === "area" || key === "input")
+      out[`${key}Css`] = `p=${s.padding} m=${s.margin} pos=${s.position} z=${s.zIndex}`;
+  }
+  return out;
+}
+
 async function runAudit(page, { name, width, theme, broken = false }) {
   const seen = new Set();
   const report = async (state, size) => {
@@ -507,6 +542,11 @@ async function runAudit(page, { name, width, theme, broken = false }) {
   };
   const size = () => `${page.viewportSize().width}x${page.viewportSize().height}`;
   await report("base", size());
+  const geom = async () => {
+    if (process.env.PINKIE_AUDIT_GEOM !== "1") return;
+    console.log(`AUDIT-GEOM ${name} ${size()} ${JSON.stringify(await page.evaluate(dumpGeometry))}`);
+  };
+  await geom();
   if (theme !== "light" || broken) return;
   const logged = new Set();
   const emit = (kind, a, b) => {
@@ -528,6 +568,7 @@ async function runAudit(page, { name, width, theme, broken = false }) {
     await page.setViewportSize({ width: next[0], height: next[1] });
     await page.waitForTimeout(450);
     await report(`size:${next.join("x")}`, size()).catch(() => {});
+    await geom().catch(() => {});
     if (next[0] === 900 || next[0] === 760) await exploreLayers(page, { emit, composerOnly: true, pairs: false });
   }
 }
@@ -704,7 +745,7 @@ export async function assertNoPinkieModeLabel(page) {
 
 // Run every Metre scenario in one job with the layout audit on. Each shard is its
 // own `metre-audit-N.mjs` so the workflow gives it its own runner and time limit.
-export async function runMetreAudit(shard, shards) {
+export async function runMetreAudit(shard, shards, only) {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const outIndex = process.argv.indexOf("--out");
   const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
@@ -714,7 +755,9 @@ export async function runMetreAudit(shard, shards) {
     if (!/metre.*\.mjs$/.test(file) || /^metre-audit-|\.test\.mjs$/.test(file)) continue;
     if ((await readFile(path.join(here, file), "utf8")).includes("captureShots(")) scripts.push(file);
   }
-  const queue = scripts.filter((_, index) => index % shards === shard);
+  const mine = (list) =>
+    only ? list.filter((file) => only.test(file)) : list.filter((_, index) => index % shards === shard);
+  const queue = mine(scripts);
   const found = new Map();
   const errors = [];
   const run = (file) =>
@@ -727,6 +770,7 @@ export async function runMetreAudit(shard, shards) {
             ...process.env,
             PINKIE_LAYOUT_AUDIT: "1",
             PINKIE_AUDIT_PAIRS: /k6-metre-(chat|engine-menu|keys|suggest)\.mjs$/.test(file) ? "1" : "",
+            PINKIE_AUDIT_GEOM: only ? "1" : "",
           },
           stdio: ["ignore", "pipe", "pipe"],
         },
@@ -740,6 +784,7 @@ export async function runMetreAudit(shard, shards) {
         clearTimeout(timer);
         for (const line of out.split("\n")) {
           if (line.startsWith("AUDIT-ERR ")) errors.push(line);
+          else if (line.startsWith("AUDIT-GEOM ")) console.log(line);
           else if (line.startsWith("AUDIT ")) {
             const issue = JSON.parse(line.slice(6));
             const key = JSON.stringify([issue.s, issue.k, issue.a, issue.b ?? "", issue.state.replace(/^size:.*/, "base")]);
@@ -768,7 +813,7 @@ export async function runMetreAudit(shard, shards) {
   for (const line of errors) console.log(line);
   console.log(`===== ${found.size} findings, ${errors.length} errors =====`);
   // The upload step needs at least one picture.
-  for (const file of scripts.filter((_, index) => index % shards === shard)) {
+  for (const file of mine(scripts)) {
     const dir = path.join(output, "cells", file);
     for (const png of await readdir(dir).catch(() => [])) await rename(path.join(dir, png), path.join(output, png));
   }
