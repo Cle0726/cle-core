@@ -173,6 +173,20 @@ html[data-laolao-startup-home="1"] .pinkie-session-decisions {
   opacity: 0.78;
 }
 
+/* It is the way back: say so, and answer the pointer and the keyboard. */
+.pinkie-session-parent::before {
+  content: "‹ ";
+}
+.pinkie-session-parent:hover,
+.pinkie-session-parent:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  text-decoration: none;
+}
+.pinkie-session-parent:active {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
 html
   body
   openclaw-chat-pane[data-pinkie-session-readonly]

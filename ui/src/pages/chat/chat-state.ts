@@ -192,6 +192,7 @@ export type ChatPageHost = ChatHost &
     chatHeaderControlsHidden: boolean;
     chatIsProgrammaticScroll: boolean;
     chatProgrammaticScrollTarget: number;
+    chatPlacingReader?: boolean;
     sidebarOpen: boolean;
     sidebarContent: SidebarContent | null;
     splitRatio: number;
