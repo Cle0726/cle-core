@@ -184,7 +184,7 @@ public final class OpenClawChatViewModel {
     private nonisolated(unsafe) var pendingRunTimeoutTasks: [String: Task<Void, Never>] = [:]
     private var nextPendingRunTimeoutArmID: UInt64 = 0
     private var pendingRunTimeoutArmIDs: [String: UInt64] = [:]
-    private let pendingRunTimeoutMs: UInt64 = 120_000
+    private let pendingRunTimeoutMs: UInt64
     private static let postSendRefreshDelaysMs: [UInt64] = [
         1500,
         4000,
@@ -275,8 +275,10 @@ public final class OpenClawChatViewModel {
         initialThinkingLevel: String? = nil,
         onSessionChanged: (@MainActor (String) -> Void)? = nil,
         onThinkingLevelChanged: (@MainActor @Sendable (String) -> Void)? = nil,
-        diagnosticsLog: (@MainActor @Sendable (String) -> Void)? = nil)
+        diagnosticsLog: (@MainActor @Sendable (String) -> Void)? = nil,
+        pendingRunTimeoutMs: UInt64 = 120_000)
     {
+        self.pendingRunTimeoutMs = pendingRunTimeoutMs
         self.sessionKey = sessionKey
         self.transport = transport
         self.haptics = haptics
@@ -2826,11 +2828,18 @@ public final class OpenClawChatViewModel {
             guard !Task.isCancelled else { return }
             // The computer may still be at work on it: ask before calling it lost. A run it still
             // reports is adopted again, which starts a new wait and retires this one.
-            _ = await self?.refreshHistoryAfterRun()
+            let read = await self?.refreshHistoryAfterRun()
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 guard self.pendingRunTimeoutArmIDs[runId] == armID else { return }
                 guard self.pendingRuns.contains(runId) else { return }
+                // Nothing is running and the question has its answer: it finished, only the word of it got lost.
+                if let read, read.applied, !read.hasInFlightRun, !Self.hasUnansweredLatestUser(in: self.messages) {
+                    self.clearPendingRun(runId, hapticEvent: .runCompleted)
+                    self.pendingToolCallsById = [:]
+                    self.updateStreamingAssistantText(nil)
+                    return
+                }
                 self.logDiagnostic(
                     "chat.ui pending timeout sessionKey=\(self.sessionKey) "
                         + "runId=\(runId)")
