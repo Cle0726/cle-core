@@ -619,6 +619,12 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
   border-color: transparent !important;
 }
 
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
+  .pinkie-work-more
+  .pinkie-art-btn:not(:disabled) {
+  color: var(--metre-text) !important;
+}
+
 @media (max-width: 650px) {
   .pinkie-work-bar {
     gap: 6px;
