@@ -9,6 +9,7 @@ import ai.openclaw.app.pinkie.PhoneTaskStatus
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.PocketWorkClient
+import ai.openclaw.app.pinkie.caption
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
@@ -320,7 +321,12 @@ internal fun PocketDeskContent(
             Text(turn.stage, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.ink)
             Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(turn.since)), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
-          Text("工具成功 " + turn.steps + " 次 · 失败 " + turn.failed + " 次", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          if (!turn.restored) {
+            Text("工具成功 " + turn.steps + " 次 · 失败 " + turn.failed + " 次", style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          }
+          turn.taskUsage?.let { usage ->
+            Text("本次任务用量 · " + usage.caption(), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+          }
           if (count > 0) {
             TextButton(onClick = {
               query = ""
@@ -338,7 +344,7 @@ internal fun PocketDeskContent(
     val results = shelf?.files.orEmpty().filter { (run == null || it.run == run) && it.title.contains(query.trim(), ignoreCase = true) }
     LazyColumn(Modifier.heightIn(min = 130.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       if (results.isEmpty() && shelf != null) item { Text(if (query.isEmpty()) "没有可显示的作品" else "没有匹配的文件", color = colors.inkSoft) }
-      items(results, key = { it.id }) { item ->
+      items(results, key = { it.versionKey }) { item ->
         val press = remember { MutableInteractionSource() }
         Row(
           Modifier
@@ -356,8 +362,9 @@ internal fun PocketDeskContent(
           Icon(PocketGlyph.FolderOpen, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
           Column(Modifier.weight(1f)) {
             Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.ink)
-            val size = Formatter.formatShortFileSize(context, item.size.toLong())
-            Text(if (item.ready) "$size · 版本 " + item.v else "无可用副本 · 请在电脑查看", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            val size = Formatter.formatShortFileSize(context, item.size)
+            val label = if (item.ready) size else item.unavailable
+            Text("$label · 版本 " + item.v, color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
           if (item.ready) Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.inkSoft)
         }

@@ -59,6 +59,9 @@ final class PinkieModel {
                 return try await gateway.request(method: method, paramsJSON: params, timeoutSeconds: timeout)
             } catch let error as GatewayResponseError {
                 throw PinkieProblem(text: error.message, code: error.code)
+            } catch let error as URLError where method == "pinkie.phone.chunk" {
+                try Task.checkCancellation()
+                throw error
             } catch {
                 try Task.checkCancellation()
                 throw PinkieProblem(text: "电脑没有连上，请稍后再试。")
