@@ -2,6 +2,17 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.13
+
+### Changes
+
+- **Release identity:** advance the C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.13.
+- **Chat open tabs:** replace the chat header with an open-tab strip for viewing delivered works inline alongside chat (#1804).
+- **Lite mode & compact power panel:** collapse advanced controls into a single compact panel with one-click lite mode, keeping Metre clean (#1801).
+- **Chat & composer polish:** frameless reasoning effort control (#1803), monochrome right-rail line icons (#1808), clean `@` mention titles (#1802), no duplicate messages or disappearing attachment previews (#1806), and cleared stale toasts / unselectable home greeting (#1807).
+- **Android letter app:** unified Android letter UI with horizontal page swipe and standalone chat (#1793).
+- **CI:** run the macOS leg on self-hosted `pinkie-mac` with isolated `pnpm@11.2.2`.
+
 ## 2027.1.12
 
 ### Changes

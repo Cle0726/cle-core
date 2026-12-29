@@ -28,7 +28,8 @@ type WarmupTarget = Record<string, unknown> & {
   };
   requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
   setTimeout?: (callback: () => void, ms: number) => unknown;
-  addEventListener?: (type: string, listener: () => void, options?: unknown) => void;
+  addEventListener?: (type: string, listener: (event?: Event) => void, options?: unknown) => void;
+  removeEventListener?: (type: string, listener: (event?: Event) => void) => void;
   PinkieTuning?: { num?: (key: string, fallback: number) => number };
   PinkieMotion?: { modeAssets?: (id: string) => unknown };
 };
@@ -136,6 +137,14 @@ export function installPageWarmup(
   const onModeChange = (): void => scheduleIdle(warmModeArt);
   target.addEventListener?.("laolao:splash-cleared", start, { once: true });
   target.addEventListener?.("laolao:modechange", onModeChange);
+  // 进阶调节把预加载调大了：当场补着预备，不等下次启动。
+  const onTuningChange = (event?: Event): void => {
+    const keys = (event as CustomEvent<{ keys?: unknown }> | undefined)?.detail?.keys;
+    if (Array.isArray(keys) && keys.some((key) => String(key).startsWith("warmup."))) {
+      scheduleIdle(warmLikelyRoutes);
+    }
+  };
+  target.addEventListener?.("pinkie:tuning-change", onTuningChange);
   if (doc.readyState === "loading") {
     doc.addEventListener("DOMContentLoaded", start, { once: true });
   } else {
@@ -148,6 +157,7 @@ export function installPageWarmup(
     dispose: () => {
       doc.removeEventListener("pointerover", onPointerOver, true);
       doc.removeEventListener("focusin", onPointerOver, true);
+      target.removeEventListener?.("pinkie:tuning-change", onTuningChange);
     },
   };
 }

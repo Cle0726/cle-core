@@ -22,6 +22,8 @@ const LEGACY_MEMBERS = [
   "pasteAttachment",
   "foldPastes",
   "expandMentions",
+  // Added after the injection: restores a sent message's references into the composer.
+  "keepMentions",
   "mentionMap",
   "sessionPrefs",
   "paintChips",

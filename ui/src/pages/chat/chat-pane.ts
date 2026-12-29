@@ -82,6 +82,7 @@ import {
   saveRouteSessionSettings,
   type ChatPageHost,
 } from "./chat-state.ts";
+import { forgetWorkTabs } from "./chat-tab-context.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
 import { getChatViewport } from "./chat-viewport-boot.ts";
 import { isCheckpointRunActive } from "./checkpoint-helpers.ts";
@@ -113,6 +114,7 @@ import {
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
+import { draftFromSentText } from "./mention-draft.ts";
 import {
   createMessageActionsBridge,
   type MessageActionsBridgeTarget,
@@ -753,7 +755,7 @@ class ChatPane extends LitElement {
         await loadChatHistory(pageState, { checkpointRestore: limit === 200 });
       },
       fillDraft: (text, isCurrent) => {
-        pageState.handleChatDraftChange(text);
+        pageState.handleChatDraftChange(draftFromSentText(text, pageState.sessionKey));
         this.requestUpdate();
         requestAnimationFrame(() => {
           if (isCurrent()) {
@@ -1470,6 +1472,7 @@ class ChatPane extends LitElement {
       ),
     );
     for (const { key } of stateValue.deletedSessions) {
+      forgetWorkTabs(key);
       clearChatMessagesFromCache(state.chatMessagesBySession, state, { sessionKey: key });
     }
     state.sessionsResult = stateValue.result;

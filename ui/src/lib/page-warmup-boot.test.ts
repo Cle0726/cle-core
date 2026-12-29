@@ -132,6 +132,29 @@ describe("installPageWarmup", () => {
     ]);
   });
 
+  it("warms more routes the moment 进阶调节 raises the preload", () => {
+    let idleRoutes = 1;
+    const { target, listeners, flush } = makeTarget({
+      PinkieTuning: {
+        num: (key: string, fallback: number) =>
+          key === "warmup.idleRoutes" ? idleRoutes : fallback,
+      },
+    });
+    sidebarWith("/a", "/b", "/c");
+    warmup = installPageWarmup(target as never);
+    flush();
+    expect(prefetched()).toHaveLength(1);
+    idleRoutes = 3;
+    const change = new CustomEvent("pinkie:tuning-change", {
+      detail: { keys: ["warmup.idleRoutes"] },
+    });
+    for (const fn of listeners.get("pinkie:tuning-change") ?? []) {
+      (fn as (event: Event) => void)(change);
+    }
+    flush();
+    expect(prefetched()).toHaveLength(3);
+  });
+
   it("warmup.idleRoutes = 0 disables the idle route warmup", () => {
     const { target, flush } = makeTarget({
       PinkieTuning: {

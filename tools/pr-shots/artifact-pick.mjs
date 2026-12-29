@@ -76,7 +76,9 @@ const rect = (node) => {
 function describeViewer() {
   const box = (selector) => {
     const node = document.querySelector(selector);
-    if (!node) return null;
+    if (!node) {
+      return null;
+    }
     const r = node.getBoundingClientRect();
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     const style = getComputedStyle(node);
@@ -159,11 +161,12 @@ await captureShots({
     await page.mouse.wheel(0, -300);
     await page.waitForTimeout(300);
 
-    // 点链接：只选中，不跳走；写进输入框。
+    // 点链接：只选中，不跳走；留在作品页并弹出快捷对话浮窗写进输入框。
     const url = page.url();
     const again = await frame.locator("a.cta").boundingBox();
     await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
-    await page.locator(".pinkie-art-viewer").waitFor({ state: "detached", timeout: 10_000 });
+    await page.locator('html[data-work-chat-overlay="open"]').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator(".pinkie-art-inline").count(), 1, "点选后应留在作品标签页");
     const composer = await page
       .locator(".chat-main .agent-chat__composer-combobox > textarea")
       .evaluate((node) => ({
@@ -176,8 +179,9 @@ await captureShots({
     assert.ok(composer.value.includes("a.cta"), "输入框里应当有点中的那一处");
     assert.ok(composer.value.endsWith("改成："), "应当停在等用户补一句的位置");
 
-    // 再开一次，按两下按钮：应当回到原来的预览。
-    await page.evaluate(() => window.PinkieArtifacts?.openViewer?.("art-1"));
+    // 最小化浮窗，再按两下批注按钮：应当回到原来的预览。
+    await page.locator(".pinkie-work-chat-head__min").click();
+    await page.locator('html:not([data-work-chat-overlay="open"])').waitFor({ timeout: 10_000 });
     await page.locator("iframe.pinkie-art-frame").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
     await page.locator(".pinkie-art-pick").click();
@@ -186,6 +190,6 @@ await captureShots({
     await page.locator(".pinkie-art-pick-layer").waitFor({ state: "detached", timeout: 10_000 });
     await page.locator("iframe.pinkie-art-frame").waitFor({ timeout: 10_000 });
     log("cancelled", await page.evaluate(describeViewer));
-    await page.locator(".pinkie-art-close").last().click();
+    await page.locator(".pinkie-tab-close").last().click();
   },
 });

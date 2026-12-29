@@ -54,6 +54,7 @@ export type SessionToolsApi = Readonly<{
   pasteAttachment: typeof pasteAttachment;
   foldPastes: typeof foldPastes;
   expandMentions: ReturnType<typeof createMentions>["expandMentions"];
+  keepMentions: ReturnType<typeof createMentions>["keepMentions"];
   mentionMap: ReturnType<typeof createMentions>["mentionMap"];
   sessionPrefs: ReturnType<typeof createComposerChips>["sessionPrefs"];
   paintChips: ReturnType<typeof createComposerChips>["paintChips"];
@@ -159,6 +160,7 @@ export function installSessionTools(
     pasteAttachment,
     foldPastes,
     expandMentions: mentions.expandMentions,
+    keepMentions: mentions.keepMentions,
     mentionMap: mentions.mentionMap,
     sessionPrefs: chips.sessionPrefs,
     paintChips: chips.paintChips,

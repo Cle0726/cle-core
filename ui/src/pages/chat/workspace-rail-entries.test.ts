@@ -20,14 +20,11 @@ import {
   type SessionWorkspaceProps,
 } from "./components/chat-session-workspace.ts";
 import {
-  PARTY_ENTRY_ASSET,
   PARTY_ENTRY_STYLE_ID,
-  ROUNDTABLE_ENTRY_ASSET,
   ROUNDTABLE_ENTRY_STYLE_ID,
   bindWorkspaceRailEntriesModeSync,
   scheduleWorkspaceRailEntriesSync,
   syncWorkspaceRailEntries,
-  workspaceRailAssetPath,
 } from "./workspace-rail-entries.ts";
 
 const noop = () => {};
@@ -91,7 +88,7 @@ afterEach(() => {
 });
 
 describe("party entry wiring", () => {
-  it("mounts 派对空间 as a dev-gated button with avatar and toast click behavior", () => {
+  it("mounts 派对空间 as a dev-gated button with its line icon and toast click behavior", () => {
     const rail = addRail();
     const toast = vi.fn();
     (window as unknown as Record<string, unknown>)[TOAST_KEY] = toast;
@@ -106,10 +103,8 @@ describe("party entry wiring", () => {
     expect(button.getAttribute("aria-label")).toBeNull();
     expect(button.title).toBe(PARTY_ENTRY_TITLE);
     expect(button.querySelector("span")?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
-    expect(button.querySelector("img")?.getAttribute("src")).toBe("/laolao-party-avatar-v1.png");
-    expect(workspaceRailAssetPath(PARTY_ENTRY_ASSET, "/openclaw/chat")).toBe(
-      "/openclaw/laolao-party-avatar-v1.png",
-    );
+    expect(button.querySelector("img")).toBeNull();
+    expect(button.querySelector("svg")?.getAttribute("data-pinkie-ic")).toBe("party-space");
     button.click();
     expect(toast).toHaveBeenCalledExactlyOnceWith(PARTY_ENTRY_DEV_TOAST);
   });
@@ -171,7 +166,7 @@ describe("legacy workspace rail rank", () => {
         mountOrder === "party first"
           ? [mountPartyEntry, mountRoundtableEntry]
           : [mountRoundtableEntry, mountPartyEntry];
-      mounts.forEach((mount) => mount(rail, "avatar.png"));
+      mounts.forEach((mount) => mount(rail));
 
       expect(ids(rail)).toEqual([...earlier, PARTY_ENTRY_ID, ROUNDTABLE_ENTRY_ID, power, tail]);
       const party = document.getElementById(PARTY_ENTRY_ID);
@@ -189,8 +184,8 @@ describe("legacy workspace rail rank", () => {
     addButton(rail, "leading-control");
     addButton(rail, earlier[2]);
     addButton(rail, tail);
-    mountRoundtableEntry(rail, "table.png");
-    mountPartyEntry(rail, "party.png");
+    mountRoundtableEntry(rail);
+    mountPartyEntry(rail);
     expect(ids(rail)).toEqual([
       "leading-control",
       earlier[2],
@@ -218,20 +213,6 @@ describe("legacy workspace rail rank", () => {
   });
 });
 
-describe("workspaceRailAssetPath", () => {
-  it("resolves root assets without a base path", () => {
-    expect(workspaceRailAssetPath(ROUNDTABLE_ENTRY_ASSET, "/chat")).toBe(
-      "/laolao-roundtable-entry-v2-clean.png",
-    );
-  });
-
-  it("keeps the control-ui base path on nested routes", () => {
-    expect(workspaceRailAssetPath(ROUNDTABLE_ENTRY_ASSET, "/openclaw/chat")).toBe(
-      "/openclaw/laolao-roundtable-entry-v2-clean.png",
-    );
-  });
-});
-
 describe("syncWorkspaceRailEntries", () => {
   it("mounts the roundtable button as the last child of the rail, without href", () => {
     const rail = addRail();
@@ -250,9 +231,8 @@ describe("syncWorkspaceRailEntries", () => {
     expect(button.getAttribute("aria-label")).toBeNull();
     expect(button.title).toBe(ROUNDTABLE_ENTRY_TITLE);
     expect(button.querySelector("span")?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
-    expect(button.querySelector("img")?.getAttribute("src")).toBe(
-      "/laolao-roundtable-entry-v2-clean.png",
-    );
+    expect(button.querySelector("img")).toBeNull();
+    expect(button.querySelector("svg")?.getAttribute("data-pinkie-ic")).toBe("roundtable");
     button.click();
     expect(toast).toHaveBeenCalledExactlyOnceWith(ROUNDTABLE_ENTRY_DEV_TOAST);
   });

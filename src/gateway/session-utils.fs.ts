@@ -19,6 +19,7 @@ import {
 } from "../config/sessions/transcript-tree.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { hasInterSessionUserProvenance } from "../sessions/input-provenance.js";
+import { stripMentionRefs } from "../shared/chat-mention-refs.js";
 import { extractAssistantVisibleText } from "../shared/chat-message-content.js";
 import { estimateStringChars, estimateTokensFromChars } from "../utils/cjk-chars.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -1119,7 +1120,7 @@ export async function readSessionTitleFieldsFromTranscriptAsync(
 
 function extractTextFromContent(content: TranscriptMessage["content"]): string | null {
   if (typeof content === "string") {
-    const normalized = stripInlineDirectiveTagsForDisplay(content).text.trim();
+    const normalized = stripInlineDirectiveTagsForDisplay(stripMentionRefs(content)).text.trim();
     return normalized || null;
   }
   if (!Array.isArray(content)) {
@@ -1130,7 +1131,8 @@ function extractTextFromContent(content: TranscriptMessage["content"]): string |
       continue;
     }
     if (part.type === "text" || part.type === "output_text" || part.type === "input_text") {
-      const normalized = stripInlineDirectiveTagsForDisplay(part.text).text.trim();
+      const typed = stripMentionRefs(part.text);
+      const normalized = stripInlineDirectiveTagsForDisplay(typed).text.trim();
       if (normalized) {
         return normalized;
       }
@@ -2019,7 +2021,7 @@ function buildPreviewItems(
       continue;
     }
     if (role === "user") {
-      trimmed = stripEnvelope(trimmed);
+      trimmed = stripMentionRefs(stripEnvelope(trimmed));
     }
     trimmed = truncatePreviewText(trimmed, maxChars);
     items.push({ role, text: trimmed });

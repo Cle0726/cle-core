@@ -1245,10 +1245,49 @@ export function installResumeCompatibility(
   const invalidate = () => {
     generation++;
   };
+  // 进阶调节改了聊天记录的读取量：当场按新的数重读当前聊天，不等下次打开。
+  // 读着的时候又改了，读完再补一遍。产品里由旧续聊脚本接管时，调的是它那个。
+  let rereading = false;
+  let rereadAgain = false;
+  let rereadPending = false;
+  const reread = async () => {
+    if (rereading) {
+      rereadAgain = true;
+      return;
+    }
+    rereading = true;
+    do {
+      if (disposed) {
+        break;
+      }
+      rereadAgain = false;
+      // 正在回复时不打断：先记下来，回复完由下面的定时检查补读。
+      rereadPending = busy() || document.hidden;
+      if (rereadPending) {
+        break;
+      }
+      const current = g["__laolaoRecoverCurrentChat"];
+      if (typeof current === "function") {
+        try {
+          await (current as typeof recover)("tuning", { manual: true });
+        } catch {
+          // 读不到就保持现在显示的内容，下一次恢复会按新的数读。
+        }
+      }
+    } while (rereadAgain);
+    rereading = false;
+  };
+  const onTuningChange = (e: Event) => {
+    const keys = (e as CustomEvent<{ keys?: unknown }>).detail?.keys;
+    if (Array.isArray(keys) && keys.some((key) => String(key).startsWith("history."))) {
+      void reread();
+    }
+  };
   document.addEventListener("pointerdown", onSendIntent, true);
   document.addEventListener("click", onSendIntent, true);
   document.addEventListener("keydown", onSendIntent, true);
   window.addEventListener("pinkie:load-earlier-history", onEarlier);
+  window.addEventListener("pinkie:tuning-change", onTuningChange);
   window.addEventListener("pinkie:session-selected", invalidate, true);
   window.addEventListener("laolao:mode-session-handoff", invalidate, true);
   const stopWatchdog = installResumeWatchdog(
@@ -1256,6 +1295,9 @@ export function installResumeCompatibility(
     legacy,
   );
   const timer = window.setInterval(() => {
+    if (rereadPending) {
+      void reread();
+    }
     if (document.hidden || legacy()) {
       return;
     }
@@ -1294,6 +1336,7 @@ export function installResumeCompatibility(
     document.removeEventListener("click", onSendIntent, true);
     document.removeEventListener("keydown", onSendIntent, true);
     window.removeEventListener("pinkie:load-earlier-history", onEarlier);
+    window.removeEventListener("pinkie:tuning-change", onTuningChange);
     window.removeEventListener("pinkie:session-selected", invalidate, true);
     window.removeEventListener("laolao:mode-session-handoff", invalidate, true);
     for (const [key, value] of installed) {

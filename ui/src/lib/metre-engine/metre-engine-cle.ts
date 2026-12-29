@@ -76,6 +76,9 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     paths: null,
     gl: null,
   };
+  // 最近一次「进行中」的重画。实时签名是异步加载的：加载完照它补画一次，
+  // 否则后面没有新事件时，这一行一直停在静态签名上不动。
+  let repaint: (() => void) | null = null;
   const webglOK = () => {
     if (cle.gl == null) {
       try {
@@ -146,6 +149,7 @@ export function createCleLine(deps: CleLineDeps): CleLine {
           if (space) {
             cle.space = space;
             cle.glyph = glyph;
+            repaint?.();
           }
         })
         .catch(() => {
@@ -161,6 +165,7 @@ export function createCleLine(deps: CleLineDeps): CleLine {
   }
 
   function drop() {
+    repaint = null;
     cle.loading = null;
     clearTimer(cle.finishing);
     cle.finishing = 0;
@@ -197,6 +202,13 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     let text = "";
     let mono = false;
     const slot = () => line.querySelector<HTMLElement>(".cle-glyph");
+    repaint = busy
+      ? () => {
+          if (line.isConnected) {
+            paint(line, summary);
+          }
+        }
+      : null;
     if (busy) {
       clearTimer(cle.finishing);
       cle.finishing = 0;
