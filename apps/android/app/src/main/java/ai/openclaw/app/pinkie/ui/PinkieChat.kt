@@ -1175,6 +1175,15 @@ private fun Composer(
       Box {
         IconButton(enabled = !preparingFiles, onClick = { onChoosing(true) }, interactionSource = plus, modifier = Modifier.size(50.dp).jelly(plus, down = 0.82f)) { Icon(PocketGlyph.Add, contentDescription = "加图片或文件") }
         DropdownMenu(expanded = choosing, onDismissRequest = { onChoosing(false) }, shape = Radii.paper, containerColor = sheetPaper()) {
+          // Pictures, the camera, then files: the order of the approved sheet.
+          DropdownMenuItem(
+            text = { Text("图片", fontFamily = songti) },
+            onClick = {
+              onChoosing(false)
+              pick.launch("image/*")
+            },
+          )
+          StitchLine(Modifier.padding(horizontal = Space.M))
           DropdownMenuItem(
             text = { Text("拍照", fontFamily = songti) },
             onClick = {
@@ -1183,16 +1192,13 @@ private fun Composer(
             },
           )
           StitchLine(Modifier.padding(horizontal = Space.M))
-          for ((label, kind) in listOf("图片" to "image/*", "文件" to "*/*")) {
-            if (kind == "*/*") StitchLine(Modifier.padding(horizontal = Space.M))
-            DropdownMenuItem(
-              text = { Text(label, fontFamily = songti) },
-              onClick = {
-                onChoosing(false)
-                pick.launch(kind)
-              },
-            )
-          }
+          DropdownMenuItem(
+            text = { Text("文件", fontFamily = songti) },
+            onClick = {
+              onChoosing(false)
+              pick.launch("*/*")
+            },
+          )
         }
       }
       BasicTextField(
