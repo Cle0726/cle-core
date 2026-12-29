@@ -428,6 +428,20 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pinkie-work-more, .p
   padding: 0 4px;
 }
 
+/* 弹层没开时不显示；操作区原本是一行，放进菜单后竖排。 */
+.pinkie-work-more:not(:popover-open) {
+  display: none;
+}
+
+.pinkie-work-more > .pinkie-art-view__actions {
+  flex: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0;
+}
+
 .pinkie-work-more__sep {
   height: 1px;
   margin: 3px 4px;

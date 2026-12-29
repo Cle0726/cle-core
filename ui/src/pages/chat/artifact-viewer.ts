@@ -610,14 +610,11 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       versionNav.append(label, prev, next);
       versionRow.append(versionNav, restore);
       const sep = el("div", "pinkie-work-more__sep");
-      const secondary: Element[] = [];
-      // Include actions supplied by the installed-app and library listeners.
-      for (const action of [...actions.children]) {
-        if (action !== open && action !== pick) {
-          secondary.push(action);
-        }
-      }
-      more.append(versionRow, sep, ...secondary);
+      // The action row moves into the menu as a whole: listeners of pinkie:art-viewer
+      // may add to it later, so it has to stay the same node and stay connected.
+      open.remove();
+      pick?.remove();
+      more.append(versionRow, sep, actions);
       more.addEventListener(
         "click",
         (event) => {
@@ -720,6 +717,9 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     if (!panel) {
       document.addEventListener("keydown", onKey, true);
       mask.addEventListener("pointerdown", onPointerDown);
+    } else {
+      // A library listener that moves the user elsewhere asks the tab to step back.
+      mask.addEventListener("pinkie:art-exit", () => finish());
     }
 
     const viewer: ActiveViewer = { finish: () => finish(false) };

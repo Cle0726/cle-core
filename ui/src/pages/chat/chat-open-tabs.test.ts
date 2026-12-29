@@ -367,3 +367,30 @@ it("toggles floating quick-chat overlay over artifact, handles unread badge, Esc
     view.dispose();
   }
 });
+
+it("keeps the viewer action row connected for library listeners, which can hand back to the chat", async () => {
+  const { tabs, view } = mounted();
+  let actions: HTMLElement | undefined;
+  const listen = (event: Event) => {
+    actions = (event as CustomEvent<{ actions: HTMLElement }>).detail.actions;
+  };
+  window.addEventListener("pinkie:art-viewer", listen);
+  try {
+    await tabs.open("one");
+    await vi.waitFor(() => expect(actions?.isConnected).toBe(true));
+    expect(actions!.parentElement?.classList.contains("pinkie-work-more")).toBe(true);
+    expect(actions!.closest(".pinkie-art-view")?.querySelector(".pinkie-work-bar")).toBeTruthy();
+    document
+      .querySelector(".pinkie-art-inline")!
+      .dispatchEvent(new CustomEvent("pinkie:art-exit"));
+    await vi.waitFor(() => expect(document.querySelector(".pinkie-tab-panel")).toBeNull());
+    expect(document.querySelectorAll(".pinkie-tab")).toHaveLength(2);
+    expect(
+      document.querySelector('.pinkie-tab-label[aria-selected="true"]')?.parentElement,
+    ).toBe(document.querySelector(".pinkie-tabs > .pinkie-tab"));
+  } finally {
+    window.removeEventListener("pinkie:art-viewer", listen);
+    tabs.dispose();
+    view.dispose();
+  }
+});
