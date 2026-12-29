@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,8 +56,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -176,6 +180,14 @@ private fun WeekScreen(
   var week by remember(thisWeek) { mutableStateOf(thisWeek) }
   val behind = rememberHazeState()
 
+  // What was tapped: a panel grows out of it and goes back into it.
+  var from by remember { mutableStateOf<GrowFrom?>(null) }
+  var moreAt by remember { mutableStateOf(Rect.Zero) }
+  val open = { lesson: Lesson, at: GrowFrom ->
+    from = at
+    onPanel(TimetablePanel.Details(lesson))
+  }
+
   val school by app.schoolWatch.status.collectAsState()
   var head by remember { mutableStateOf(80.dp) }
   val density = LocalDensity.current
@@ -193,7 +205,10 @@ private fun WeekScreen(
           // Low on the page: the middle belongs to the picture.
           Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
-            QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) { onPanel(TimetablePanel.NewCourse) }
+            QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) {
+              from = null
+              onPanel(TimetablePanel.NewCourse)
+            }
           }
         } else {
           BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -204,10 +219,10 @@ private fun WeekScreen(
                 modifier = Modifier.onSizeChanged { above = with(density) { it.height.toDp() } },
                 verticalArrangement = Arrangement.spacedBy(Space.M),
               ) {
-                saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { onPanel(TimetablePanel.Details(lesson)) } }
+                saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { at -> open(lesson, at) } }
                 WeekSwitch(week = week, thisWeek = thisWeek, last = timetable.totalWeeks) { week = it }
               }
-              WeekGrid(timetable = timetable, week = week, today = today, room = viewport - above - Space.M) { onPanel(TimetablePanel.Details(it)) }
+              WeekGrid(timetable = timetable, week = week, today = today, room = viewport - above - Space.M, onOpen = open)
             }
           }
         }
@@ -237,9 +252,16 @@ private fun WeekScreen(
           )
         }
       }
-      RoundButton(PocketGlyph.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
+      Box(Modifier.onGloballyPositioned { moreAt = it.boundsInWindow() }) {
+        RoundButton(PocketGlyph.MoreHoriz, "更多", behind) {
+          from = GrowFrom(moreAt, moreAt.height / 2f)
+          onPanel(TimetablePanel.More)
+        }
+      }
     }
-    TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
+    CompositionLocalProvider(LocalGrowFrom provides from) {
+      TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
+    }
   }
 }
 
@@ -261,7 +283,7 @@ private fun SchoolStatus.line(): String? =
 internal fun NextLessonCard(
   lesson: Lesson,
   now: LocalDateTime,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
   val underWay = lesson.startsAt?.isAfter(now) == false
@@ -278,8 +300,8 @@ internal fun NextLessonCard(
       Modifier
         .fillMaxWidth()
         .height(IntrinsicSize.Min)
-        .letterPaper()
-        .clickable(onClick = onClick),
+        .letterEntry(onClick)
+        .letterPaper(),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = Space.L), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
@@ -373,7 +395,7 @@ private fun WeekGrid(
   week: Int,
   today: LocalDate,
   room: Dp,
-  onOpen: (Lesson) -> Unit,
+  onOpen: (Lesson, GrowFrom) -> Unit,
 ) {
   val dates = timetable.datesOf(week).orEmpty()
   val lessons = dates.associateWith { date -> timetable.lessonsOn(date).map { it to rowsOf(it, timetable) } }
@@ -409,7 +431,7 @@ private fun WeekGrid(
         Box(modifier = if (date == today) column.background(band, Radii.paper) else column) {
           sideBySide(lessons[date].orEmpty() + off[date].orEmpty()).forEach { group ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, section, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
+              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, section, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { at -> onOpen(lesson, at) } }
             }
           }
         }
@@ -460,7 +482,7 @@ private fun RowScope.LessonCell(
   section: Dp,
   tint: Int,
   off: Boolean,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
   val tints = if (isSystemInDarkTheme()) nightTints else dayTints
   val first =
@@ -481,10 +503,10 @@ private fun RowScope.LessonCell(
         .height(section * (covers.last - covers.first + 1))
         .padding(vertical = 1.5.dp)
         .alpha(if (off) 0.45f else 1f)
+        .letterEntry(onClick)
         .clip(RoundedCornerShape(3.dp))
         .background(tints[at])
         .drawBehind { drawRect(tintEdges[at], size = size.copy(height = 2.dp.toPx())) }
-        .clickable(onClick = onClick)
         .padding(horizontal = 5.dp, vertical = 6.dp),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {

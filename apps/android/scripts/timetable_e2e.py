@@ -4,6 +4,7 @@ school Pinkie has no script for, read by a stand-in model and kept up to date.
 
     python3 timetable_e2e.py <app.apk> <folder for pictures>
 """
+import json
 import pathlib
 import re
 import subprocess
@@ -233,6 +234,52 @@ for light in ('Pine', 'Mist', 'Iris'):
         shot(f'5-week-{light.lower()}{suffix}')
 sh('cmd', 'uimode', 'night', 'no')
 wear('Folio')
+open_timetable()
+wait('^高等数学$')
+
+# States the sample sheet draws that one school import cannot produce: a weekend, twelve sections,
+# long names, and a narrow screen with large text. Test data only, written over the saved file and put back.
+def put_timetable(data):
+    sh('am', 'force-stop', APP)
+    done = subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/timetable.json'"],
+                          input=json.dumps(data, ensure_ascii=False).encode(), capture_output=True, timeout=90)
+    assert done.returncode == 0, done.stderr
+
+
+def variant(name, courses, slots=None):
+    data = json.loads(json.dumps(saved))
+    data['courses'] = data['courses'] + [dict(course, id=f'{name}-{at}') for at, course in enumerate(courses)]
+    if slots:
+        data['slots'], data['seasons'] = slots, []
+    put_timetable(data)
+    open_timetable()
+    wait('^高等数学$')
+    time.sleep(2)
+    shot(name)
+
+
+sh('am', 'force-stop', APP)
+saved = json.loads(sh(f'run-as {APP} cat files/timetable.json'))
+variant('weekend', [{'name': '创新实践', 'room': '大创中心', 'day': 6, 'from': 3, 'to': 4},
+                    {'name': '形势与政策', 'room': '教二-110', 'day': 7, 'from': 1, 'to': 2}])
+evening = [('18:30', '19:15'), ('19:20', '20:05'), ('20:10', '20:55'), ('21:00', '21:45')]
+first = saved['slots'][:8]
+assert len(first) == 8, saved['slots']
+variant('twelve', [{'name': '电子工艺实习', 'room': '工训中心', 'day': 1, 'from': 9, 'to': 10},
+                   {'name': '军事理论', 'room': '大礼堂', 'day': 3, 'from': 11, 'to': 12}],
+        slots=first + [{'number': 9 + at, 'start': start, 'end': end} for at, (start, end) in enumerate(evening)])
+variant('long', [{'name': '毛泽东思想和中国特色社会主义理论体系概论', 'room': '思政楼阶梯教室101', 'day': 5, 'from': 1, 'to': 2},
+                 {'name': 'Academic English Writing and Presentation', 'room': '外语楼B302', 'day': 4, 'from': 7, 'to': 8}])
+put_timetable(saved)
+width = int(re.findall(r'(\d+)x\d+', sh('wm', 'size'))[-1])
+sh('wm', 'density', str(round(width * 160 / 360)))
+sh('settings', 'put', 'system', 'font_scale', '1.3')
+open_timetable()
+wait('^高等数学$')
+time.sleep(2)
+shot('5-week-compact')
+sh('wm', 'density', 'reset')
+sh('settings', 'put', 'system', 'font_scale', '1.0')
 open_timetable()
 wait('^高等数学$')
 

@@ -201,6 +201,14 @@ internal fun ChatPane(
   var reading by remember(sessionKey) { mutableStateOf(false) }
   var floating by remember { mutableStateOf(0) }
   var attaching by remember { mutableStateOf(false) }
+
+  // Only a reply that ended in an error may be asked for again; other errors must not resend anything.
+  var broken by remember(sessionKey) { mutableStateOf(false) }
+  LaunchedEffect(sessionKey) {
+    viewModel.chatRunEndings.collect { ending ->
+      if (ending.session == sessionKey) broken = ending.state == "error"
+    }
+  }
   LaunchedEffect(Unit) {
     viewModel.refreshChatSessions(limit = 100)
   }
@@ -284,7 +292,7 @@ internal fun ChatPane(
       Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
       val broke = problem == null && !error.isNullOrBlank() && posts.none { it.failed }
       Arrival(true.takeIf { broke }, Modifier.onPage(HomeTab.CHAT).align(Alignment.Start)) { _ ->
-        val words = wordsToSayAgain(viewModel.chatMessages.collectAsState().value)
+        val words = wordsToSayAgain(viewModel.chatMessages.collectAsState().value).takeIf { broken }
         BrokenReply(
           detail = null,
           onRetry =
@@ -455,6 +463,7 @@ private fun Messages(
       .firstOrNull { it.message.role == "user" }
       ?.message
   val responseKey = if (newest is ChatTimelineItem.StreamingAssistant || newest == ChatTimelineItem.Thinking) "reply:${prompt?.idempotencyKey ?: prompt?.id}" else null
+
   fun rowKey(
     index: Int,
     item: ChatTimelineItem,
@@ -481,6 +490,7 @@ private fun Messages(
         chatTimelineItemKey(item)
       }
     }
+
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
       state = reader.listState,
