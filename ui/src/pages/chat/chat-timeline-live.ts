@@ -1,5 +1,6 @@
 // Control UI chat module: the two live-message hooks of the 碧琪 chat timeline
 // (durable session.message progress and received-final reconciliation).
+import { keepSentAttachments, OPTIMISTIC_RUN_ID, userSendRunId } from "./chat-optimistic-user.ts";
 import {
   asLoose,
   isInternalUserMessage,
@@ -64,7 +65,7 @@ export function pinkieApplySessionMessage(
   if (!id) {
     return false;
   }
-  const message: LooseRecord = {
+  let message: LooseRecord = {
     ...original,
     content: role === "user" ? original.content : content,
     __openclaw: { ...meta, id },
@@ -96,14 +97,27 @@ export function pinkieApplySessionMessage(
       index = receipt;
     }
   }
-  if (index < 0 && role === "user") {
-    const previous = messages[head];
-    if (
-      previous &&
-      !asLoose(asLoose(previous)["__openclaw"]).id &&
-      userText(previous) === userText(original)
-    ) {
-      index = head;
+  if (role === "user") {
+    // The send run ID identifies the echo of this exact message. Text only
+    // decides for rows without one, so two equal sends never swallow each other.
+    const run = userSendRunId(message);
+    const echo = run ? messages.findIndex((item) => asLoose(item)[OPTIMISTIC_RUN_ID] === run) : -1;
+    if (index < 0) {
+      index = echo;
+    }
+    if (index < 0) {
+      const previous = messages[head];
+      if (
+        previous &&
+        !asLoose(asLoose(previous)["__openclaw"]).id &&
+        (!run || !userSendRunId(previous)) &&
+        userText(previous) === userText(original)
+      ) {
+        index = head;
+      }
+    }
+    if (index >= 0) {
+      message = keepSentAttachments(message, messages[index]);
     }
   }
   if (
