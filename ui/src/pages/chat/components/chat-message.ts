@@ -2,6 +2,7 @@
 import { html, nothing } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { until } from "lit/directives/until.js";
+import { splitMentionRefs } from "../../../../../src/shared/chat-mention-refs.js";
 import type { ModelCatalogEntry } from "../../../api/types.ts";
 import { resolveLocalUserName } from "../../../app/user-identity.ts";
 import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../components/copy-button.ts";
@@ -9,6 +10,7 @@ import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
   toStreamingMarkdownParts,
+  type MarkdownMention,
   type MarkdownRenderOptions,
 } from "../../../components/markdown.ts";
 import { t } from "../../../i18n/index.ts";
@@ -21,6 +23,7 @@ import type {
   ToolCard,
 } from "../../../lib/chat/chat-types.ts";
 import {
+  extractRawText,
   extractThinkingCached,
   formatReasoningMarkdown,
 } from "../../../lib/chat/message-extract.ts";
@@ -2579,6 +2582,7 @@ export function renderGroupedMessage(
   const hasPairingQrExpiryNotices = pairingQrExpiryNotices.length > 0;
 
   const extractedText = resolveNormalizedMessageMarkdown(normalizedMessage);
+  const mentions = sourceRole === "user" ? sentMentions(message) : [];
   const userEntryId = sourceRole === "user" ? entryIdOf(message) : "";
   const canEditUserMessage =
     sourceRole === "user" && Boolean(userEntryId) && !isReadonlySessionKey(opts.sessionKey);
@@ -2598,6 +2602,7 @@ export function renderGroupedMessage(
     codeBlockChrome: role === "user" ? "none" : "copy",
     fileLinks: true,
     shortFileLinks: role !== "user",
+    ...(mentions.length ? { mentions } : {}),
   };
 
   // Detect pure-JSON messages and render as collapsible block
@@ -2702,6 +2707,7 @@ export function renderGroupedMessage(
       data-message-id=${messageKey}
       data-message-text=${extractedText || nothing}
       data-pinkie-streaming=${opts.isStreaming ? "true" : nothing}
+      @click=${mentions.length ? openMentionRef : nothing}
     >
       ${renderReplyPill(normalizedMessage.replyTarget)}
       ${isStandaloneToolMessage
@@ -2889,6 +2895,23 @@ export function renderGroupedMessage(
         : nothing}
     </div>
   `;
+}
+
+/** The conversations a sent message @-mentioned, read from the text the model got. */
+function sentMentions(message: unknown): MarkdownMention[] {
+  return splitMentionRefs(extractRawText(message) ?? "").refs.flatMap((ref) =>
+    ref.kind === "session" ? [{ label: ref.label, title: ref.title, sessionKey: ref.key }] : [],
+  );
+}
+
+function openMentionRef(event: Event) {
+  const chip = (event.target as Element | null)?.closest<HTMLElement>(".pinkie-mention-ref");
+  const sessionKey = chip?.dataset.sessionKey;
+  if (sessionKey) {
+    window.dispatchEvent(
+      new CustomEvent("pinkie:open-session-in-mode", { detail: { sessionKey } }),
+    );
+  }
 }
 
 function renderMarkdownText(

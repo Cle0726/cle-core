@@ -3,6 +3,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { ifDefined } from "lit/directives/if-defined.js";
 import { ref } from "lit/directives/ref.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
+import { stripMentionRefs } from "../../../../../src/shared/chat-mention-refs.js";
 import type { GatewaySessionRow, SessionGoal, SessionsListResult } from "../../../api/types.ts";
 import { normalizeChatSendShortcut, type ChatSendShortcut } from "../../../app/settings.ts";
 import { icons, type IconName } from "../../../components/icons.ts";
@@ -1090,7 +1091,7 @@ export function renderChatQueue(props: ChatQueueProps) {
                   : nothing}
                 ${stateLabel ? html`<span class="chat-queue__badge">${stateLabel}</span>` : nothing}
                 <div class="chat-queue__text">
-                  ${item.text ||
+                  ${stripMentionRefs(item.text) ||
                   (item.attachments?.length ? `Image (${item.attachments.length})` : "")}
                 </div>
                 ${item.sendError

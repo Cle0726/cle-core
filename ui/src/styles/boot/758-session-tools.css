@@ -82,6 +82,18 @@ html:not([data-laolao-plain-composer]):not([data-laolao-mode="metre"]) .agent-ch
 .pinkie-mention-tag__x { width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:inherit;font:inherit;cursor:pointer;opacity:.6 }
 .pinkie-mention-tag__x:hover { opacity:1;background:color-mix(in srgb,currentColor 12%,transparent) }
 
+/* A sent @ conversation: a small paper slip with a pink spine, set in the message line. The
+   excerpt the model gets is not shown. */
+:root { --pt-slip-paper:#fffaf8;--pt-slip-hover:#ffeef5;--pt-slip-ink:#a3275f;--pt-slip-line:color-mix(in srgb,var(--pt-accent) 30%,transparent);--pt-slip-spine:var(--pt-accent);--pt-slip-font:"Songti SC","Noto Serif SC","Source Han Serif SC",ui-serif,serif }
+html:is([data-pinkie-night], [data-theme="dark"], [data-theme-mode="dark"]) { --pt-slip-paper:#3a2632;--pt-slip-hover:#48303f;--pt-slip-ink:#ffc4dc }
+html[data-laolao-mode="metre"] { --pt-slip-paper:transparent;--pt-slip-hover:color-mix(in srgb,currentColor 7%,transparent);--pt-slip-ink:var(--metre-text,currentColor);--pt-slip-line:var(--metre-line-strong,var(--pt-line));--pt-slip-spine:var(--metre-line-strong,var(--pt-line));--pt-slip-font:inherit }
+.chat-text .pinkie-mention-ref { display:inline-flex;align-items:center;gap:5px;max-width:min(100%,24em);margin:0 2px;padding:0 9px 0 6px;box-sizing:border-box;vertical-align:bottom;border:1px solid var(--pt-slip-line);border-left:3px solid var(--pt-slip-spine);border-radius:3px 8px 8px 3px;background:var(--pt-slip-paper);color:var(--pt-slip-ink);font:inherit;font-family:var(--pt-slip-font);font-weight:600;line-height:inherit;white-space:nowrap;text-align:left;user-select:text }
+.chat-text .pinkie-mention-ref::before { content:"";flex:none;width:.95em;height:.95em;background:currentColor;opacity:.7;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round' d='M2.5 3h11v7.8H7.4L4.3 13.6v-2.8H2.5z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round' d='M2.5 3h11v7.8H7.4L4.3 13.6v-2.8H2.5z'/%3E%3C/svg%3E") center/contain no-repeat }
+.chat-text .pinkie-mention-ref__name { min-width:0;overflow:hidden;text-overflow:ellipsis }
+.chat-text button.pinkie-mention-ref { cursor:pointer;transition:background-color .16s ease,border-color .16s ease }
+.chat-text button.pinkie-mention-ref:hover { border-color:color-mix(in srgb,var(--pt-slip-spine) 65%,transparent);border-left-color:var(--pt-slip-spine);background:var(--pt-slip-hover) }
+.chat-text button.pinkie-mention-ref:focus-visible { outline:2px solid var(--pt-accent);outline-offset:2px }
+
 /* C3 / C4 chips */
 .pinkie-composer-chips { display:inline-flex;align-items:center;gap:4px;margin-left:2px }
 .pinkie-chip { display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px;border:0;border-radius:8px;background:transparent;color:color-mix(in srgb,currentColor 68%,transparent);font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap } :where(html[data-laolao-mode="project"]) .pinkie-chip { color:var(--pt-quiet) }

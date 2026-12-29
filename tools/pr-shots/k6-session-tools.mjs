@@ -5,11 +5,9 @@
 //   2. long chat (8 questions): the 目录 outline panel open;
 //   3. composer: a long paste turned into a 粘贴的文字 attachment, then the @ mention menu.
 //
-// Legacy injection blocked in pinkie mode (coordinator rule for K6 migrations):
-//   - laolao-session-tools.js
-//   - laolao-session-tools.css
-// answered with an empty 200 before navigation; pinkie mode asserts the .js and .css were
-// requested and blocked, so everything drawn comes from the native boot.
+// Pinkie no longer ships laolao-session-tools.js / .css. A leftover tag is still answered
+// with an empty 200, and pinkie mode fails if either file is asked for, so everything drawn
+// comes from the native boot.
 import { captureShots } from "./lib.mjs";
 
 const TOOLS_KEY = "PinkieSessionTools";
@@ -95,16 +93,13 @@ async function checkNative(page) {
       }),
     };
   }, TOOLS_KEY);
-  console.log("[session-tools] legacy injection blocked", st);
+  console.log("[session-tools] retired legacy files requested", st);
   console.log("[session-tools] boot", report);
-  if (!report.native || report.members !== 19 || report.legacyCss) {
+  if (!report.native || report.members !== 20 || report.legacyCss) {
     throw new Error(`window.PinkieSessionTools is not the native boot: ${JSON.stringify(report)}`);
   }
-  for (const ext of ["js", "css"]) {
-    const file = `laolao-session-tools.${ext}`;
-    if (st?.pinkie && !st.blocked.some((url) => new URL(url).pathname.endsWith(file))) {
-      throw new Error(`pinkie mode: ${file} was never requested, so it was not blocked`);
-    }
+  if (st?.pinkie && st.blocked.length) {
+    throw new Error(`pinkie mode: retired session-tools files were requested: ${st.blocked}`);
   }
   return st;
 }
