@@ -302,8 +302,7 @@ private fun MainSheet(
           val drop = (step * 2).dp.toPx()
           drawRoundRect(Color(0xFF6E4632).copy(alpha = 0.035f), Offset(0f, drop), size, CornerRadius(Radii.PAPER.toPx()))
         }
-      }
-      .background(sheetPaper(), Radii.paper)
+      }.background(sheetPaper(), Radii.paper)
       .clip(Radii.paper)
       .semantics { if (selected) contentDescription = "主对话，正在看" }
       .clickable(source, LocalIndication.current, onClick = onClick)
