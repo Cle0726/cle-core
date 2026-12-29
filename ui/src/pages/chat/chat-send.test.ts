@@ -14,6 +14,7 @@ import {
 } from "./attachment-payload-store.ts";
 import { refreshChatAvatar } from "./chat-avatar.ts";
 import type { executeSlashCommand } from "./chat-command-executor.ts";
+import { loadChatHistory } from "./chat-history.ts";
 import type { ChatHost } from "./chat-send.ts";
 import { buildChatSessionListOptions } from "./chat-session.ts";
 import type { ChatPageHost } from "./chat-state.ts";
@@ -2475,6 +2476,65 @@ describe("handleSendChat", () => {
     expect(requireRecord(host.chatMessages[0], "user message")["__pinkieOptimisticRunId"]).toBe(
       runId,
     );
+  });
+
+  it("keeps the message on screen when history reloads while its picture is still uploading", async () => {
+    const sent = createDeferred<unknown>();
+    const older = {
+      role: "user",
+      content: [{ type: "text", text: "早" }],
+      timestamp: 1,
+      __openclaw: { id: "m-0", idempotencyKey: "run-0:user", seq: 1 },
+    };
+    const reply = {
+      role: "assistant",
+      content: [{ type: "text", text: "早呀" }],
+      timestamp: 2,
+      __openclaw: { id: "m-1", seq: 2 },
+    };
+    // The snapshot ends with a row the page never drew, so text matching alone gives up.
+    const unseen = {
+      ...reply,
+      content: [{ type: "text", text: "补一句" }],
+      __openclaw: { id: "m-2", seq: 3 },
+    };
+    const request = vi.fn((method: string) => {
+      if (method === "chat.send") {
+        return sent.promise;
+      }
+      if (method === "chat.history") {
+        return Promise.resolve({ messages: [older, reply, unseen] });
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    const host = makeHost({
+      client: { request } as unknown as ChatHost["client"],
+      chatMessage: "看图",
+      chatAttachments: [
+        {
+          id: "a",
+          mimeType: "image/png",
+          fileName: "a.png",
+          previewUrl: "blob:a",
+          dataUrl: "data:image/png;base64,AAAA",
+        },
+      ],
+      chatMessages: [older, reply],
+      sessionKey: "agent:main:main",
+    });
+    const mine = () => host.chatMessages.filter((entry) => JSON.stringify(entry).includes("看图"));
+
+    const send = handleSendChat(host);
+    await vi.waitFor(() => expect(mine()).toHaveLength(1));
+    await loadChatHistory(host as unknown as Parameters<typeof loadChatHistory>[0]);
+    expect(mine()).toHaveLength(1);
+    expect(JSON.stringify(mine()[0])).toContain("blob:a");
+
+    sent.resolve({ runId: host.chatQueue[0]?.sendRunId, status: "started" });
+    await send;
+    expect(mine()).toHaveLength(1);
+    await loadChatHistory(host as unknown as Parameters<typeof loadChatHistory>[0]);
+    expect(mine()).toHaveLength(1);
   });
 
   it("does not tag the user turn with a run outside agent main/project/thinking/learning sessions", async () => {
