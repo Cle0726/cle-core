@@ -117,7 +117,13 @@ function mounted() {
   });
   const ctx = createArtifactHostContext({ win: scope, doc: document, request });
   const view = createArtifactPreviewHelpers(ctx);
-  const mount = () => createChatTabs(ctx, view.openViewer, () => ({ key: "a", items: [item] }), () => pane);
+  const mount = () =>
+    createChatTabs(
+      ctx,
+      view.openViewer,
+      () => ({ key: "a", items: [item] }),
+      () => pane,
+    );
   const tabs = mount();
   tabs.sync();
   return { tabs, mount, item, request, view };
@@ -219,7 +225,9 @@ it("renders v2 topbar fullscreen toggle, artifact sub-toolbar with decoded path,
     expect(document.querySelector(".pinkie-art-inline .pinkie-art-view__head")).toBeNull();
 
     // Topbar right end shows ONLY the fullscreen pill button.
-    const actions = document.querySelector<HTMLElement>(".dashboard-header .pinkie-tab-work-actions")!;
+    const actions = document.querySelector<HTMLElement>(
+      ".dashboard-header .pinkie-tab-work-actions",
+    )!;
     expect(actions.hidden).toBe(false);
     const fsBtn = actions.querySelector<HTMLButtonElement>(".pinkie-tab-fullscreen")!;
     expect(fsBtn.textContent?.trim()).toBe("全屏视图");
@@ -241,18 +249,20 @@ it("renders v2 topbar fullscreen toggle, artifact sub-toolbar with decoded path,
     const pickBtn = bar.querySelector<HTMLButtonElement>(".pinkie-art-pick")!;
     expect(pickBtn.textContent?.trim()).toBe("批注");
     expect(bar.querySelector(".pinkie-work-addr__text")?.textContent).toBe("/mock/春日花园.html");
-    expect(formatDisplayPath("file:///Volumes/w%20w/%E6%8A%80%E8%83%BD%E5%A4%A7%E8%B5%9B.html")).toBe(
-      "file:///Volumes/w w/技能大赛.html",
-    );
+    expect(
+      formatDisplayPath("file:///Volumes/w%20w/%E6%8A%80%E8%83%BD%E5%A4%A7%E8%B5%9B.html"),
+    ).toBe("file:///Volumes/w w/技能大赛.html");
     expect(bar.querySelector<HTMLButtonElement>(".pinkie-work-addr__open")).toBeTruthy();
 
     // Reload button re-reads the artifact preview cleanly.
-    const readCountBefore = request.mock.calls.filter(([m]) => m === "pinkie.artifacts.read").length;
+    const readCountBefore = request.mock.calls.filter(
+      ([m]) => m === "pinkie.artifacts.read",
+    ).length;
     reloadBtn.click();
     await vi.waitFor(() =>
-      expect(request.mock.calls.filter(([m]) => m === "pinkie.artifacts.read").length).toBeGreaterThan(
-        readCountBefore,
-      ),
+      expect(
+        request.mock.calls.filter(([m]) => m === "pinkie.artifacts.read").length,
+      ).toBeGreaterThan(readCountBefore),
     );
 
     const more = bar.querySelector(".pinkie-work-more")!;
@@ -268,9 +278,9 @@ it("renders v2 topbar fullscreen toggle, artifact sub-toolbar with decoded path,
     renameInput.value = "春日新花园";
     renameInput.form!.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() =>
-      expect(document.querySelector(".pinkie-tab-track .pinkie-tab-label")?.textContent?.trim()).toBe(
-        "春日新花园",
-      ),
+      expect(
+        document.querySelector(".pinkie-tab-track .pinkie-tab-label")?.textContent?.trim(),
+      ).toBe("春日新花园"),
     );
 
     // Switching back to chat exits fullscreen, removes sub-toolbar, and hides topbar work actions.
@@ -316,7 +326,9 @@ it("toggles floating quick-chat overlay over artifact, handles unread badge, Esc
     expect(head.querySelector(".pinkie-work-chat-head__title")?.textContent?.trim()).toBe("新对话");
 
     // Esc minimizes the overlay and restores inert on thread/outlet.
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }),
+    );
     expect(root.getAttribute("data-work-chat-overlay")).toBeNull();
     expect(outlet.inert).toBe(true);
     expect(thread.inert).toBe(true);
@@ -347,7 +359,9 @@ it("toggles floating quick-chat overlay over artifact, handles unread badge, Esc
     frame.dispatchEvent(new Event("load"));
     const layer = document.querySelector<HTMLElement>(".pinkie-art-pick-layer")!;
     expect(layer).toBeTruthy();
-    layer.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    layer.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+    );
 
     // Artifact tab stayed open AND floating quick-chat overlay opened with prefilled text!
     expect(document.querySelector(".pinkie-tab-panel")).toBeTruthy();
@@ -380,14 +394,12 @@ it("keeps the viewer action row connected for library listeners, which can hand 
     await vi.waitFor(() => expect(actions?.isConnected).toBe(true));
     expect(actions!.parentElement?.classList.contains("pinkie-work-more")).toBe(true);
     expect(actions!.closest(".pinkie-art-view")?.querySelector(".pinkie-work-bar")).toBeTruthy();
-    document
-      .querySelector(".pinkie-art-inline")!
-      .dispatchEvent(new CustomEvent("pinkie:art-exit"));
+    document.querySelector(".pinkie-art-inline")!.dispatchEvent(new CustomEvent("pinkie:art-exit"));
     await vi.waitFor(() => expect(document.querySelector(".pinkie-tab-panel")).toBeNull());
     expect(document.querySelectorAll(".pinkie-tab")).toHaveLength(2);
-    expect(
-      document.querySelector('.pinkie-tab-label[aria-selected="true"]')?.parentElement,
-    ).toBe(document.querySelector(".pinkie-tabs > .pinkie-tab"));
+    expect(document.querySelector('.pinkie-tab-label[aria-selected="true"]')?.parentElement).toBe(
+      document.querySelector(".pinkie-tabs > .pinkie-tab"),
+    );
   } finally {
     window.removeEventListener("pinkie:art-viewer", listen);
     tabs.dispose();

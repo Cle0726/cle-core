@@ -34,7 +34,10 @@ function mount(body: string, clickId: string) {
   };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
+const settle = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 600);
+  });
 
 describe("artifactFrameBridge", () => {
   it("keeps an in-page link inside the work and reports it as history", async () => {

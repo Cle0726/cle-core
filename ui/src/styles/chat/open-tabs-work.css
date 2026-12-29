@@ -66,7 +66,9 @@ html[data-laolao-mode="metre"] .pinkie-work-bar {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  transition: background-color 0.12s ease, opacity 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    opacity 0.12s ease;
 }
 
 .pinkie-work-nav__btn:hover:not(:disabled) {
@@ -154,7 +156,9 @@ html[data-laolao-mode="metre"] .pinkie-work-bar {
   background: transparent;
   color: color-mix(in srgb, var(--pa-text) 74%, transparent);
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .pinkie-work-addr__open:hover:not(:disabled) {
@@ -183,7 +187,9 @@ html[data-laolao-mode="metre"] .pinkie-work-bar {
   background: rgba(255, 255, 255, 0.8);
   color: var(--pa-text);
   cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .pinkie-work-bar .pinkie-work-menu:hover {
@@ -196,14 +202,21 @@ html[data-laolao-mode="metre"] .pinkie-work-bar {
 }
 
 html:is([data-pinkie-night], [data-theme-mode="dark"])
-  :is(.pinkie-work-nav, .pinkie-work-addr, .pinkie-work-bar .pinkie-work-annotate, .pinkie-work-bar .pinkie-work-menu) {
+  :is(
+    .pinkie-work-nav,
+    .pinkie-work-addr,
+    .pinkie-work-bar .pinkie-work-annotate,
+    .pinkie-work-bar .pinkie-work-menu
+  ) {
   border-color: rgba(255, 235, 245, 0.13);
   background: rgba(255, 255, 255, 0.06);
   color: #f3e9ef;
 }
 
 html:is([data-pinkie-night], [data-theme-mode="dark"])
-  :is(.pinkie-work-bar .pinkie-work-annotate, .pinkie-work-bar .pinkie-work-menu):hover:not(:disabled) {
+  :is(.pinkie-work-bar .pinkie-work-annotate, .pinkie-work-bar .pinkie-work-menu):hover:not(
+    :disabled
+  ) {
   background: rgba(255, 255, 255, 0.12);
 }
 
@@ -216,7 +229,12 @@ html:is([data-pinkie-night], [data-theme-mode="dark"])
 }
 
 html[data-laolao-mode="metre"]
-  :is(.pinkie-work-nav, .pinkie-work-addr, .pinkie-work-bar .pinkie-work-annotate, .pinkie-work-bar .pinkie-work-menu) {
+  :is(
+    .pinkie-work-nav,
+    .pinkie-work-addr,
+    .pinkie-work-bar .pinkie-work-annotate,
+    .pinkie-work-bar .pinkie-work-menu
+  ) {
   border-color: color-mix(in srgb, var(--metre-text) 16%, transparent);
   background: color-mix(in srgb, var(--metre-text) 5%, transparent);
   color: var(--metre-text);
@@ -332,17 +350,11 @@ html[data-work-active][data-work-chat-overlay="open"]
   display: none;
 }
 
-html[data-work-active][data-work-chat-overlay="open"]
-  body
-  .shell--chat
-  .chat-workbench {
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-workbench {
   grid-template-columns: minmax(0, 1fr);
 }
 
-html[data-work-active][data-work-chat-overlay="open"]
-  body
-  .shell--chat
-  .chat-main {
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main {
   visibility: visible;
   pointer-events: auto;
   position: absolute;
@@ -369,7 +381,10 @@ html[data-work-active][data-work-chat-overlay="open"]
   overflow: visible;
 }
 
-html[data-work-active][data-work-chat-overlay="open"]:is([data-pinkie-night], [data-theme-mode="dark"])
+html[data-work-active][data-work-chat-overlay="open"]:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
   body
   .shell--chat
   .chat-main {
@@ -381,7 +396,9 @@ html[data-work-active][data-work-chat-overlay="open"]:is([data-pinkie-night], [d
 }
 
 /* 节拍的谱纸背景把 .chat-main 这层的 --metre-bg 换成了透明，浮窗要用实底。 */
-html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]:not(#_w1):not(#_w2):not(#_w3)
+html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]:not(#_w1):not(
+    #_w2
+  ):not(#_w3)
   body
   .shell--chat
   .chat-main {
@@ -413,7 +430,10 @@ html[data-work-active][data-work-chat-overlay="open"] .pinkie-work-chat-head {
   z-index: 4;
 }
 
-html[data-work-active][data-work-chat-overlay="open"]:is([data-pinkie-night], [data-theme-mode="dark"])
+html[data-work-active][data-work-chat-overlay="open"]:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
   .pinkie-work-chat-head {
   border-bottom-color: rgba(255, 235, 245, 0.1);
   background: rgba(42, 32, 48, 0.72);
@@ -487,11 +507,7 @@ html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]
   outline-offset: -1px;
 }
 
-html[data-work-active][data-work-chat-overlay="open"]
-  body
-  .shell--chat
-  .chat-main
-  > .chat-thread {
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main > .chat-thread {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
@@ -652,10 +668,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
     width: 42px;
     height: 42px;
   }
-  html[data-work-active][data-work-chat-overlay="open"]
-    body
-    .shell--chat
-    .chat-main {
+  html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main {
     width: calc(100% - 16px);
     max-width: calc(100% - 16px);
     bottom: 10px;

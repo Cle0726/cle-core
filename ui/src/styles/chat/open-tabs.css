@@ -94,7 +94,9 @@
   box-sizing: border-box;
   color: color-mix(in srgb, var(--metre-text, var(--text, var(--pa-text))) 74%, transparent);
   background: transparent;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .pinkie-tab:hover {
@@ -270,7 +272,9 @@ html[data-work-active] .shell--chat header.topbar::before {
   pointer-events: none;
 }
 
-html[data-work-active]:is([data-pinkie-night], [data-theme-mode="dark"]) .shell--chat header.topbar::before {
+html[data-work-active]:is([data-pinkie-night], [data-theme-mode="dark"])
+  .shell--chat
+  header.topbar::before {
   background: #1b151e;
   border-bottom-color: rgba(255, 235, 245, 0.1);
 }

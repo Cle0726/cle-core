@@ -5,6 +5,8 @@
 
 import { confirmArtifactAction, type ArtifactHostContext } from "./artifact-dialogs.ts";
 import { formatArtifactSize, formatArtifactWhen } from "./artifact-display.ts";
+import { extras, sources } from "./artifact-extensions.ts";
+import { artifactFrameBridge } from "./artifact-frame-bridge.ts";
 import {
   artifactCanOpen,
   artifactOutputPreview,
@@ -12,8 +14,6 @@ import {
   invalidateArtifactPreview,
   type ArtifactPreview,
 } from "./artifact-output-preview.ts";
-import { extras, sources } from "./artifact-extensions.ts";
-import { artifactFrameBridge } from "./artifact-frame-bridge.ts";
 import { COMPOSER, describePick, prefillComposer, startPick } from "./artifact-pick.ts";
 import { createWorkBar, type WorkBarHandle } from "./chat-work-bar.ts";
 
@@ -366,13 +366,31 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
   ): Promise<void> {
     host.replaceChildren(el("p", "pinkie-art-loading", "正在打开…"));
     const ext = (item.path.split(".").pop() ?? "").toLowerCase();
-    let size=item.versions.find(version=>version.v===v)?.size;
-    const executable=/^(exe|bat|cmd|msi|scr|lnk|ps1|com)$/.test(ext);
+    let size = item.versions.find((version) => version.v === v)?.size;
+    const executable = /^(exe|bat|cmd|msi|scr|lnk|ps1|com)$/.test(ext);
     const fallback = (text: string): void => {
-      if(signal.aborted || !isCurrent())return;
+      if (signal.aborted || !isCurrent()) {
+        return;
+      }
       const box = el("div", "pinkie-art-fallback");
-      box.append(ctx.icon(item.kind),el("strong","",basename(item.path) || item.title),el("small","",[ext.toUpperCase() || "未知格式",formatArtifactSize(size)].join(" · ")), el("p", "", text));
-      if(item.path)box.append(button("打开所在文件夹","pinkie-art-btn",()=>void api.revealFile?.(item.exists ? item.path : item.path.replace(/[\\/][^\\/]+$/, ""))));
+      box.append(
+        ctx.icon(item.kind),
+        el("strong", "", basename(item.path) || item.title),
+        el("small", "", [ext.toUpperCase() || "未知格式", formatArtifactSize(size)].join(" · ")),
+        el("p", "", text),
+      );
+      if (item.path) {
+        box.append(
+          button(
+            "打开所在文件夹",
+            "pinkie-art-btn",
+            () =>
+              void api.revealFile?.(
+                item.exists ? item.path : item.path.replace(/[\\/][^\\/]+$/, ""),
+              ),
+          ),
+        );
+      }
       if (!executable && artifactCanOpen(ctx.win, item.path)) {
         box.append(
           button(position ? "用其他软件打开" : "用默认应用打开这个版本", "pinkie-art-btn", () => {
@@ -395,16 +413,27 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       }
       host.replaceChildren(box);
     };
-    if(executable){fallback("可执行文件仅显示信息，不会运行。");return;}
-    if(extras.has(ext) || (position && sources.has(ext) ) || (sources.has(ext) && (size??0)>1024*1024)){
-      const {inspectWork}=await import("./artifact-inspect.ts");
-      if(!signal.aborted && isCurrent())await inspectWork(ctx,host,item,v,signal,fallback);
+    if (executable) {
+      fallback("可执行文件仅显示信息，不会运行。");
+      return;
+    }
+    if (
+      extras.has(ext) ||
+      (position && sources.has(ext)) ||
+      (sources.has(ext) && (size ?? 0) > 1024 * 1024)
+    ) {
+      const { inspectWork } = await import("./artifact-inspect.ts");
+      if (!signal.aborted && isCurrent()) {
+        await inspectWork(ctx, host, item, v, signal, fallback);
+      }
       return;
     }
     const preview = await readPreview(item.id, v, signal);
-    if (signal.aborted || !host.isConnected || !isCurrent()) return;
+    if (signal.aborted || !host.isConnected || !isCurrent()) {
+      return;
+    }
     host.replaceChildren();
-    size=preview.size??size;
+    size = preview.size ?? size;
     if (!preview.ok) {
       fallback(preview.error || "这个版本打不开");
       return;
@@ -422,17 +451,30 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       return;
     }
     const data = preview.data ?? "";
-    if(!data){fallback("文件为空或没有可读内容。");return;}
-    if(position && preview.encoding!=="base64" && (data.includes("\0") || data.startsWith("MZ\u0090"))){
-      fallback("文件损坏或内容与类型不符。");return;
+    if (!data) {
+      fallback("文件为空或没有可读内容。");
+      return;
+    }
+    if (
+      position &&
+      preview.encoding !== "base64" &&
+      (data.includes("\0") || data.startsWith("MZ\u0090"))
+    ) {
+      fallback("文件损坏或内容与类型不符。");
+      return;
     }
     if (item.kind === "image") {
       const img = el("img", "pinkie-art-view__img");
       img.alt = item.title;
       img.src = dataUrl(preview);
-      img.addEventListener("error",()=>fallback("图片损坏或当前环境无法解码。"),{once:true,signal});
+      img.addEventListener("error", () => fallback("图片损坏或当前环境无法解码。"), {
+        once: true,
+        signal,
+      });
       host.append(img);
-      if(position)(await import("./artifact-inspect.ts")).zoomImage(host,img);
+      if (position) {
+        (await import("./artifact-inspect.ts")).zoomImage(host, img);
+      }
     } else if (item.kind === "html") {
       const frame = htmlFrame(data, { scripts: true, title: item.title });
       if (position) {
@@ -464,12 +506,25 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     ) {
       try {
         // QuickTime files containing browser-supported MP4 codecs share the ISO BMFF header.
-        if (ext==="mov" && data.slice(0,32) && atob(data.slice(0,32)).slice(4,8)==="ftyp") preview.mime="video/mp4";
+        if (ext === "mov" && data.slice(0, 32) && atob(data.slice(0, 32)).slice(4, 8) === "ftyp") {
+          preview.mime = "video/mp4";
+        }
         await artifactOutputPreview(ctx.win)?.render?.(host, ext, preview, item.title, signal);
-        if(position && host.querySelector("audio,video")){
-          if(host.querySelector<HTMLMediaElement>("audio,video")?.error){fallback("当前系统无法解码这份媒体。");return;}
-          host.querySelector("audio,video")?.addEventListener("error",()=>fallback("当前系统无法解码这份媒体。"),{once:true,signal});
-          (await import("./artifact-inspect.ts")).mediaTools(host.querySelector<HTMLElement>(".pinkie-doc-preview")??host,signal);
+        if (position && host.querySelector("audio,video")) {
+          if (host.querySelector<HTMLMediaElement>("audio,video")?.error) {
+            fallback("当前系统无法解码这份媒体。");
+            return;
+          }
+          host
+            .querySelector("audio,video")
+            ?.addEventListener("error", () => fallback("当前系统无法解码这份媒体。"), {
+              once: true,
+              signal,
+            });
+          (await import("./artifact-inspect.ts")).mediaTools(
+            host.querySelector<HTMLElement>(".pinkie-doc-preview") ?? host,
+            signal,
+          );
         }
       } catch {
         if (!signal.aborted && isCurrent()) {
@@ -514,10 +569,17 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     } catch (error) {
       if (ownsViewer()) {
         if (panel) {
-          const problem=el("div","pinkie-art-fallback");
-          problem.append(el("p","","无法打开作品，文件可能已移动或删除。"),
-            button("重试","pinkie-art-btn",()=>{problem.remove();void openViewer(id,options);}));
-          for (const prevNode of panel.host.querySelectorAll(":scope > .pinkie-art-inline, :scope > .pinkie-art-fallback")) {
+          const problem = el("div", "pinkie-art-fallback");
+          problem.append(
+            el("p", "", "无法打开作品，文件可能已移动或删除。"),
+            button("重试", "pinkie-art-btn", () => {
+              problem.remove();
+              void openViewer(id, options);
+            }),
+          );
+          for (const prevNode of panel.host.querySelectorAll(
+            ":scope > .pinkie-art-inline, :scope > .pinkie-art-fallback",
+          )) {
             prevNode.remove();
           }
           panel.host.prepend(problem);
@@ -573,7 +635,8 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     const close = button("关闭预览", "pinkie-art-close", () => finish(), "×");
     // 网页作品、从对话里打开时给「批注 / 点选修改」。作品库里打开的可能是别的对话的东西，不给。
     let stopPick: (() => void) | undefined;
-    const canPick = item.kind === "html" && !libraryPage && Boolean(document.querySelector(COMPOSER));
+    const canPick =
+      item.kind === "html" && !libraryPage && Boolean(document.querySelector(COMPOSER));
     let pick: HTMLButtonElement | null = canPick
       ? button("点选修改", "pinkie-art-btn pinkie-art-pick", () => togglePick())
       : null;
@@ -677,11 +740,21 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       document.body.append(mask);
     }
 
-    if(panel && item.kind!=="html"){
-      body.addEventListener("scroll",event=>{
-        const target=event.target;
-        if(target instanceof HTMLElement && (target===body || target.matches(".pinkie-doc-preview,.pinkie-inspected,.pinkie-art-view__text")))panel.position.scroll=target.scrollTop;
-      },true);
+    if (panel && item.kind !== "html") {
+      body.addEventListener(
+        "scroll",
+        (event) => {
+          const target = event.target;
+          if (
+            target instanceof HTMLElement &&
+            (target === body ||
+              target.matches(".pinkie-doc-preview,.pinkie-inspected,.pinkie-art-view__text"))
+          ) {
+            panel.position.scroll = target.scrollTop;
+          }
+        },
+        true,
+      );
     }
     let index = Math.max(
       0,
@@ -742,7 +815,9 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       if (active === viewer) {
         active = null;
       }
-      if (notify) panel?.exit();
+      if (notify) {
+        panel?.exit();
+      }
     }
 
     function paint(): void {
@@ -759,12 +834,25 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       prev.disabled = index <= 0;
       next.disabled = index >= last;
       restore.disabled = (index === last && item.exists) || !version?.snapshot;
-      restore.textContent=item.exists?"恢复这个版本":"找回这个版本";
-      if(!item.exists && panel){
-        const recover=button("找回","pinkie-art-btn",()=>void doRestore());
-        recover.disabled=!version?.snapshot;
-        status.replaceChildren(el("span","","原文件已移动或删除。"+(version?.snapshot?"这里显示的是保存的副本。":"这个版本没有副本。")),recover,button("打开所在文件夹","pinkie-art-btn",()=>reveal.click()));
-      } else if (!item.exists)status.textContent="原文件已移动或删除。"+(version?.snapshot?"这里显示的是保存的副本。":"这个版本没有副本。");
+      restore.textContent = item.exists ? "恢复这个版本" : "找回这个版本";
+      if (!item.exists && panel) {
+        const recover = button("找回", "pinkie-art-btn", () => void doRestore());
+        recover.disabled = !version?.snapshot;
+        status.replaceChildren(
+          el(
+            "span",
+            "",
+            "原文件已移动或删除。" +
+              (version?.snapshot ? "这里显示的是保存的副本。" : "这个版本没有副本。"),
+          ),
+          recover,
+          button("打开所在文件夹", "pinkie-art-btn", () => reveal.click()),
+        );
+      } else if (!item.exists) {
+        status.textContent =
+          "原文件已移动或删除。" +
+          (version?.snapshot ? "这里显示的是保存的副本。" : "这个版本没有副本。");
+      }
       restore.title = version?.snapshot ? "" : "这个版本太大，没有存副本";
       open.disabled = !item.exists;
       workBar?.setOpenEnabled(canOpen && item.exists);
@@ -777,7 +865,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       const seq = renderSeq;
       previewLife?.abort();
       previewLife = new AbortController();
-      body.setAttribute("aria-busy","true");
+      body.setAttribute("aria-busy", "true");
       void renderBody(
         body,
         item,
@@ -786,16 +874,26 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         previewLife.signal,
         panel?.position,
         workBar ? (canBack, canForward) => workBar?.setNavState(canBack, canForward) : undefined,
-      ).catch(()=>{if(!previewLife?.signal.aborted && !closed && seq===renderSeq)body.textContent="预览失败，请重新打开。";}).then(()=>{
-        if(!closed && seq===renderSeq){
-          body.removeAttribute("aria-busy");
-          if(panel && item.kind!=="html"){
-            const offset=panel.position.scroll??0;
-            const scrollport=Array.from(body.querySelectorAll<HTMLElement>(".pinkie-doc-preview,.pinkie-inspected,.pinkie-art-view__text")).find(node=>node.scrollHeight>node.clientHeight);
-            (scrollport??body).scrollTop=offset;
+      )
+        .catch(() => {
+          if (!previewLife?.signal.aborted && !closed && seq === renderSeq) {
+            body.textContent = "预览失败，请重新打开。";
           }
-        }
-      });
+        })
+        .then(() => {
+          if (!closed && seq === renderSeq) {
+            body.removeAttribute("aria-busy");
+            if (panel && item.kind !== "html") {
+              const offset = panel.position.scroll ?? 0;
+              const scrollport = Array.from(
+                body.querySelectorAll<HTMLElement>(
+                  ".pinkie-doc-preview,.pinkie-inspected,.pinkie-art-view__text",
+                ),
+              ).find((node) => node.scrollHeight > node.clientHeight);
+              (scrollport ?? body).scrollTop = offset;
+            }
+          }
+        });
     }
 
     function endPick(): void {

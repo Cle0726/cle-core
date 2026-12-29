@@ -76,7 +76,9 @@ const rect = (node) => {
 function describeViewer() {
   const box = (selector) => {
     const node = document.querySelector(selector);
-    if (!node) return null;
+    if (!node) {
+      return null;
+    }
     const r = node.getBoundingClientRect();
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     const style = getComputedStyle(node);

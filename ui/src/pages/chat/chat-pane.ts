@@ -82,6 +82,7 @@ import {
   saveRouteSessionSettings,
   type ChatPageHost,
 } from "./chat-state.ts";
+import { forgetWorkTabs } from "./chat-tab-context.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
 import { getChatViewport } from "./chat-viewport-boot.ts";
 import { isCheckpointRunActive } from "./checkpoint-helpers.ts";
@@ -166,7 +167,6 @@ import {
   runNotifyPageOptions,
 } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
-import { forgetWorkTabs } from "./chat-tab-context.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import "./components/side-by-side-panel.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";

@@ -241,7 +241,9 @@ export function createChatTabs(
     }
     try {
       // Never persist local paths or private browsing URLs. Re-resolve IDs at the gateway.
-      const works = state.works.filter((work) => !work.url).map(({ id, title }) => ({ id, title }));
+      const works = state.works
+        .filter((work) => !work.url)
+        .map((work) => ({ id: work.id, title: work.title }));
       if (!works.length) {
         ctx.win.sessionStorage.removeItem(memoryKey(key));
       } else {
@@ -464,7 +466,8 @@ export function createChatTabs(
     host.setAttribute("aria-label", work.title);
     host.append(chatFab);
     stage.append(host);
-    const outlet = contentStage?.querySelector<HTMLElement>(":scope > openclaw-router-outlet") ?? null;
+    const outlet =
+      contentStage?.querySelector<HTMLElement>(":scope > openclaw-router-outlet") ?? null;
     if (outlet) {
       outlet.inert = true;
       hiddenSurface = outlet;

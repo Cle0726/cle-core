@@ -163,8 +163,18 @@ export function createWorkBar(options: WorkBarOptions): WorkBarHandle {
 
   const nav = document.createElement("div");
   nav.className = "pinkie-work-nav";
-  const backBtn = makeIconBtn("后退", "pinkie-work-nav__btn pinkie-work-nav__back", workBarIcons.arrowLeft, options.onBack);
-  const fwdBtn = makeIconBtn("前进", "pinkie-work-nav__btn pinkie-work-nav__fwd", workBarIcons.arrowRight, options.onForward);
+  const backBtn = makeIconBtn(
+    "后退",
+    "pinkie-work-nav__btn pinkie-work-nav__back",
+    workBarIcons.arrowLeft,
+    options.onBack,
+  );
+  const fwdBtn = makeIconBtn(
+    "前进",
+    "pinkie-work-nav__btn pinkie-work-nav__fwd",
+    workBarIcons.arrowRight,
+    options.onForward,
+  );
   backBtn.disabled = true;
   fwdBtn.disabled = true;
   const divider = document.createElement("span");
@@ -226,11 +236,8 @@ export function createWorkBar(options: WorkBarOptions): WorkBarHandle {
   // Right: ⋯ overflow menu
   const right = document.createElement("div");
   right.className = "pinkie-work-bar__right";
-  const menuBtn = makeIconBtn(
-    "更多作品操作",
-    "pinkie-work-menu",
-    workBarIcons.moreHorizontal,
-    () => options.onToggleMenu(menuBtn),
+  const menuBtn = makeIconBtn("更多作品操作", "pinkie-work-menu", workBarIcons.moreHorizontal, () =>
+    options.onToggleMenu(menuBtn),
   );
   menuBtn.setAttribute("aria-haspopup", "menu");
   right.append(menuBtn);

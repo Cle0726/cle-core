@@ -30,12 +30,13 @@ for (const activeMode of (process.env.TAB_MODES || "chat,project,metre").split("
     "阳台园艺种植记录与春夏两季养护计划（含浇水、施肥和病虫害防治）",
     "四月计划",
     "春季回顾",
-  ].map((title, i) => ({
-    ...item,
-    title,
-    id: "work" + i,
-    path: "/mock/workspace/work" + i + ".html",
-  }));
+  ].map((title, i) =>
+    Object.assign({}, item, {
+      title,
+      id: "work" + i,
+      path: "/mock/workspace/work" + i + ".html",
+    }),
+  );
   const missing = { ...item, id: "missing", title: "上周的花园", exists: false };
   const scenario = {
     sessionKey,
@@ -93,7 +94,7 @@ for (const activeMode of (process.env.TAB_MODES || "chat,project,metre").split("
     scenario,
     widths: (process.env.TAB_WIDTHS || "1440,390").split(",").map(Number),
     themes: (process.env.TAB_THEMES || "light,dark").split(","),
-    prepare: async ({ page, theme, pinkie }) => {
+    prepare: async ({ page, pinkie }) => {
       page.setDefaultNavigationTimeout(150000);
       if (!pinkie && process.env.PINKIE_SHOT_ASSETS) {
         await page.route(/\.(png|jpg|webp)(\?|$)/, (route) => {
@@ -149,7 +150,10 @@ for (const activeMode of (process.env.TAB_MODES || "chat,project,metre").split("
       await frame.locator("h1").waitFor();
       assert.equal(await page.locator(".pinkie-tab").count(), 2);
       assert.equal(await page.locator(".pinkie-art-inline .pinkie-art-view__head").count(), 0);
-      assert.equal(await page.locator(".pinkie-art-inline iframe").getAttribute("sandbox"), "allow-scripts");
+      assert.equal(
+        await page.locator(".pinkie-art-inline iframe").getAttribute("sandbox"),
+        "allow-scripts",
+      );
 
       const layout = await page.evaluate(() => {
         const panel = document.querySelector(".pinkie-tab-panel")?.getBoundingClientRect();

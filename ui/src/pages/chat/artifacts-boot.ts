@@ -14,6 +14,7 @@ import {
   type ShortcutGroup,
 } from "./artifact-dialogs.ts";
 import { formatArtifactSize } from "./artifact-display.ts";
+import { extras, sources } from "./artifact-extensions.ts";
 import {
   createArtifactLibraryView,
   type ArtifactLibraryPublicHandle,
@@ -25,7 +26,6 @@ import {
   artifactOutputPreview,
   createArtifactPreviewReader,
 } from "./artifact-output-preview.ts";
-import {extras,sources} from "./artifact-extensions.ts";
 import { createChatTabs } from "./chat-open-tabs.ts";
 
 export interface InstallArtifactsOptions {
@@ -274,9 +274,10 @@ export function installArtifacts(
     info.append(name, meta);
     const actions = el("span", "pinkie-file-card__actions");
     const revealText = ctx.revealLabel();
-    const extension=(item.path.split(".").pop()??"").toLowerCase();
+    const extension = (item.path.split(".").pop() ?? "").toLowerCase();
     const preview =
-      extras.has(extension) || sources.has(extension) ||
+      extras.has(extension) ||
+      sources.has(extension) ||
       item.kind === "html" ||
       item.kind === "image" ||
       Boolean(artifactOutputPreview(win)?.isDocument?.(item.path));
@@ -529,7 +530,9 @@ export function installArtifacts(
       payload.sessionKey === currentKey()
     ) {
       tabs.reply();
-      if(payload.state==="final") later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
+      if (payload.state === "final") {
+        later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
+      }
     }
   };
   win.addEventListener("pinkie:gateway-event", onGatewayEvent);
@@ -584,7 +587,8 @@ export function installArtifacts(
   const publicApi: Readonly<PinkieArtifactsApi> = Object.freeze({
     open: view.openLibrary,
     close: view.closeLibrary,
-    openViewer: (id:string,options?:OpenViewerOptions) => view.getLibrary() ? view.openViewer(id,options) : tabs.open(id,options),
+    openViewer: (id: string, viewerOptions?: OpenViewerOptions) =>
+      view.getLibrary() ? view.openViewer(id, viewerOptions) : tabs.open(id, viewerOptions),
     openProjectSettings: (name: string, folder?: string) =>
       openProjectSettingsDialog(ctx, name, folder),
     openShortcuts: shortcuts.open,

@@ -1157,9 +1157,13 @@ export function createPageState(
 
 export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventFrame) {
   if (event.event === "chat") {
-    const update=event.payload as ChatEventPayload | undefined;
-    if(typeof window!=="undefined" && update?.sessionKey===state.sessionKey && (update?.state==="delta" || update?.state==="final")){
-      window.dispatchEvent(new CustomEvent("pinkie:work-reply",{detail:event}));
+    const update = event.payload as ChatEventPayload | undefined;
+    if (
+      typeof window !== "undefined" &&
+      update?.sessionKey === state.sessionKey &&
+      (update?.state === "delta" || update?.state === "final")
+    ) {
+      window.dispatchEvent(new CustomEvent("pinkie:work-reply", { detail: event }));
     }
     handleChatGatewayEvent(
       state as unknown as ChatState,
