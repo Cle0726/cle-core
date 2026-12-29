@@ -26,6 +26,10 @@ import {
   type SkillMessageMap,
 } from "../../lib/skills/index.ts";
 import {
+  COMMUNITY_MARKET_EVENT,
+  takeCommunityMarketRequest,
+} from "../community-plugins/settings-card.ts";
+import {
   SKILLS_SECTION_LABEL_EVENT,
   type SkillsSectionLabelDetail,
 } from "./section-label-event.ts";
@@ -34,8 +38,8 @@ import {
   type SkillInstallControllerApi,
   type SkillInstallSnapshot,
 } from "./skill-install-controller.ts";
-import { SKILL_INSTALL_MESSAGES } from "./skill-install-helpers.ts";
 import "../community-plugins/market-page.ts";
+import { SKILL_INSTALL_MESSAGES } from "./skill-install-helpers.ts";
 import { connectSkillInstallHost } from "./skill-install-host.ts";
 import { requestSkillInstall } from "./skill-install-request.ts";
 import { renderSkills, type SkillDetailTab, type SkillsStatusFilter } from "./view.ts";
@@ -108,8 +112,16 @@ class SkillsPage extends LitElement {
   private stopAgentsSubscription?: () => void;
   private clawhubSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly showRequestedMarket = () => {
+    if (takeCommunityMarketRequest()) {
+      this.changeSection("plugins");
+    }
+  };
+
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener(COMMUNITY_MARKET_EVENT, this.showRequestedMarket);
+    this.showRequestedMarket();
     this.syncGatewayState();
     this.stopGatewaySubscription = this.context.gateway.subscribe(() => {
       const previousClient = this.client;
@@ -151,6 +163,7 @@ class SkillsPage extends LitElement {
   }
 
   override disconnectedCallback() {
+    window.removeEventListener(COMMUNITY_MARKET_EVENT, this.showRequestedMarket);
     this.stopSkillInstallHost?.();
     this.stopSkillInstallHost = undefined;
     this.stopGatewaySubscription?.();

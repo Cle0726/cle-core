@@ -7,6 +7,7 @@ import {
   type MarketPlugin,
   type PluginPreview,
 } from "./client.ts";
+import { setCommunityPluginsEnabled } from "./settings-card.ts";
 
 // Match dsh-compat's PERMISSION_LABEL without importing the Node inspector into the UI.
 const permissionLabels = new Map([
@@ -134,6 +135,25 @@ export class CommunityMarket extends LitElement {
       const result = await api.search(this.query);
       if (isCurrent()) {
         this.plugins = result.plugins;
+      }
+    });
+  }
+  private enableMarket() {
+    const client = this.client;
+    if (!client) {
+      return;
+    }
+    return this.run(async () => {
+      const enabled = await setCommunityPluginsEnabled(
+        (name, params) => client.request(name, params ?? {}),
+        true,
+      );
+      if (client === this.client && enabled) {
+        this.marketEnabled = true;
+        const result = await communityPluginClient(client).search(this.query);
+        if (client === this.client) {
+          this.plugins = result.plugins;
+        }
       }
     });
   }
@@ -297,7 +317,16 @@ export class CommunityMarket extends LitElement {
       ${!this.client ? html`<div role="alert">未连接</div>` : nothing}
       ${this.error ? html`<div role="alert">${this.error}</div>` : nothing}
       ${this.marketEnabled === false
-        ? html`<p role="status">社区插件未启用，仍可查看已安装插件。</p>`
+        ? html`<div class="community-market__off">
+            <span role="status">兼容插件未启用</span>
+            <button
+              class="btn primary"
+              ?disabled=${this.busy}
+              @click=${() => void this.enableMarket()}
+            >
+              启用
+            </button>
+          </div>`
         : nothing}
       ${this.tab === "market" ? this.renderMarket() : this.renderInstalled()}
     </section>`;
