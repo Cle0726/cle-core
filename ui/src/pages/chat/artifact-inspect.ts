@@ -177,7 +177,7 @@ export async function inspectWork(ctx:ArtifactHostContext,host:HTMLElement,item:
             const body=ctx.el("div","pinkie-inspected-media");root.append(body);
             await render(body,ext,{ok:true,mime,data,encoding:"base64"},item.title,signal);
             if (body.querySelector<HTMLMediaElement>("video,audio")?.error) throw Error("系统无法解码这份媒体。");
-            mediaTools(body,signal);
+            mediaTools(body.querySelector<HTMLElement>(".pinkie-doc-preview")??body,signal);
             body.querySelector("audio,video")?.addEventListener("error",()=>fallback("系统无法解码这份媒体。"),{once:true,signal});
           }
           break;

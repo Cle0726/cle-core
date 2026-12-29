@@ -744,6 +744,18 @@ html[data-laolao-mode="metre"] .pinkie-tab-panel {
   margin: auto;
 }
 
+/* 解析出来的图片和直接预览的图片一样居中。 */
+.pinkie-inspected:has(> .pinkie-art-view__img) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--pa-thumb);
+}
+
+.pinkie-inspected:has(> .pinkie-art-view__img) > button {
+  align-self: flex-start;
+}
+
 .pinkie-inspected .hljs-keyword,
 .pinkie-inspected .hljs-attr {
   color: var(--metre-text, var(--pa-accent));
