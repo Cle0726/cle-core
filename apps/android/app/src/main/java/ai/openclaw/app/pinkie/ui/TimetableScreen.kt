@@ -404,10 +404,14 @@ private fun WeekGrid(
   val shown = dates.filter { date -> date.dayOfWeek.value <= 5 || timetable.courses.any { it.day >= 6 } || lessons[date].orEmpty().isNotEmpty() }
   val slots = timetable.slotsOn(dates.firstOrNull() ?: today)
   val names = timetable.courses.map { it.name }.distinct()
-  val rows = maxOf(slots.maxOfOrNull { it.number } ?: 0, (lessons.values + off.values).flatten().maxOfOrNull { it.second.last } ?: 0, 1)
+  // Evenings with no class anywhere in the term are left off, so eight sections close the sheet on one screen.
+  val used = (lessons.values + off.values).flatten().map { it.second.last } + timetable.courses.mapNotNull { it.to ?: it.from }
+  val rows = maxOf(used.maxOrNull() ?: 0, (slots.maxOfOrNull { it.number } ?: 0).coerceAtMost(SECTIONS_A_SCREEN), 1)
   val band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
   val density = LocalDensity.current
   var heads by remember { mutableStateOf(44.dp) }
+  // Wide enough for "10:00" when the text is set large.
+  val side = numbers * density.fontScale.coerceIn(1f, 1.3f)
   val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Space.L
   // What is left for the sections once the day names and the sheet's own margins are taken off.
   val section = sectionHeightFor(room - below - heads - Space.S * 2, rows, density.fontScale)
@@ -419,11 +423,11 @@ private fun WeekGrid(
       .padding(horizontal = Space.XS, vertical = Space.S)
   Column(modifier = sheet) {
     Row(modifier = Modifier.fillMaxWidth().onSizeChanged { heads = with(density) { it.height.toDp() } }.padding(bottom = Space.XS)) {
-      Box(Modifier.width(numbers))
+      Box(Modifier.width(side))
       shown.forEach { date -> DayHead(date, date == today) }
     }
     Row(modifier = Modifier.fillMaxWidth().height(section * rows)) {
-      Column(modifier = Modifier.width(numbers)) {
+      Column(modifier = Modifier.width(side)) {
         (1..rows).forEach { row -> SectionHead(row, slots.firstOrNull { it.number == row }?.start, section) }
       }
       shown.forEach { date ->
