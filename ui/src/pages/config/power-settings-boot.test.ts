@@ -462,6 +462,18 @@ describe("installPowerSettings: 轻量模式 and folded rows", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
+  it("wears 碧琪's marks: a small avatar and one, two, three stars on the levels", () => {
+    const root = makeRoot({ tuning: makeTuning() });
+    install(root);
+    root[POWER_KEY]?.open();
+    const avatar = sheet()!.querySelector<HTMLImageElement>(".pinkie-power__avatar")!;
+    expect(avatar.getAttribute("src")).toBe("/laolao-mode-chat-sm.png");
+    expect(avatar.alt).toBe("");
+    const stars = [...sheet()!.querySelectorAll("[data-level] .pinkie-power__stars")];
+    expect(stars.map((node) => node.children.length)).toEqual([1, 2, 3]);
+    expect(stars.every((node) => node.getAttribute("aria-hidden") === "true")).toBe(true);
+  });
+
   it("shows no switch when the page has no 轻量模式", () => {
     const root = makeRoot({ tuning: makeTuning() });
     install(root);
