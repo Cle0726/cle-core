@@ -35,6 +35,8 @@ const SAY_MS = 2400;
 
 // 绝对路径：在 /settings/… 这类地址下 ./ 会找错地方（404）
 const art = (name: string): string => `/laolao-pinkie-${name}.png`;
+// 页头头像：唠嗑模式的小图标（碧琪和两只气球），模式菜单用的就是它。
+const AVATAR = "/laolao-mode-chat-sm.png";
 
 export interface PinkieTuningLike {
   level: string;
@@ -412,8 +414,13 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     dialog = sheetDialog;
 
     const hero = el("header", "pinkie-power__hero", sheetDialog);
+    const avatar = el("img", "pinkie-power__avatar", hero);
+    avatar.src = AVATAR;
+    avatar.alt = "";
+    avatar.draggable = false;
     const heroCopy = el("div", "pinkie-power__hero-copy", hero);
     el("h2", "pinkie-power__title", heroCopy, "进阶调节").id = "pinkie-power-title";
+    el("p", "pinkie-power__sub", heroCopy, "画面多精细、记录读多快，在这里调。");
     const closeBtn = el("button", "pinkie-power__close", hero, "×");
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", "关闭进阶调节");
@@ -425,14 +432,21 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     const levelWrap = el("div", "pinkie-power__levels", body);
     levelWrap.setAttribute("role", "radiogroup");
     levelWrap.setAttribute("aria-label", "总档位");
-    for (const level of POWER_LEVELS) {
+    for (const [index, level] of POWER_LEVELS.entries()) {
       const b = el("button", `pinkie-power__level pinkie-power__level--${level.id}`, levelWrap);
       b.type = "button";
       b.setAttribute("role", "radio");
       b.dataset.level = level.id;
-      el("span", "pinkie-power__level-title", b, level.title);
+      // 一颗、两颗、三颗星：档位越高越亮。
+      const stars = el("span", "pinkie-power__stars", b);
+      stars.setAttribute("aria-hidden", "true");
+      for (let n = 0; n <= index; n += 1) {
+        el("i", "", stars);
+      }
+      const name = el("span", "pinkie-power__level-head", b);
+      el("span", "pinkie-power__level-title", name, level.title);
       if (level.badge) {
-        el("span", "pinkie-power__badge", b, level.badge);
+        el("span", "pinkie-power__badge", name, level.badge);
       }
       b.addEventListener("click", () => {
         T()?.setLevel(level.id);

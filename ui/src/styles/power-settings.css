@@ -1,74 +1,112 @@
 /* K6 power-settings native stylesheet (ported from laolao-power-settings.css). */
-/* 进阶调节：按工作软件的样子做，中性底色、细线、小圆角，只在开关和焦点上用主题色。 */
+/* 进阶调节用碧琪自己的语言：暖纸面、梅紫字、一种粉、宋体标题、星星和一点彩纸。
+   长大一号的碧琪：图只留一个小头像，装饰静止，不弹不转。 */
 #pinkie-power {
-  --pp-ink: #1f1d20;
-  --pp-muted: #66616a;
-  --pp-line: rgba(24, 20, 23, .11);
-  --pp-ring: #85808a;
-  --pp-sheet: #ffffff;
-  --pp-soft: #f2f1f4;
-  --pp-chip: #ffffff;
-  --pp-accent: var(--accent, #cf3a7b);
-  --pp-shadow: 0 16px 48px rgba(20, 14, 20, .22);
+  --pp-ink: #3f1d30;
+  --pp-text: #623247;
+  --pp-muted: #8b5b70;
+  --pp-line: rgba(217, 89, 143, .22);
+  --pp-line-soft: rgba(217, 89, 143, .14);
+  --pp-ring: #a87a90;
+  --pp-paper: #fffaf8;
+  --pp-card: #fffefe;
+  --pp-tint: #ffe6f0;
+  --pp-track: #fdeef4;
+  --pp-accent: #e94f91;
+  --pp-accent-ink: #b42f6e;
+  --pp-solid: #cf3a7b;
+  --pp-hero: linear-gradient(120deg, #ffe1ee 0%, #fff0f5 58%, #fffaf8 100%);
+  --pp-shadow: 0 24px 64px rgba(90, 28, 58, .24), 0 4px 14px rgba(90, 28, 58, .10);
+  --pp-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", ui-serif, serif;
+  --pp-hand: "HanziPen SC", "LXGW WenKai", "Kaiti SC", "KaiTi", cursive;
+  --pp-spring: cubic-bezier(.34, 1.32, .64, 1);
   position: fixed;
   inset: 0;
   z-index: 2147483000;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(20, 16, 20, .34);
-  color: var(--pp-ink);
+  background: rgba(70, 24, 48, .30);
+  color: var(--pp-text);
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
   opacity: 0;
-  transition: opacity .14s ease;
+  transition: opacity .16s ease;
 }
 #pinkie-power[hidden] { display: none; }
 #pinkie-power.is-open { opacity: 1; }
 #pinkie-power *, #pinkie-power *::before, #pinkie-power *::after { box-sizing: border-box; }
 #pinkie-power [hidden] { display: none; }
+#pinkie-power button { transition: background-color .16s ease, color .16s ease, border-color .16s ease, transform .09s ease; }
+#pinkie-power button:not(:disabled):active { transform: scale(.97); }
 
 #pinkie-power .pinkie-power__sheet {
   display: flex;
   flex-direction: column;
   width: min(560px, 100%);
-  max-height: min(720px, calc(100vh - 48px));
+  max-height: min(740px, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--pp-line);
-  border-radius: 14px;
-  background: var(--pp-sheet);
+  border-radius: 22px;
+  background: var(--pp-paper);
   box-shadow: var(--pp-shadow);
   outline: none;
+  transform: translateY(10px) scale(.985);
+  transition: transform .26s var(--pp-spring);
 }
+#pinkie-power.is-open .pinkie-power__sheet { transform: none; }
 
+/* ── 页头：小头像 + 宋体标题 + 一点彩纸 ─────────────────── */
 #pinkie-power .pinkie-power__hero {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 12px 12px 12px 18px;
+  padding: 14px 14px 14px 18px;
   border-bottom: 1px solid var(--pp-line);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='74'%3E%3Crect x='12' y='10' width='5' height='10' rx='1.5' fill='%23f27aad' fill-opacity='.6' transform='rotate%2824 14.5 15%29'/%3E%3Crect x='46' y='44' width='5' height='9' rx='1.5' fill='%23ffd45e' fill-opacity='.6' transform='rotate%28-32 48.5 48.5%29'/%3E%3Crect x='78' y='14' width='4' height='8' rx='1.5' fill='%238ccbf2' fill-opacity='.6' transform='rotate%2858 80 18%29'/%3E%3Crect x='112' y='52' width='5' height='10' rx='1.5' fill='%23f27aad' fill-opacity='.6' transform='rotate%2814 114.5 57%29'/%3E%3Crect x='148' y='20' width='4' height='8' rx='1.5' fill='%23ffd45e' fill-opacity='.6' transform='rotate%28-48 150 24%29'/%3E%3Crect x='176' y='46' width='5' height='9' rx='1.5' fill='%238ccbf2' fill-opacity='.6' transform='rotate%2836 178.5 50.5%29'/%3E%3Crect x='30' y='62' width='3' height='3' rx='1.5' fill='%23f27aad' fill-opacity='.6' transform='rotate%280 31.5 63.5%29'/%3E%3Crect x='130' y='8' width='3' height='3' rx='1.5' fill='%238ccbf2' fill-opacity='.6' transform='rotate%280 131.5 9.5%29'/%3E%3C/svg%3E") right 48px top 0 / 200px 74px no-repeat,
+    var(--pp-hero);
 }
-#pinkie-power .pinkie-power__title { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.3; }
-#pinkie-power .pinkie-power__close {
+#pinkie-power .pinkie-power__avatar {
   flex: none;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--pp-muted);
+  width: 46px;
+  height: 46px;
+  border: 2px solid #fff;
+  border-radius: 15px;
+  object-fit: cover;
+  box-shadow: 0 4px 12px rgba(180, 47, 110, .20);
+}
+#pinkie-power .pinkie-power__hero-copy { min-width: 0; margin-right: auto; }
+#pinkie-power .pinkie-power__title {
+  margin: 0;
+  color: var(--pp-ink);
+  font-family: var(--pp-serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  line-height: 1.3;
+}
+#pinkie-power .pinkie-power__sub { margin: 1px 0 0; color: var(--pp-muted); font-size: 12px; }
+#pinkie-power .pinkie-power__close {
+  align-self: flex-start;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--pp-line);
+  border-radius: 50%;
+  background: var(--pp-card);
+  color: var(--pp-accent-ink);
   font: inherit;
   font-size: 19px;
   line-height: 1;
   cursor: pointer;
 }
-#pinkie-power .pinkie-power__close:hover { background: var(--pp-soft); color: var(--pp-ink); }
+#pinkie-power .pinkie-power__close:hover { background: var(--pp-tint); }
 
 /* ── 内容 ───────────────────────────────────────────────── */
 #pinkie-power .pinkie-power__body {
   flex: 1;
   min-height: 0;
-  padding: 14px 18px;
+  padding: 16px 18px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -79,16 +117,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
-  padding: 11px 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--pp-line);
-  border-radius: 10px;
+  border-radius: 18px;
+  background: var(--pp-card);
 }
 #pinkie-power .pinkie-power__switch {
   position: relative;
   flex: none;
-  width: 36px;
-  height: 20px;
+  width: 40px;
+  height: 23px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -100,72 +139,110 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
   background: #fff;
-  transition: transform .14s ease;
+  box-shadow: 0 1px 3px rgba(90, 28, 58, .28);
+  transition: transform .22s var(--pp-spring);
 }
-#pinkie-power .pinkie-power__switch[aria-checked="true"] { background: var(--pp-accent); }
-#pinkie-power .pinkie-power__switch[aria-checked="true"]::after { transform: translateX(16px); }
+#pinkie-power .pinkie-power__switch[aria-checked="true"] { background: var(--pp-solid); }
+#pinkie-power .pinkie-power__switch[aria-checked="true"]::after { transform: translateX(17px); }
 
-#pinkie-power .pinkie-power__levels {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--pp-soft);
-}
+#pinkie-power .pinkie-power__levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 #pinkie-power .pinkie-power__level {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  height: 32px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--pp-muted);
+  min-height: 60px;
+  padding: 8px 6px;
+  border: 1px solid var(--pp-line);
+  border-radius: 18px;
+  background: var(--pp-card);
+  color: var(--pp-text);
   font: inherit;
   cursor: pointer;
 }
-#pinkie-power .pinkie-power__level:hover { color: var(--pp-ink); }
+#pinkie-power .pinkie-power__level:hover { border-color: var(--pp-accent); }
 #pinkie-power .pinkie-power__level.is-on {
-  background: var(--pp-chip);
-  color: var(--pp-ink);
-  font-weight: 650;
-  box-shadow: inset 0 0 0 1px var(--pp-ring);
+  border-color: var(--pp-accent);
+  background: var(--pp-tint);
+  color: var(--pp-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--pp-accent);
 }
-#pinkie-power .pinkie-power__badge { color: var(--pp-muted); font-size: 11px; font-weight: 400; }
-#pinkie-power .pinkie-power__level-line { margin: 6px 2px 0; color: var(--pp-muted); font-size: 12px; }
-#pinkie-power .pinkie-power__custom { margin: 2px 2px 0; font-size: 12px; font-weight: 600; }
+#pinkie-power .pinkie-power__stars { display: flex; gap: 3px; height: 10px; }
+#pinkie-power .pinkie-power__stars i {
+  width: 10px;
+  height: 10px;
+  background: var(--pp-ring);
+  opacity: .5;
+  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+}
+#pinkie-power .pinkie-power__level.is-on .pinkie-power__stars i { background: var(--pp-accent); opacity: 1; }
+#pinkie-power .pinkie-power__level-head { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+#pinkie-power .pinkie-power__level-title { font-size: 13.5px; font-weight: 650; }
+#pinkie-power .pinkie-power__badge { color: var(--pp-muted); font-size: 11px; }
+/* 页边批注：和学习台上碧琪写在页边的那种一样 */
+#pinkie-power .pinkie-power__level-line {
+  margin: 10px 2px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--pp-accent);
+  color: var(--pp-accent-ink);
+  font-family: var(--pp-hand);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+#pinkie-power .pinkie-power__custom { margin: 6px 2px 0; color: var(--pp-accent-ink); font-size: 12px; font-weight: 600; }
 
-#pinkie-power .pinkie-power__card { margin: 16px 0 0; }
-#pinkie-power .pinkie-power__card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
-#pinkie-power .pinkie-power__card-icon { display: grid; place-items: center; width: 14px; height: 14px; color: var(--pp-muted); font-size: 14px; }
-#pinkie-power .pinkie-power__card-title { margin: 0; color: var(--pp-muted); font-size: 12px; font-weight: 600; }
+#pinkie-power .pinkie-power__card {
+  margin: 14px 0 0;
+  padding: 2px 14px;
+  border: 1px solid var(--pp-line);
+  border-radius: 18px;
+  background: var(--pp-card);
+}
+#pinkie-power .pinkie-power__card-head { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; }
+#pinkie-power .pinkie-power__card-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--pp-tint);
+  color: var(--pp-accent-ink);
+  font-size: 14px;
+}
+#pinkie-power .pinkie-power__card-title {
+  margin: 0;
+  color: var(--pp-ink);
+  font-family: var(--pp-serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
 
 #pinkie-power .pinkie-power__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 16px;
-  padding: 9px 0;
-  border-top: 1px solid var(--pp-line);
+  padding: 10px 0;
+  border-top: 1px solid var(--pp-line-soft);
 }
 #pinkie-power .pinkie-power__card-head + .pinkie-power__row { border-top: 0; }
 #pinkie-power .pinkie-power__row-copy { display: grid; gap: 1px; min-width: 0; }
-#pinkie-power .pinkie-power__row-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+#pinkie-power .pinkie-power__row-title { display: flex; align-items: center; gap: 6px; color: var(--pp-ink); font-weight: 600; }
 #pinkie-power .pinkie-power__changed {
-  padding: 0 5px;
-  border: 1px solid var(--pp-line);
-  border-radius: 5px;
-  color: var(--pp-muted);
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--pp-tint);
+  color: var(--pp-accent-ink);
   font-size: 10px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 16px;
 }
 #pinkie-power .pinkie-power__row-hint { color: var(--pp-muted); font-size: 12px; }
 
@@ -174,16 +251,16 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--pp-soft);
+  padding: 3px;
+  border-radius: 17px;
+  background: var(--pp-track);
 }
 #pinkie-power .pinkie-power__opt {
-  min-width: 44px;
-  height: 26px;
-  padding: 0 9px;
+  min-width: 46px;
+  height: 27px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   background: transparent;
   color: var(--pp-muted);
   font: inherit;
@@ -192,16 +269,16 @@
   white-space: nowrap;
   cursor: pointer;
 }
-#pinkie-power .pinkie-power__opt:hover { color: var(--pp-ink); }
+#pinkie-power .pinkie-power__opt:hover { color: var(--pp-accent-ink); }
 #pinkie-power .pinkie-power__opt[data-default]:not(.is-on) .pinkie-power__opt-label {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
 #pinkie-power .pinkie-power__opt.is-on {
-  background: var(--pp-chip);
-  color: var(--pp-ink);
+  background: var(--pp-card);
+  color: var(--pp-accent-ink);
   font-weight: 650;
-  box-shadow: inset 0 0 0 1px var(--pp-ring);
+  box-shadow: inset 0 0 0 1px var(--pp-accent), 0 2px 6px rgba(180, 47, 110, .12);
 }
 #pinkie-power .pinkie-power__opt:disabled { cursor: default; opacity: .5; }
 
@@ -211,26 +288,27 @@
   gap: 8px;
   width: 100%;
   margin-top: 14px;
-  padding: 10px 0 2px;
-  border: 0;
-  border-top: 1px solid var(--pp-line);
-  background: transparent;
+  padding: 11px 14px;
+  border: 1px solid var(--pp-line);
+  border-radius: 18px;
+  background: var(--pp-card);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
+#pinkie-power .pinkie-power__more:hover { border-color: var(--pp-accent); }
 #pinkie-power .pinkie-power__more::before {
   content: "";
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   margin: 0 3px 0 1px;
-  border: solid var(--pp-muted);
+  border: solid var(--pp-accent-ink);
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
 }
 #pinkie-power .pinkie-power__more[aria-expanded="true"]::before { transform: rotate(135deg); }
-#pinkie-power .pinkie-power__more-title { font-weight: 600; }
+#pinkie-power .pinkie-power__more-title { color: var(--pp-ink); font-family: var(--pp-serif); font-size: 14px; font-weight: 700; }
 #pinkie-power .pinkie-power__more-hint { color: var(--pp-muted); font-size: 12px; }
 
 #pinkie-power button:focus-visible { outline: 2px solid var(--pp-accent); outline-offset: 2px; }
@@ -241,14 +319,16 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 14px;
-  padding: 10px 14px 10px 18px;
+  padding: 11px 14px 11px 18px;
   border-top: 1px solid var(--pp-line);
+  background: var(--pp-card);
 }
 #pinkie-power .pinkie-power__note { grid-column: 1; margin: 0; color: var(--pp-muted); font-size: 11.5px; }
 #pinkie-power .pinkie-power__status {
   grid-column: 1;
   min-height: 17px;
   margin: 0;
+  color: var(--pp-accent-ink);
   font-size: 11.5px;
   font-weight: 600;
   opacity: 0;
@@ -258,20 +338,21 @@
 #pinkie-power .pinkie-power__actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
 #pinkie-power .pinkie-power__reset,
 #pinkie-power .pinkie-power__done {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 999px;
   font: inherit;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
-#pinkie-power .pinkie-power__reset { border: 1px solid var(--pp-ring); background: transparent; color: var(--pp-ink); }
-#pinkie-power .pinkie-power__reset:hover { background: var(--pp-soft); }
-#pinkie-power .pinkie-power__done { border: 1px solid var(--pp-ink); background: var(--pp-ink); color: var(--pp-sheet); }
+#pinkie-power .pinkie-power__reset { border: 1px solid var(--pp-line); background: transparent; color: var(--pp-accent-ink); }
+#pinkie-power .pinkie-power__reset:hover { background: var(--pp-tint); }
+#pinkie-power .pinkie-power__done { border: 1px solid var(--pp-solid); background: var(--pp-solid); color: #fff; }
 
 @media (max-width: 560px) {
   #pinkie-power { padding: 10px; }
+  #pinkie-power .pinkie-power__body { padding: 12px; }
   #pinkie-power .pinkie-power__row { grid-template-columns: minmax(0, 1fr); }
   #pinkie-power .pinkie-power__seg { justify-self: start; justify-content: flex-start; }
   #pinkie-power .pinkie-power__foot { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -280,21 +361,69 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #pinkie-power, #pinkie-power .pinkie-power__switch::after, #pinkie-power .pinkie-power__status { transition: none; }
+  #pinkie-power, #pinkie-power button, #pinkie-power .pinkie-power__sheet, #pinkie-power .pinkie-power__switch::after, #pinkie-power .pinkie-power__status { transition: none; }
 }
 
-/* ── 黑夜 ───────────────────────────────────────────────── */
+/* 轻量模式：面板自己也收起彩纸和渐变 */
+html[data-pinkie-lite] #pinkie-power .pinkie-power__hero { background: var(--pp-paper); }
+
+/* ── 黑夜：学习台夜里的那张纸 ───────────────────────────── */
 :is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #pinkie-power {
+  --pp-ink: #f6eaf1;
+  --pp-text: #e4d4de;
+  --pp-muted: #b8a3b1;
+  --pp-line: rgba(240, 103, 159, .24);
+  --pp-line-soft: rgba(240, 103, 159, .15);
+  --pp-ring: #8c7385;
+  --pp-paper: #1c161f;
+  --pp-card: #251d28;
+  --pp-tint: #44202f;
+  --pp-track: #17121a;
+  --pp-accent: #f0679f;
+  --pp-accent-ink: #f8a8c8;
+  --pp-solid: #c93d78;
+  --pp-hero: linear-gradient(120deg, #3d1f30 0%, #2a1a27 58%, #1c161f 100%);
+  background: rgba(8, 4, 8, .58);
+}
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #pinkie-power .pinkie-power__avatar { border-color: #4a3344; }
+
+/* ── Metre：不带碧琪的装饰，中性底色、直线条 ─────────────── */
+html[data-laolao-mode="metre"] #pinkie-power {
+  --pp-ink: #1f1d20;
+  --pp-text: #2c292e;
+  --pp-muted: #66616a;
+  --pp-line: rgba(24, 20, 23, .11);
+  --pp-line-soft: rgba(24, 20, 23, .09);
+  --pp-ring: #85808a;
+  --pp-paper: #ffffff;
+  --pp-card: #ffffff;
+  --pp-tint: #f2f1f4;
+  --pp-track: #f2f1f4;
+  --pp-accent: var(--accent, #66616a);
+  --pp-accent-ink: #2c292e;
+  --pp-solid: #2c292e;
+  --pp-hero: #ffffff;
+  --pp-serif: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --pp-hand: var(--pp-serif);
+}
+html[data-laolao-mode="metre"]:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [data-color-scheme="dark"]) #pinkie-power {
   --pp-ink: #eceaee;
+  --pp-text: #d9d6dc;
   --pp-muted: #a7a2ac;
   --pp-line: rgba(255, 255, 255, .11);
+  --pp-line-soft: rgba(255, 255, 255, .09);
   --pp-ring: #7b7682;
-  --pp-sheet: #1e1c21;
-  --pp-soft: #29262d;
-  --pp-chip: #38343d;
-  background: rgba(6, 4, 7, .55);
+  --pp-paper: #1e1c21;
+  --pp-card: #1e1c21;
+  --pp-tint: #38343d;
+  --pp-track: #29262d;
+  --pp-accent-ink: #eceaee;
+  --pp-solid: #55505c;
+  --pp-hero: #1e1c21;
 }
-:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #pinkie-power .pinkie-power__switch[aria-checked="true"]::after { background: #1e1c21; }
+html[data-laolao-mode="metre"] #pinkie-power .pinkie-power__hero { background: var(--pp-hero); }
+html[data-laolao-mode="metre"] #pinkie-power :is(.pinkie-power__avatar, .pinkie-power__stars) { display: none; }
+html[data-laolao-mode="metre"] #pinkie-power .pinkie-power__level { min-height: 36px; }
 
 html[data-pinkie-night] #pinkie-power-entry:hover { box-shadow: inset 0 0 0 1px #ff9ac4bf; }   /* 对夜间 rail 5.28、hover 底 4.52 */
 html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry { box-shadow: inset 0 0 0 1.5px #ff87b8; }   /* 7.35 / 6.00 */
