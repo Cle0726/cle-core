@@ -34,6 +34,7 @@ private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
 private val DAY_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
+
 // Android's regex engine refuses a bare closing brace; the JVM that runs the unit tests does not.
 private val NEW_TODO = Regex("""<todo>\s*(\{[^<>]*\})\s*</todo>""")
 private val MARKS = listOf("<todo", "</todo", "<remember", "</remember")
