@@ -35,7 +35,6 @@ const RAIL_POLL_MS = 1500;
 const SAY_MS = 2400;
 
 // 绝对路径：在 /settings/… 这类地址下 ./ 会找错地方（404）
-const art = (name: string): string => `/laolao-pinkie-${name}.png`;
 // 页头头像：唠嗑模式的小图标（碧琪和两只气球），模式菜单用的就是它。
 const AVATAR = "/laolao-mode-chat-sm.png";
 
