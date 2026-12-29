@@ -31,6 +31,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.Formatter
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -291,6 +292,8 @@ internal fun ChatPane(
       val problem = draft.refusal ?: unsent
       Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
       val broke = problem == null && !error.isNullOrBlank() && posts.none { it.failed }
+      // The letter does not say what broke; the log does.
+      LaunchedEffect(broke, error) { if (broke) Log.w("PinkieChat", "reply broke: $error (run ended in error: $broken)") }
       Arrival(true.takeIf { broke }, Modifier.onPage(HomeTab.CHAT).align(Alignment.Start)) { _ ->
         val words = wordsToSayAgain(viewModel.chatMessages.collectAsState().value).takeIf { broken }
         BrokenReply(

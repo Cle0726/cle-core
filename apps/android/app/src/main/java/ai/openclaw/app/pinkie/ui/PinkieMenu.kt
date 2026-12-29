@@ -210,7 +210,8 @@ internal fun AccountMenu(
       asked.bringIntoView()
     }
     if (leaving) {
-      Column(Modifier.padding(top = Space.M).bringIntoViewRequester(asked), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+      // The room below is part of what is brought into sight: the keys' lower lip is drawn past their bounds.
+      Column(Modifier.padding(top = Space.M).bringIntoViewRequester(asked).padding(bottom = Space.S), verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Text("退出后要重新登录，确定吗？", style = MaterialTheme.typography.bodyMedium, color = colors.ink)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.M)) {
           QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) { leaving = false }
