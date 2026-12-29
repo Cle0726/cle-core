@@ -18,6 +18,11 @@ export interface OpenViewerOptions {
   onChange?: () => void;
   v?: number | string;
   libraryPage?: HTMLElement;
+  panel?: {
+    host: HTMLElement;
+    ready: (item: { title: string; path: string }, dispose: () => void) => void;
+    exit: () => void;
+  };
 }
 
 export interface ArtifactPreviewHelpers {
@@ -437,10 +442,13 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     if (disposed) {
       return;
     }
-    const { onChange, v: startAt, libraryPage } = options;
+    const { onChange, v: startAt, libraryPage, panel } = options;
     const generation = ++viewerGeneration;
     const ownsViewer = () =>
-      !disposed && generation === viewerGeneration && libraryPage?.isConnected !== false;
+      !disposed &&
+      generation === viewerGeneration &&
+      libraryPage?.isConnected !== false &&
+      panel?.host.isConnected !== false;
     closeActive();
     let item: ArtifactItem;
     try {
@@ -451,7 +459,11 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       item = loaded;
     } catch (error) {
       if (ownsViewer()) {
-        toast(errorMessage(error));
+        if (panel) {
+          panel.host.textContent = "无法打开作品，文件可能已移动或删除。";
+        } else {
+          toast(errorMessage(error));
+        }
       }
       return;
     }
@@ -460,9 +472,9 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       return;
     }
 
-    const mask = el("div", "pinkie-art-viewer");
+    const mask = el("div", panel ? "pinkie-art-inline" : "pinkie-art-viewer");
     const box = el("section", "pinkie-art-view");
-    box.setAttribute("role", "dialog");
+    box.setAttribute("role", panel ? "region" : "dialog");
     box.setAttribute("aria-label", `${item.title} 预览`);
     const head = el("header", "pinkie-art-view__head");
     const name = el("strong", "pinkie-art-view__title", item.title);
@@ -517,7 +529,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       ...(canOpen ? [open] : []),
       ...(pick ? [pick] : []),
       reveal,
-      ...(extended ? [download, rename, jump] : []),
+      ...(extended ? [download, rename, jump] : panel ? [download] : []),
       remove,
       close,
     );
@@ -531,7 +543,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
     status.setAttribute("role", "status");
     box.append(head, body, status);
     mask.append(box);
-    document.body.append(mask);
+    (panel?.host ?? document.body).append(mask);
 
     let index = Math.max(
       0,
@@ -564,13 +576,16 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
         finish();
       }
     };
-    document.addEventListener("keydown", onKey, true);
-    mask.addEventListener("pointerdown", onPointerDown);
+    if (!panel) {
+      document.addEventListener("keydown", onKey, true);
+      mask.addEventListener("pointerdown", onPointerDown);
+    }
 
-    const viewer: ActiveViewer = { finish };
+    const viewer: ActiveViewer = { finish: () => finish(false) };
     active = viewer;
+    panel?.ready(item, viewer.finish);
 
-    function finish(): void {
+    function finish(notify = true): void {
       if (closed) {
         return;
       }
@@ -584,6 +599,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       if (active === viewer) {
         active = null;
       }
+      if (notify) panel?.exit();
     }
 
     function paint(): void {

@@ -25,6 +25,7 @@ import {
   artifactOutputPreview,
   createArtifactPreviewReader,
 } from "./artifact-output-preview.ts";
+import { createChatTabs } from "./chat-open-tabs.ts";
 
 export interface InstallArtifactsOptions {
   win?: Window & Record<string, unknown>;
@@ -248,6 +249,8 @@ export function installArtifacts(
     return pending.loading;
   }
 
+  const tabs = createChatTabs(ctx, view.openViewer, () => cardData, readPane);
+
   function fileCard(item: CardItem, version: CardVersion): HTMLDivElement {
     const card = el("div", "pinkie-file-card");
     card.dataset["artifactId"] = item.id;
@@ -259,7 +262,7 @@ export function installArtifacts(
     const name = el("button", "pinkie-file-card__name", item.title);
     name.type = "button";
     name.title = "在作品库里看这个版本";
-    const openViewer = () => void view.openViewer(item.id, { v: version.v }).catch(() => {});
+    const openViewer = () => void tabs.open(item.id, { v: version.v }).catch(() => {});
     name.addEventListener("click", openViewer);
     const versionIndex = (item.versions ?? []).findIndex((entry) => entry.v === version.v) + 1;
     const meta = el(
@@ -412,7 +415,7 @@ export function installArtifacts(
         bridge.mountExisting(
           reply,
           entries,
-          (id, viewerOptions) => view.openViewer(id, viewerOptions),
+          (id, viewerOptions) => tabs.open(id, viewerOptions),
           readPreview,
         );
       } else {
@@ -491,6 +494,7 @@ export function installArtifacts(
       if (disposed) {
         return;
       }
+      tabs.sync();
       void loadCards()
         .then(() => {
           if (!disposed) {
@@ -520,6 +524,7 @@ export function installArtifacts(
       payload?.state === "final" &&
       payload.sessionKey === currentKey()
     ) {
+      tabs.reply();
       later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
     }
   };
@@ -574,7 +579,7 @@ export function installArtifacts(
   const publicApi: Readonly<PinkieArtifactsApi> = Object.freeze({
     open: view.openLibrary,
     close: view.closeLibrary,
-    openViewer: view.openViewer,
+    openViewer: tabs.open,
     openProjectSettings: (name: string, folder?: string) =>
       openProjectSettingsDialog(ctx, name, folder),
     openShortcuts: shortcuts.open,
@@ -591,6 +596,7 @@ export function installArtifacts(
       return;
     }
     disposed = true;
+    tabs.dispose();
     win.removeEventListener("pinkie:gateway-event", onGatewayEvent);
     if (startPending) {
       startPending = false;
