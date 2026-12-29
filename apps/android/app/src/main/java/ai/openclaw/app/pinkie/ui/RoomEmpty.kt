@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +44,6 @@ internal fun RoomEmpty(
   val gold = stationeryGold()
   var sending by remember(room.key) { mutableStateOf(false) }
   val opener = roomOpener(room.about)
-  val line = 30.sp
   Column(
     modifier
       .fillMaxWidth()
@@ -55,7 +55,7 @@ internal fun RoomEmpty(
     Box(Modifier.fillMaxWidth()) {
       Text(
         room.title,
-        Modifier.fillMaxWidth().padding(end = 86.dp),
+        Modifier.fillMaxWidth().padding(end = 84.dp),
         fontFamily = songti,
         fontWeight = FontWeight.Bold,
         fontSize = 29.sp,
@@ -79,23 +79,30 @@ internal fun RoomEmpty(
       }
     }
     // Ruled like writing paper: what it was opened for is written on the lines, or they wait empty.
+    var set by remember(room.key) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
       room.about,
       Modifier
         .fillMaxWidth()
         .padding(top = 14.dp)
         .drawBehind {
-          val step = line.toPx()
-          var y = step - 1.dp.toPx()
-          while (y <= size.height) {
-            drawLine(gold.copy(alpha = 0.4f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-            y += step
+          // Large text is not scaled evenly, so the rules take their places from the lines as set.
+          val words = set ?: return@drawBehind
+          val last = words.lineCount - 1
+          val step = (words.getLineBottom(last) - words.getLineTop(last)).coerceAtLeast(1f)
+          var row = 0
+          var y = words.getLineBottom(0)
+          while (y <= size.height + 1.dp.toPx()) {
+            drawLine(gold.copy(alpha = 0.4f), Offset(0f, y - 1.dp.toPx()), Offset(size.width, y - 1.dp.toPx()), strokeWidth = 1.dp.toPx())
+            row++
+            y = if (row <= last) words.getLineBottom(row) else y + step
           }
         },
+      onTextLayout = { set = it },
       minLines = 3,
       fontFamily = songti,
       fontSize = 16.sp,
-      lineHeight = line,
+      lineHeight = 30.sp,
       color = colors.ink,
     )
     PaperKey(opener.label, Modifier.fillMaxWidth().padding(top = 22.dp), enabled = !sending, height = 50.dp) {
