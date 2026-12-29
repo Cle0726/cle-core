@@ -54,9 +54,6 @@ struct MemorySheet: View {
     @ViewBuilder private var listView: some View {
         let state = self.model.memories.loadState
         let records = self.model.memories.records.filter { row in self.words.isEmpty || row.text.localizedCaseInsensitiveContains(self.words) || (row.tags ?? []).contains { $0.localizedCaseInsensitiveContains(self.words) } }
-        Text("\(self.hostName) · 手机记忆")
-            .font(.footnote)
-            .foregroundStyle(Glass.inkSoft)
         Field(label: "搜索手机记忆", text: self.$query)
         Group {
             if state == .failed {
@@ -67,7 +64,7 @@ struct MemorySheet: View {
                 }
                 .padding(.vertical, 8)
             } else if state == .loading, records.isEmpty {
-                Text("正在读取手机记忆…").foregroundStyle(Glass.inkSoft).padding(.vertical, 12)
+                PageSkeleton().transition(.opacity)
             } else if records.isEmpty {
                 Text(self.words.isEmpty ? "还没有手机记忆。你可以新增常用习惯，或在手机聊天里说「记住…」。" : "没有找到匹配的手机记忆。")
                     .foregroundStyle(Glass.inkSoft)
@@ -84,7 +81,7 @@ struct MemorySheet: View {
                                             .foregroundStyle(Glass.primary)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 3)
-                                            .background(Glass.fill, in: .rect(cornerRadius: 8, style: .continuous))
+                                            .background(Glass.fill, in: .rect(cornerRadius: Glass.Radius.tag, style: .continuous))
                                         if item.isPinned {
                                             Text("置顶").font(.caption).foregroundStyle(Glass.inkSoft)
                                         }

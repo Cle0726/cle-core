@@ -9,16 +9,21 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -35,14 +40,24 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import dev.chrisbanes.haze.HazeState
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal enum class RibbonZone { END, BETWEEN, FAR }
 
@@ -108,6 +123,42 @@ internal fun TrackRibbon(
   }
 }
 
+internal data class RibbonPlacement(
+  val rise: Float,
+  val spread: Float,
+  val carry: Float,
+)
+
+// While the two controls are side by side, the circle travels with the field.
+// Once the field has cleared the circle vertically the dock can widen underneath.
+// Both stages are reversible, including when the IME closes during a drag.
+internal fun ribbonPlacement(
+  fold: Float,
+  position: Float,
+  pageWidthDp: Float,
+): RibbonPlacement {
+  val distance = (position * pageWidthDp).coerceAtLeast(0f)
+  val rise = maxOf((1f - fold) / 0.4f, distance / 32f).coerceIn(0f, 1f)
+  val spread = maxOf(1f - fold / 0.6f, (distance - 32f) / (pageWidthDp - 32f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+  val carry = distance.coerceAtMost(32f) * (1f - spread * 4f).coerceIn(0f, 1f)
+  return RibbonPlacement(rise, spread, carry)
+}
+
+private val DOCK = 46.dp
+private val DOCK_GAP = 9.dp
+
+private val HomeTab.icon: ImageVector
+  get() =
+    when (this) {
+      HomeTab.CHAT -> PocketGlyph.Forum
+      HomeTab.WORK -> PocketGlyph.FactCheck
+      HomeTab.MEMORY -> PocketGlyph.MenuBook
+    }
+
+/**
+ * The dock and the composer. Read back or start typing and the dock draws itself into one round
+ * button, the composer sliding in beside it; it is the same glass all the way through.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RibbonDock(
@@ -116,14 +167,17 @@ internal fun RibbonDock(
   reading: Boolean,
   touch: RibbonDrag,
   ongoing: Boolean,
-  onTasks: () -> Unit,
-  onWorks: () -> Unit,
-  onMemory: () -> Unit,
   onSchedule: () -> Unit,
   composer: @Composable () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
+  val keyboard = LocalSoftwareKeyboardController.current
+  val focus = LocalFocusManager.current
+  val deck = LocalDeck.current
+  val selected = deck?.selected ?: HomeTab.CHAT
+  val chat = selected == HomeTab.CHAT
   val typing = WindowInsets.isImeVisible
+  // Only the chat has something to make room for.
   var folded by remember(session, reading, typing, ongoing) { mutableStateOf(reading || typing || ongoing) }
   val density = LocalDensity.current.density
   var pulled by remember(session, typing) { mutableStateOf<Float?>(null) }
@@ -132,80 +186,36 @@ internal fun RibbonDock(
       val base = pulled ?: if (folded) 1f else 0f
       pulled = (base + pixels / (56f * density)).coerceIn(0f, 1f)
     }
-  val follow = pulled ?: touch.fraction?.takeUnless { typing || (ongoing && folded) }
+  val follow = pulled ?: touch.fraction?.takeUnless { !chat || typing || (ongoing && folded) }
   val progress by animateFloatAsState(
     follow ?: if (folded) 1f else 0f,
     if (follow != null) {
       androidx.compose.animation.core
         .snap()
     } else {
-      spring(dampingRatio = 0.76f, stiffness = 490f)
+      spring(dampingRatio = 0.82f, stiffness = 420f)
     },
     label = "ribbon",
   )
-  var previous by remember(session) { mutableStateOf(folded) }
-  LaunchedEffect(folded) {
-    if (previous != folded && !typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    previous = folded
-  }
-  val amount = (follow ?: progress).coerceIn(0f, 1f)
-  Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+  val position = deck?.position ?: 0f
+  val placement = ribbonPlacement((follow ?: progress).coerceIn(0f, 1f), position, LocalWindowInfo.current.containerSize.width / density)
+  val amount = 1f - placement.spread
+  BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+    val open = maxWidth - DOCK - DOCK_GAP
+    val cell = (open - 8.dp) / HomeTab.entries.size
     // Keep the exact same text field, including composing region and attachment picker.
-    Box(Modifier.padding(start = 55.dp * amount, bottom = 56.dp * (1f - amount))) { composer() }
-    if (amount < 0.99f) {
-      Row(
-        Modifier
-          .padding(start = 55.dp)
-          .fillMaxWidth()
-          .graphicsLayer {
-            transformOrigin = TransformOrigin(0f, 0.5f)
-            alpha = (1f - amount * 1.75f).coerceAtLeast(0f)
-            scaleX = 1f - 0.48f * amount
-            scaleY = scaleX
-          }.glass(behind, CircleShape)
-          .padding(horizontal = 4.dp),
-      ) {
-        @Composable
-        fun item(
-          title: String,
-          icon: ImageVector,
-          action: () -> Unit,
-        ) {
-          val press = remember { MutableInteractionSource() }
-          val showLabel = LocalDensity.current.fontScale <= 1.3f
-          Row(
-            Modifier
-              .weight(1f)
-              .height(46.dp)
-              .jelly(press, down = 0.91f)
-              .clip(CircleShape)
-              .glint()
-              .clickable(press, LocalIndication.current, enabled = !folded && amount < 0.3f) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                action()
-              },
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Box {
-              Icon(icon, if (showLabel) null else title, Modifier.size(if (showLabel) 17.dp else 21.dp), tint = LocalGlass.current.ink)
-              if (title == "任务" && ongoing) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(LocalGlass.current.ok, CircleShape))
-            }
-            if (showLabel) Text(title, style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink, maxLines = 1)
-          }
-        }
-        item("任务", PocketGlyph.FactCheck, onTasks)
-        item("作品", PocketGlyph.FolderOpen, onWorks)
-        item("记忆", PocketGlyph.MenuBook, onMemory)
-        item("课表", PocketGlyph.CalendarMonth, onSchedule)
-      }
-    }
+    Box(Modifier.onPage(HomeTab.CHAT).padding(start = (DOCK + DOCK_GAP) * amount, bottom = 56.dp * placement.rise)) { composer() }
     Box(
       Modifier
-        .padding(bottom = 5.dp * amount)
+        // Folded, it sits level with the middle of the composer beside it.
+        .offset { IntOffset(-placement.carry.dp.roundToPx(), 0) }
+        .padding(bottom = 9.dp * (1f - placement.rise))
+        .width(lerp(open, DOCK, amount))
+        .height(DOCK)
         .draggable(
           state = pull,
           orientation = Orientation.Vertical,
+          enabled = chat,
           onDragStopped = { velocity ->
             pulled?.let {
               val target = settleRibbon(it, velocity / density)
@@ -214,16 +224,121 @@ internal fun RibbonDock(
             }
             pulled = null
           },
-        ).graphicsLayer {
-          rotationZ = -12f * amount
-          scaleX = 1f + 0.09f * kotlin.math.sin(amount * 3.14159f)
+        ).glass(behind, CircleShape, Material.Veil)
+        .clip(CircleShape),
+    ) {
+      // The mark of the chosen page slides as the pages do.
+      if (amount < 0.99f) {
+        Box(
+          Modifier
+            .offset { IntOffset((4.dp + cell * (deck?.position ?: 0f)).roundToPx(), 4.dp.roundToPx()) }
+            .size(cell, DOCK - 8.dp)
+            .graphicsLayer { alpha = 1f - amount }
+            .background(if (isSystemInDarkTheme()) MaterialTheme.colorScheme.primary.copy(alpha = 0.32f) else LocalGlass.current.picked, CircleShape),
+        )
+      }
+      Row(
+        Modifier
+          .wrapContentWidth(Alignment.Start, unbounded = true)
+          .width(open)
+          .height(DOCK)
+          // Folding brings the chosen one to the middle of the circle.
+          .offset { IntOffset(-((4.dp + cell * position + cell / 2 - DOCK / 2) * amount).roundToPx(), 0) }
+          .padding(horizontal = 4.dp),
+      ) {
+        for (tab in HomeTab.entries) {
+          DockCell(
+            tab = tab,
+            chosen = tab == selected,
+            weight = (1f - abs(position - tab.ordinal)).coerceIn(0f, 1f),
+            folding = amount,
+            busy = ongoing && tab == if (chat) HomeTab.WORK else HomeTab.CHAT,
+            modifier = Modifier.width(cell),
+            enabled = amount < 0.3f,
+          ) {
+            // The folded dock can be expanded manually while the IME is still up.
+            deck?.select(tab) {
+              keyboard?.hide()
+              focus.clearFocus()
+            }
+          }
+        }
+      }
+      if (folded && chat && amount > 0.3f) {
+        Box(
+          Modifier
+            .matchParentSize()
+            .clip(CircleShape)
+            .clickable(onClickLabel = "展开工具栏") {
+              if (typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              folded = false
+            }.semantics { contentDescription = "展开工具栏" },
+        )
+      }
+    }
+    if (amount < 0.5f) {
+      Box(
+        Modifier.align(Alignment.BottomEnd).graphicsLayer {
+          alpha = 1f - amount * 2f
+          scaleX = 1f - 0.4f * amount
           scaleY = scaleX
         },
-    ) {
-      RoundButton(PocketGlyph.ToolGrid, if (folded) "展开工具栏" else "收起工具栏", behind) {
-        if (typing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        folded = !folded
+      ) {
+        RoundButton(PocketGlyph.CalendarMonth, "课表", behind, onClick = onSchedule)
       }
+    }
+  }
+}
+
+@Composable
+private fun DockCell(
+  tab: HomeTab,
+  chosen: Boolean,
+  weight: Float,
+  folding: Float,
+  busy: Boolean,
+  modifier: Modifier,
+  enabled: Boolean,
+  onClick: () -> Unit,
+) {
+  val press = remember { MutableInteractionSource() }
+  val showLabel = LocalDensity.current.fontScale <= 1.3f
+  val ink = LocalGlass.current.ink
+  // The others leave as the dock closes; the chosen one stays.
+  val presence = 1f - (1f - weight) * (folding * 2f).coerceAtMost(1f)
+  Row(
+    modifier
+      .height(DOCK)
+      .jelly(press, down = 0.91f)
+      .clip(CircleShape)
+      .graphicsLayer {
+        alpha = presence
+        scaleX = 1f + 0.18f * weight * (1f - weight)
+        scaleY = scaleX
+      }.semantics { selected = chosen }
+      .clickable(press, LocalIndication.current, enabled = enabled, onClick = onClick),
+    horizontalArrangement = Arrangement.Center,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box {
+      Icon(tab.icon, tab.dock.takeIf { !showLabel || folding > 0.5f }, Modifier.size(if (showLabel) 17.dp else 21.dp), tint = ink)
+      if (busy) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(LocalGlass.current.ok, CircleShape))
+    }
+    if (showLabel && folding < 0.99f) {
+      Text(
+        tab.dock,
+        style = MaterialTheme.typography.labelMedium,
+        color = ink,
+        maxLines = 1,
+        modifier =
+          Modifier
+            // The word narrows to nothing, so the icon ends up in the middle by itself.
+            .layout { measurable, constraints ->
+              val word = measurable.measure(constraints)
+              layout((word.width * (1f - folding)).roundToInt(), word.height) { word.place(0, 0) }
+            }.graphicsLayer { alpha = (1f - folding * 2f).coerceAtLeast(0f) }
+            .padding(start = 4.dp),
+      )
     }
   }
 }

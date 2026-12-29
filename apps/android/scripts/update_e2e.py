@@ -30,7 +30,7 @@ PREFS = f'{DATA}/shared_prefs/pinkie.update.xml'
 CERT = (packages / 'cert.txt').read_text().strip()
 NOTES = ['首页和聊天更顺手', '课表会自己刷新', '修好了几处闪退']
 SAID = 'before-the-update'
-COMPOSER = '(和碧琪聊聊…|让 Pinkie 做点什么)'
+COMPOSER = '(和 Pinkie 聊聊…|让 Pinkie 做点什么)'
 
 release = pathlib.Path(tempfile.mkdtemp())
 stand = stand_in.Stand(release)
@@ -108,6 +108,10 @@ def fail(why):
     shot('failed')
     cut()
     print('on the page:', [label(n) for n in nodes() if label(n)])
+    crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).strip()
+    if crash:
+        print('crash log:\n' + crash[-6000:])
+    print(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ActivityTaskManager:W', check=False)[-4000:])
     print(adb('logcat', '-d', '-t', '250', '*:W', check=False)[-9000:])
     raise SystemExit(why)
 
@@ -228,7 +232,7 @@ press('^以后再说$', seconds=90)
 press(f'^{COMPOSER}$', seconds=90)
 sh('input', 'text', SAID)
 press('^发送$')
-wait('记住了')
+wait('这句话升级以后')
 sh('input', 'keyevent', 'KEYCODE_ESCAPE')
 print('signed in and said something', flush=True)
 
@@ -363,7 +367,7 @@ time.sleep(2)
 shot('10-updated-notice')
 press('已更新到 2.5.60', seconds=20)
 wait(SAID, 60)
-wait('记住了')
+wait('这句话升级以后')
 absent('^账号或邮箱$', 3)
 absent('^新版本', 3)
 time.sleep(1)

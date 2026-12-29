@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,14 +21,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,12 +63,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** What the card is asking for. The page stays; only the card changes. */
 private enum class Step { SignIn, Email, Code, Forgot, Sent }
@@ -154,24 +155,23 @@ internal fun SignInScreen(app: NodeApp) {
   val previous = if (step == Step.Code) Step.Email else Step.SignIn
   BackHandler(enabled = step != Step.SignIn) { go(previous) }
 
-  val behind = rememberHazeState()
-  val card = RoundedCornerShape(36.dp)
   val letter = LocalLetter.current
   Box(modifier = Modifier.fillMaxSize()) {
-    AirMail(Modifier.hazeSource(behind))
+    Backdrop()
     Column(
       modifier =
         Modifier
           .fillMaxSize()
           .safeDrawingPadding()
           .imePadding()
-          .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+          .padding(horizontal = 20.dp),
+      verticalArrangement = Arrangement.Center,
     ) {
       // Takes what the card and the keyboard leave, and shrinks with it.
-      BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        val points = minOf(maxHeight.value * 0.62f, maxWidth.value / 3.55f, 80f)
+      BoxWithConstraints(modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 130.dp)) {
+        val points = minOf(maxHeight.value * 0.5f, maxWidth.value / 4.6f, 58f)
         if (points > 14f) {
-          Box(Modifier.fillMaxSize().padding(top = minOf(maxHeight * 0.25f, 84.dp)), contentAlignment = Alignment.Center) {
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.onGloballyPositioned { letter.from = it.boundsInWindow() }) {
               RibbonTitle(cue = step.name, points = points, working = action.busy)
             }
@@ -179,32 +179,28 @@ internal fun SignInScreen(app: NodeApp) {
         }
       }
       // Scrolls only on a screen too short for the card and the keyboard together.
-      Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+      Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.M), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .glass(behind, card, elevation = 16.dp)
-              .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 20.dp),
+              .letterPaper(airmail = true)
+              .padding(start = Space.L, end = Space.L, top = Space.L, bottom = 42.dp),
         ) {
           AnimatedContent(targetState = step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "card") { shown ->
             Column {
               when (shown) {
                 Step.SignIn -> {
-                  Spacer(Modifier.height(17.dp))
-                  Text("欢迎回来", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                  Spacer(Modifier.height(6.dp))
-                  Text("用电脑上的账号登录，自动连接。", color = LocalGlass.current.inkSoft, style = MaterialTheme.typography.bodyMedium)
-                  Spacer(Modifier.height(18.dp))
-                  GroupLine()
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("欢迎回来", Modifier.weight(1f), fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = LocalGlass.current.ink)
+                    Postmark(LocalDate.now().format(DateTimeFormatter.ofPattern("M·d")), "寄达")
+                  }
                   FieldRow("账号或邮箱", account, { account = it }, ContentType.Username + ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))
-                  GroupLine()
                   FieldRow("密码", password, { password = it }, ContentType.Password, passwordKeys, onDone = { signIn() }, secret = true)
                 }
                 Step.Email -> {
                   CardTitle("注册") { go(Step.SignIn) }
                   FieldRow("邮箱", email, { email = it }, ContentType.EmailAddress, emailKeys.copy(imeAction = ImeAction.Next))
-                  GroupLine()
                   FieldRow("邀请码", invite, { invite = it }, null, codeKeys.copy(imeAction = ImeAction.Done), onDone = { sendCode() })
                 }
                 Step.Code -> {
@@ -219,9 +215,7 @@ internal fun SignInScreen(app: NodeApp) {
                     Spacer(Modifier.width(8.dp))
                     TextLink(if (wait > 0) "$wait 秒" else "重发", enabled = wait == 0 && !action.busy) { sendCode() }
                   }
-                  GroupLine()
                   FieldRow("名字", nickname, { nickname = it.take(20) }, null, KeyboardOptions(imeAction = ImeAction.Next), hint = "选填")
-                  GroupLine()
                   FieldRow(
                     "密码",
                     newPassword,
@@ -245,27 +239,31 @@ internal fun SignInScreen(app: NodeApp) {
               }
             }
           }
-          // The line for a problem is always there, so the fields do not jump when one appears.
-          Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) { Problem(action.problem) }
-          val (words, ready, press) =
-            when (step) {
-              Step.SignIn -> Triple(if (action.busy) "登录中…" else "登录", true, { signIn() })
-              Step.Email -> Triple(if (action.busy) "发送中…" else "发验证码", email.isNotBlank() && invite.isNotBlank(), { sendCode() })
-              Step.Code -> Triple(if (action.busy) "注册中…" else "注册并登录", canRegister, { register() })
-              Step.Forgot -> Triple(if (action.busy) "发送中…" else "发邮件", email.isNotBlank(), { sendLink() })
-              Step.Sent -> Triple("返回登录", true, { go(Step.SignIn) })
-            }
-          MainPill(
-            text = words,
-            enabled = ready && !action.busy,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            forward = true,
-            busy = action.busy,
-            onClick = press,
-          )
+          Problem(action.problem, Modifier.padding(top = Space.S))
+        }
+        val (words, ready, press) =
+          when (step) {
+            Step.SignIn -> Triple(if (action.busy) "登录中…" else "登录", true, { signIn() })
+            Step.Email -> Triple(if (action.busy) "发送中…" else "发验证码", email.isNotBlank() && invite.isNotBlank(), { sendCode() })
+            Step.Code -> Triple(if (action.busy) "注册中…" else "注册并登录", canRegister, { register() })
+            Step.Forgot -> Triple(if (action.busy) "发送中…" else "发邮件", email.isNotBlank(), { sendLink() })
+            Step.Sent -> Triple("返回登录", true, { go(Step.SignIn) })
+          }
+        Box(Modifier.offset(y = (-34).dp)) {
+          when (step) {
+            Step.SignIn -> SealButton(if (action.busy) "…" else "登录", "登录", !action.busy, onClick = press)
+            Step.Code -> SealButton(if (action.busy) "…" else "注册", "注册并登录", ready && !action.busy, onClick = press)
+            else -> MainPill(text = words, enabled = ready && !action.busy, busy = action.busy, onClick = press)
+          }
         }
         Row(
-          modifier = Modifier.fillMaxWidth().height(52.dp),
+          // The sentence under the register key goes on its own slip: with the keyboard up it lies over the flowers.
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .offset(y = (-22).dp)
+              .heightIn(min = 48.dp)
+              .then(if (step == Step.Code) Modifier.background(sheetPaper(), Radii.paper).padding(start = Space.L, end = Space.S) else Modifier),
           horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -278,7 +276,7 @@ internal fun SignInScreen(app: NodeApp) {
               }
             }
             Step.Code -> {
-              Text("没收到？这个邮箱可能注册过", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+              Text("没收到？这个邮箱可能注册过", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
               TextLink("去登录") {
                 account = email.trim()
                 go(Step.SignIn)
@@ -312,14 +310,14 @@ private fun CardTitle(
   title: String,
   onBack: () -> Unit,
 ) {
-  Row(modifier = Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(
       modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "上一步", onClick = onBack),
       contentAlignment = Alignment.CenterStart,
     ) {
       Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一步", modifier = Modifier.size(20.dp), tint = LocalGlass.current.ink)
     }
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    PageTitle(title, if (title == "注册") "Join" else "Reset", Modifier.weight(1f))
   }
 }
 
@@ -358,7 +356,7 @@ private fun FieldRow(
     value = value,
     onValueChange = onValueChange,
     singleLine = true,
-    textStyle = TextStyle(color = colors.ink, fontSize = 19.sp, textAlign = TextAlign.End),
+    textStyle = TextStyle(color = colors.ink, fontFamily = songti, fontSize = 19.sp),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
     keyboardOptions = keyboardOptions,
     keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
@@ -366,14 +364,16 @@ private fun FieldRow(
     modifier = Modifier.fillMaxWidth().semantics { if (autofill != null) contentType = autofill },
     // The label is part of the field, so tapping it starts typing.
     decorationBox = { field ->
-      Row(modifier = Modifier.height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = colors.inkSoft)
-        Spacer(Modifier.width(16.dp))
-        Box(modifier = Modifier.weight(1f), propagateMinConstraints = true, contentAlignment = Alignment.CenterEnd) {
-          if (value.isEmpty() && hint != null) Text(hint, color = colors.inkSoft.copy(alpha = 0.7f), textAlign = TextAlign.End)
-          field()
+      Column(Modifier.fillMaxWidth().padding(top = Space.M)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = colors.inkSoft)
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(modifier = Modifier.weight(1f), propagateMinConstraints = true) {
+            if (value.isEmpty() && hint != null) Text(hint, color = colors.inkSoft)
+            field()
+          }
+          trailing()
         }
-        trailing()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(stationeryGold()))
       }
     },
   )

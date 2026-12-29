@@ -219,7 +219,8 @@ struct IOSGatewayChatTransportTests {
         #expect(params["message"] as? String == "hello")
         #expect(params["thinking"] as? String == "low")
         #expect(params["idempotencyKey"] as? String == "send-1")
-        #expect(params["timeoutMs"] as? Int == IOSGatewayChatTransport.defaultChatSendTimeoutMs)
+        // No run limit of its own: the computer's setting applies, not two minutes.
+        #expect(params["timeoutMs"] == nil)
         #expect(params["attachments"] == nil)
     }
 

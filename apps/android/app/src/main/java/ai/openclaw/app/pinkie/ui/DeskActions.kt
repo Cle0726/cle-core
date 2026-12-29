@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,35 +97,24 @@ internal fun ClippingDesk(
   messages: List<ChatMessage>,
   saved: List<PhonePlaybook>,
   onPick: (String) -> Unit,
+  onReturn: () -> Unit,
 ) {
-  val clips = remember { messages.mapNotNull(::chatClip) }
+  val clips = remember(messages) { messages.mapNotNull(::chatClip) }
   var tab by remember { mutableStateOf(ClipFilter.ALL) }
   val filter = if (tab == ClipFilter.SAVED && saved.isEmpty()) ClipFilter.ALL else tab
   var query by remember { mutableStateOf("") }
   var ids by remember { mutableStateOf(emptySet<String>()) }
-  val matches = remember(filter, query) { clips.asReversed().filter { it.matches(filter, query) } }
+  val matches = remember(clips, filter, query) { clips.asReversed().filter { it.matches(filter, query) } }
   val colors = LocalGlass.current
   val focus = LocalFocusManager.current
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(Modifier.background(colors.cell, CircleShape).padding(3.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {
       for (mode in ClipFilter.entries) {
         if (mode == ClipFilter.SAVED && saved.isEmpty()) continue
-        Text(
-          mode.title,
-          modifier =
-            Modifier
-              .weight(1f)
-              .clip(CircleShape)
-              .background(if (mode == filter) colors.glassFallback else colors.cell)
-              .semantics { selected = mode == filter }
-              .clickable {
-                focus.clearFocus()
-                tab = mode
-              }.padding(vertical = 12.dp),
-          textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-          color = colors.ink,
-          style = MaterialTheme.typography.labelLarge,
-        )
+        StampChip(mode.title, mode == filter, Modifier.weight(1f)) {
+          focus.clearFocus()
+          tab = mode
+        }
       }
     }
     if (filter == ClipFilter.SAVED) {
@@ -145,19 +134,30 @@ internal fun ClippingDesk(
         }
       }
     } else {
-      GlassField(query, { query = it }, "搜本次对话或文件名")
-      Text("已加载的消息 · 多选后按时间分享文字，附件仅含名称", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
-      LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (matches.isEmpty()) {
-          item { Text(if (clips.isEmpty()) "聊过之后，就能在这里摘录。" else "没有匹配的消息", color = colors.inkSoft) }
+      SearchLine(query, "搜本次对话或文件名") { query = it }
+      if (filter == ClipFilter.FILES) Text("分享时只包含附件名", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+      LazyColumn(
+        Modifier
+          .weight(1f, fill = false)
+          .fillMaxWidth()
+          .then(if (matches.isEmpty()) Modifier else Modifier.letterPaper().padding(horizontal = Space.L)),
+      ) {
+        if (clips.isEmpty()) {
+          item {
+            EmptyLetter("摘录", "还没有可摘录的对话", PocketGlyph.MenuBook) {
+              SealButton("去聊", "回到聊天", true, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL), onReturn)
+            }
+          }
+        } else if (matches.isEmpty()) {
+          item { DeskBlank("没有匹配的消息", PocketGlyph.MenuBook) }
         }
-        items(matches) { clip ->
+        itemsIndexed(matches) { index, clip ->
+          if (index > 0) StitchLine()
           val marked = clip.id in ids
           Column(
             Modifier
               .fillMaxWidth()
-              .clip(Radii.cell)
-              .background(if (marked) colors.glassFallback else colors.cell)
+              .background(if (marked) colors.primary.copy(alpha = 0.05f) else sheetPaper())
               .semantics { selected = marked }
               .clickable {
                 focus.clearFocus()
@@ -166,7 +166,7 @@ internal fun ClippingDesk(
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text((if (marked) "✓  " else "○  ") + clip.author, color = if (marked) MaterialTheme.colorScheme.primary else colors.inkSoft, style = MaterialTheme.typography.labelLarge)
-            Text(clip.text, color = colors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = if (marked) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            Text(clip.text, fontFamily = songti, color = colors.ink, style = MaterialTheme.typography.bodyMedium, maxLines = if (marked) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -182,7 +182,7 @@ private fun ClipBar(
   clear: () -> Unit,
 ) {
   val context = LocalContext.current
-  val output = remember(ids) { clipExport(clips, ids) }
+  val output = remember(clips, ids) { clipExport(clips, ids) }
   var copied by remember(ids) { mutableStateOf(false) }
 
   fun export(copy: Boolean) {
@@ -200,9 +200,9 @@ private fun ClipBar(
       context.startActivity(Intent.createChooser(send, "分享摘录"))
     }
   }
-  Row(Modifier.fillMaxWidth().background(LocalGlass.current.cell, CircleShape), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-    TextButton(onClick = clear) { Text("清空 " + ids.size + " 项") }
-    TextButton(onClick = { export(true) }) { Text(if (copied) "已复制" else "复制") }
-    TextButton(onClick = { export(false) }) { Text("分享") }
+  Row(Modifier.fillMaxWidth().padding(bottom = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S), verticalAlignment = Alignment.CenterVertically) {
+    TextButton(onClick = clear) { Text("清空") }
+    QuietPill("分享 " + ids.size + " 条", Modifier.weight(1f)) { export(false) }
+    SealButton(if (copied) "好了" else "复制", "复制", true) { export(true) }
   }
 }

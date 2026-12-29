@@ -88,6 +88,13 @@ final class PinkieFlowTests: XCTestCase {
         if outside.exists { outside.tap() }
     }
 
+    /// Where the computer has side chats, the menu sits at the foot of their list.
+    private func openMenu() {
+        let rooms = self.app.buttons["子聊天"]
+        if rooms.exists { rooms.tap() }
+        self.app.buttons["菜单"].tap()
+    }
+
     /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
     private func plans(_ upgrade: XCUIElement) {
         upgrade.tap()
@@ -99,7 +106,7 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("兑换码不对")
         self.shot("8-wrong-code")
         self.app.buttons["关闭"].tap()
-        self.app.buttons["菜单"].tap()
+        self.openMenu()
     }
 
     /// A chat of its own, so a second run is not answered by the first run's lines.
@@ -215,9 +222,12 @@ final class PinkieFlowTests: XCTestCase {
         let next = self.app.buttons["下一步"]
         if next.waitForExistence(timeout: 5) {
             next.tap()
-            XCTAssertTrue(self.app.buttons["试试轻点画面"].waitForExistence(timeout: 5))
+            // A slow simulator takes seconds to turn each page; a tap before it has turned is lost.
+            XCTAssertTrue(self.app.buttons["试试轻点画面"].waitForExistence(timeout: 40))
             next.tap()
-            self.app.buttons["前往登录"].tap()
+            let enter = self.app.buttons["前往登录"]
+            XCTAssertTrue(enter.waitForExistence(timeout: 40))
+            enter.tap()
         }
         let name = self.app.textFields["账号或邮箱"], password = self.app.secureTextFields["密码"]
         XCTAssertTrue(name.waitForExistence(timeout: 60))
@@ -271,7 +281,7 @@ final class PinkieFlowTests: XCTestCase {
         self.replyShowsAsItIsWritten()
         try self.comesBackAfterMaintenance()
 
-        self.app.buttons["菜单"].tap()
+        self.openMenu()
         _ = self.see("退出登录")
         // Only a test stack that serves membership shows the usage cell.
         let upgrade = self.app.buttons["升级"]

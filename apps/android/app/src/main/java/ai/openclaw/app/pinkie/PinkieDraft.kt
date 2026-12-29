@@ -18,6 +18,7 @@ private const val TOO_MUCH = "一次最多发 10 MB，请去掉一个文件。"
 
 /** What the composer holds: the words and files the computer does not have yet. */
 class PinkieDraft {
+  internal val posts = PhonePosts()
   var text by mutableStateOf("")
   val files = mutableStateListOf<PendingAttachment>()
 
@@ -139,6 +140,7 @@ class PinkieDraft {
   }
 
   fun clear() {
+    posts.clear()
     text = ""
     files.clear()
     notice = null

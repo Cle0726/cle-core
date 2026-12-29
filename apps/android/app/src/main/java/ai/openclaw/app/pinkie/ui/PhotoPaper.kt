@@ -14,12 +14,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -128,12 +128,15 @@ private object PaperFile {
 }
 
 @Composable
-internal fun HomePaper(modifier: Modifier) {
+internal fun HomePaper(
+  modifier: Modifier,
+  charm: Boolean = true,
+) {
   val context = LocalContext.current.applicationContext
   LaunchedEffect(context) { PaperFile.restore(context) }
   val photo = PaperFile.photo
   if (photo == null) {
-    Backdrop(modifier)
+    Backdrop(modifier, charm)
   } else {
     val dark = isSystemInDarkTheme()
     val ink = if (dark) Color(0xFF131723) else Color(0xFFFCF8F4)
@@ -159,13 +162,18 @@ internal fun PhotoRow() {
   Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (photo != null) {
-        Image(photo.asImageBitmap(), null, Modifier.padding(end = 10.dp).size(32.dp, 42.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+        Image(photo.asImageBitmap(), null, Modifier.padding(end = 10.dp).size(32.dp, 42.dp).clip(Radii.tag), contentScale = ContentScale.Crop)
       }
       Text("首页背景", Modifier.weight(1f))
       if (photo != null) {
         TextButton(onClick = { scope.launch { failed = !PaperFile.update(context, null) } }, enabled = !PaperFile.busy) { Text("移除", color = LocalGlass.current.inkSoft) }
       }
-      TextButton(onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !PaperFile.busy) {
+      // No padding after the words, so they end on the same line as the switches.
+      TextButton(
+        onClick = { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+        enabled = !PaperFile.busy,
+        contentPadding = PaddingValues(start = Space.M),
+      ) {
         Text(if (photo == null) "选取照片" else "更换", color = accent(isSystemInDarkTheme()))
       }
     }

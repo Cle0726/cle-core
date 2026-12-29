@@ -25,7 +25,9 @@ import org.junit.Test
 class ChatControllerReconnectRestoreTest {
   private val json = Json { ignoreUnknownKeys = true }
 
-  private fun TestScope.newController(gateway: ScriptedGateway): ChatController = ChatController(scope = this, json = json, requestGateway = gateway::request)
+  // A run the computer keeps reporting is waited for without end, so the controller lives in the background
+  // scope: it stops with the test instead of being run until nothing is left to do.
+  private fun TestScope.newController(gateway: ScriptedGateway): ChatController = ChatController(scope = backgroundScope, json = json, requestGateway = gateway::request)
 
   private val userTurn = ReplayHistoryMessage("user", "keep working", 1_000)
 
@@ -179,6 +181,28 @@ class ChatControllerReconnectRestoreTest {
       releaseReconnectHistory.complete(historyResponse("session-1", emptyList()))
       runCurrent()
       assertTrue(controller.healthOk.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aRunTheComputerStillReportsIsNotTimedOut() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn), inFlightRun = "run-active" to "working"),
+      )
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      repeat(3) {
+        advanceTimeBy(120_000)
+        runCurrent()
+      }
+
+      assertEquals(1, controller.pendingRunCount.value)
+      assertNull(controller.errorText.value)
     }
 
   @Test
@@ -1196,4 +1220,183 @@ class ChatControllerReconnectRestoreTest {
       assertNull(controller.errorText.value)
       assertEquals(1, controller.messages.value.size)
     }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun historyFailureUnderAWholeReplyReportsNothing() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "all done", 2_000))),
+      )
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      gateway.respond("chat.history") { error("history unavailable") }
+      controller.handleGatewayEvent("seqGap", null)
+      runCurrent()
+
+      assertNull(controller.errorText.value)
+      assertEquals(2, controller.messages.value.size)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun historyFailureUnderAnUnansweredMessageIsReported() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", listOf(userTurn)))
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      gateway.respond("chat.history") { error("history unavailable") }
+      controller.handleGatewayEvent("seqGap", null)
+      runCurrent()
+
+      assertEquals("history unavailable", controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun lostEventsAreForgottenOnceTheWholeReplyArrives() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+      gateway.respondChatSend(status = "started")
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+      assertTrue(controller.sendMessageAwaitAcceptance("keep working", "off", emptyList()))
+      val runId = requireNotNull(gateway.lastRunId)
+
+      controller.handleGatewayEvent("agent", lostEvents(runId))
+      assertEquals("Event stream interrupted; try refreshing.", controller.errorText.value)
+
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "all done", 2_000))),
+      )
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 9, assistantText = "all done"))
+      runCurrent()
+
+      assertNull(controller.errorText.value)
+      assertEquals(2, controller.messages.value.size)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aRunThatFailsAfterLostEventsStaysReported() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+      gateway.respondChatSend(status = "started")
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+      assertTrue(controller.sendMessageAwaitAcceptance("keep working", "off", emptyList()))
+      val runId = requireNotNull(gateway.lastRunId)
+
+      controller.handleGatewayEvent("agent", lostEvents(runId))
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "half of", 2_000))),
+      )
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 9, state = "error"))
+      runCurrent()
+
+      assertEquals("Chat failed", controller.errorText.value)
+    }
+
+  // A message the computer says it is still working on: the state every way of ending the wait starts from.
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private suspend fun TestScope.workedOn(gateway: ScriptedGateway): Pair<ChatController, String> {
+    gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+    gateway.respondChatSend(status = "started")
+    val controller = newController(gateway)
+    controller.load("main")
+    runCurrent()
+    assertTrue(controller.sendMessageAwaitAcceptance("keep working", "off", emptyList()))
+    val runId = requireNotNull(gateway.lastRunId)
+    gateway.respondWith("chat.history", historyResponse("session-1", listOf(asked(runId)), inFlightRun = runId to "working"))
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(1, controller.pendingRunCount.value)
+    assertNull(controller.errorText.value)
+    return controller to runId
+  }
+
+  private fun asked(runId: String) = ReplayHistoryMessage("user", "keep working", 1_000, idempotencyKey = "$runId:user")
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aComputerThatDisconnectsEndsTheWait() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      val (controller, _) = workedOn(gateway)
+
+      controller.onDisconnected("Reconnecting…")
+      advanceTimeBy(600_000)
+      runCurrent()
+
+      assertEquals(0, controller.pendingRunCount.value)
+      assertNull(controller.streamingAssistantText.value)
+      assertNull(controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aComputerThatStopsAnsweringEndsTheWait() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      val (controller, _) = workedOn(gateway)
+
+      gateway.respond("chat.history") { error("unreachable") }
+      advanceTimeBy(120_000)
+      runCurrent()
+
+      assertEquals(0, controller.pendingRunCount.value)
+      assertNull(controller.streamingAssistantText.value)
+      assertEquals("Timed out waiting for a reply; try again or refresh.", controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aRunTheComputerNoLongerReportsEndsTheWait() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      val (controller, runId) = workedOn(gateway)
+
+      gateway.respondWith("chat.history", historyResponse("session-1", listOf(asked(runId))))
+      advanceTimeBy(120_000)
+      runCurrent()
+
+      assertEquals(0, controller.pendingRunCount.value)
+      assertNull(controller.streamingAssistantText.value)
+      assertEquals("Timed out waiting for a reply; try again or refresh.", controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun anAbortedRunEndsTheWait() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      val (controller, runId) = workedOn(gateway)
+
+      gateway.respondWith("chat.history", historyResponse("session-1", listOf(asked(runId))))
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 2, state = "aborted"))
+      runCurrent()
+      assertEquals(0, controller.pendingRunCount.value)
+      assertNull(controller.streamingAssistantText.value)
+
+      advanceTimeBy(600_000)
+      runCurrent()
+      assertEquals(0, controller.pendingRunCount.value)
+      assertNull(controller.errorText.value)
+      assertEquals(listOf("keep working"), controller.messages.value.map { it.content.single().text })
+    }
+
+  private fun lostEvents(runId: String): String = """{"sessionKey":"main","runId":"$runId","stream":"error","data":{"reason":"seq gap"}}"""
 }

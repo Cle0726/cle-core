@@ -245,7 +245,7 @@ struct ChatMarkdownProse {
         textColor: Color,
         colorScheme: ColorScheme) -> SwiftUI.Text
     {
-        guard let inlineContent else { return SwiftUI.Text(self.attributed) }
+        guard let inlineContent else { return Self.markingSideChats(self.attributed) }
         return inlineContent.reduce(SwiftUI.Text("")) { text, content in
             switch content {
             case let .text(attributed):
@@ -265,6 +265,22 @@ struct ChatMarkdownProse {
                 return text + SwiftUI.Text(image).baselineOffset(rendered.baselineOffset)
             }
         }
+    }
+
+    /// A link into one of Pinkie's side chats carries a small bubble before its words.
+    private static func markingSideChats(_ attributed: AttributedString) -> SwiftUI.Text {
+        let links = attributed.runs[\.link].filter { $0.0?.scheme == "pinkie" }
+        guard !links.isEmpty else { return SwiftUI.Text(attributed) }
+        var result = SwiftUI.Text("")
+        var cursor = attributed.startIndex
+        for (_, range) in links {
+            result = result + SwiftUI.Text(AttributedString(attributed[cursor..<range.lowerBound]))
+            var glyph = SwiftUI.Text(Image(systemName: "bubble.left"))
+            glyph = glyph.foregroundColor(OpenClawChatTheme.accent).font(.footnote)
+            result = result + glyph + SwiftUI.Text(" ") + SwiftUI.Text(AttributedString(attributed[range]))
+            cursor = range.upperBound
+        }
+        return result + SwiftUI.Text(AttributedString(attributed[cursor...]))
     }
 
     func revealedText(frame: ChatStreamingRevealFrame, textColor: Color) -> SwiftUI.Text {

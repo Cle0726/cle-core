@@ -37,6 +37,12 @@ internal class SheetPull(
   var offset by mutableFloatStateOf(0f)
     private set
   var height = 0f
+
+  /** A sheet that goes back to what it grew from closes from where the finger left it. */
+  var staysPut = false
+
+  /** Closing was accepted; the sheet stays down while it goes. */
+  var leaving = false
   private var armed = false
   private var moving: Job? = null
 
@@ -53,6 +59,13 @@ internal class SheetPull(
     }
   }
 
+  /** Opened again while it was still on its way out. */
+  fun reset() {
+    moving?.cancel()
+    armed = false
+    offset = 0f
+  }
+
   /** The system back gesture leans the sheet down before it commits. */
   fun peek(progress: Float) {
     moving?.cancel()
@@ -67,12 +80,14 @@ internal class SheetPull(
   fun dismiss() = dismiss(0f)
 
   private fun dismiss(velocity: Float) {
-    slide(height, velocity) {
+    slide(if (staysPut) offset else height, velocity) {
       close()
       // Still here means closing was refused; come back.
       delay(150)
-      armed = false
-      offset = 0f
+      if (!leaving) {
+        armed = false
+        offset = 0f
+      }
     }
   }
 

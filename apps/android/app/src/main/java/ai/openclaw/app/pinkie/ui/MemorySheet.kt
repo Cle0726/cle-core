@@ -1,27 +1,34 @@
 package ai.openclaw.app.pinkie.ui
 
-import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneMemoryRecord
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,8 +37,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -48,139 +64,154 @@ private val memoryKinds =
 
 internal fun memoryKindLabel(kind: String): String = memoryKinds.firstOrNull { it.first == kind }?.second ?: "事实"
 
-private enum class MemoryMode { LIST, EDIT, CLEAR }
+/** What lies on top of the page. */
+private sealed interface MemoryTop {
+  val from: GrowFrom
 
+  data class Edit(
+    val item: PhoneMemoryRecord?,
+    override val from: GrowFrom,
+  ) : MemoryTop
+
+  data class Clear(
+    override val from: GrowFrom,
+  ) : MemoryTop
+}
+
+/** Slips longer than this lie straight. */
+private const val SHORT_SLIP = 30
+
+/** The memory page: each thing Pinkie keeps is a slip of paper; only the pinned ones are taped down. */
 @Composable
 internal fun MemorySheet(
   app: NodeApp,
-  viewModel: MainViewModel,
-  connected: Boolean,
   behind: HazeState,
-  onClose: () -> Unit,
 ) {
+  // The phone's own copy: readable and writable with no computer; syncing happens in PinkieApp.
   val local = app.phoneData.memories
   val all by local.records.collectAsState()
   val state by local.state.collectAsState()
-  val computer by viewModel.serverName.collectAsState()
   val action = rememberAction()
   var query by rememberSaveable { mutableStateOf("") }
-  val records = all.filter { query.isBlank() || it.text.contains(query.trim(), ignoreCase = true) || it.tags.any { tag -> tag.contains(query.trim(), ignoreCase = true) } }
-  var mode by remember(local) { mutableStateOf(MemoryMode.LIST) }
-  var editing by remember(local) { mutableStateOf<PhoneMemoryRecord?>(null) }
+  var chosen by rememberSaveable { mutableStateOf("") }
+  var top by remember(local) { mutableStateOf<MemoryTop?>(null) }
+  val words = query.trim()
+  val records = all.filter { words.isEmpty() || it.text.contains(words, ignoreCase = true) || it.tags.any { tag -> tag.contains(words, ignoreCase = true) } }
 
-  val title =
-    when (mode) {
-      MemoryMode.LIST -> "手机记忆"
-      MemoryMode.EDIT -> if (editing == null) "新增手机记忆" else "编辑手机记忆"
-      MemoryMode.CLEAR -> "清空手机记忆"
+  val colors = LocalGlass.current
+  val usable = state == MemoryLoadState.READY
+  val kind = chosen
+  val shown = if (kind.isEmpty()) records else records.filter { it.kind == kind }
+
+  fun open(next: (GrowFrom) -> MemoryTop): (GrowFrom) -> Unit =
+    { from ->
+      action.clear()
+      top = next(from)
     }
-  GlassSheet(behind = behind, onClose = onClose, title = title) {
-    when (mode) {
-      MemoryMode.EDIT ->
-        MemoryEditor(
-          existing = editing,
-          action = action,
-          onCancel = {
-            action.clear()
-            mode = MemoryMode.LIST
-            editing = null
-          },
-          onSave = { text, kind, pinned ->
-            action.run {
-              local.save(text = text, kind = kind, pinned = pinned, id = editing?.id)
-              mode = MemoryMode.LIST
-              editing = null
-            }
-          },
-          onDelete =
-            editing?.let { target ->
-              {
-                action.run {
-                  local.forget(target.id)
-                  mode = MemoryMode.LIST
-                  editing = null
-                }
-              }
-            },
-        )
-      MemoryMode.CLEAR ->
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-          Text(
-            "确定清空手机记忆？",
-            style = MaterialTheme.typography.bodyLarge,
-          )
-          Problem(action.problem)
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f)) {
-              action.clear()
-              mode = MemoryMode.LIST
-            }
-            MainPill(text = "清空全部", busy = action.busy, modifier = Modifier.weight(1f)) {
-              action.run {
-                local.clearAll()
-                mode = MemoryMode.LIST
-              }
-            }
-          }
-        }
-      MemoryMode.LIST -> {
-        val host = computer?.takeIf { connected && it.isNotBlank() } ?: "本机"
-        Text(
-          "$host · 手机记忆",
-          style = MaterialTheme.typography.bodySmall,
-          color = LocalGlass.current.inkSoft,
-          modifier = Modifier.padding(bottom = 10.dp),
-        )
-        GlassField(value = query, onValueChange = { query = it }, label = "搜索手机记忆", modifier = Modifier.padding(bottom = 10.dp))
+
+  Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(horizontal = Space.L)) {
+      SearchLine(query, "找一件记过的事") { query = it }
+      Row(Modifier.padding(top = Space.M).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+        StampChip("全部", kind.isEmpty()) { chosen = "" }
+        for ((key, label) in memoryKinds) StampChip(label, kind == key) { chosen = key }
+      }
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = Space.L, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.L),
+      ) {
         when {
           state == MemoryLoadState.FAILED ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              Text("未能读取手机记忆。", color = LocalGlass.current.inkSoft)
-              QuietPill(text = "重新读取", enabled = !action.busy) { action.run { local.reload() } }
-            }
-          state == MemoryLoadState.LOADING && records.isEmpty() ->
-            ChatLoadingStage(title = "正在读取手机记忆…", detail = "只加载属于手机的独立记忆", modifier = Modifier.padding(vertical = 8.dp))
-          records.isEmpty() ->
-            Text(
-              if (query.isBlank()) "还没有手机记忆。你可以新增常用习惯，或在手机聊天里说「记住…」。" else "没有找到匹配的手机记忆。",
-              color = LocalGlass.current.inkSoft,
-              modifier = Modifier.padding(vertical = 16.dp),
-            )
-          else ->
-            LazyColumn(
-              modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 360.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(records, key = { it.id }) { item ->
-                MemoryCard(item) {
-                  action.clear()
-                  editing = item
-                  mode = MemoryMode.EDIT
+            item(key = "failed") {
+              Slip {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.M)) {
+                  Text("没读到记忆", fontFamily = songti, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                  QuietPill(text = "重试", enabled = !action.busy, modifier = Modifier.fillMaxWidth()) { action.run { local.reload() } }
                 }
               }
             }
-        }
-        Problem(action.problem)
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          MainPill(
-            text = "新增记忆",
-            enabled = state == MemoryLoadState.READY,
-            modifier = Modifier.weight(1f),
-          ) {
-            action.clear()
-            editing = null
-            mode = MemoryMode.EDIT
-          }
-          if (records.isNotEmpty()) {
-            QuietPill(text = "清空", enabled = !action.busy) {
-              action.clear()
-              mode = MemoryMode.CLEAR
+          state == MemoryLoadState.LOADING && records.isEmpty() -> item(key = "loading") { PageSkeleton() }
+          records.isEmpty() && query.isBlank() ->
+            item(key = "empty") { EmptyMemory(!action.busy) { from -> open { MemoryTop.Edit(null, it) }(from) } }
+          records.isEmpty() -> item(key = "none") { PlainSlip("没找到") }
+          shown.isEmpty() -> item(key = "bare") { PlainSlip("这一类还没有") }
+          else -> {
+            items(shown, key = { it.id }) { item ->
+              MemorySlip(item, Modifier.animateItem(), tilt = tiltOf(item)) { from ->
+                action.clear()
+                top = MemoryTop.Edit(item, from)
+              }
+            }
+            item(key = "clear") {
+              val place = remember { SlipPlace() }
+              Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                TextButton(modifier = place.modifier, enabled = !action.busy, onClick = { open(MemoryTop::Clear)(place.from()) }) {
+                  Text("清空", color = colors.inkSoft)
+                }
+              }
             }
           }
+        }
+        if (action.problem != null && top == null) item(key = "problem") { Problem(action.problem, Modifier.fillMaxWidth()) }
+      }
+    }
+    // One seal to a screen: the empty letter carries its own.
+    if (usable && (all.isNotEmpty() || query.isNotBlank())) {
+      val place = remember { SlipPlace() }
+      WaxSeal("新增记忆", enabled = !action.busy, modifier = Modifier.align(Alignment.BottomEnd).padding(Space.L).then(place.modifier), onClick = {
+        open { MemoryTop.Edit(null, it) }(place.from())
+      }) {
+        Icon(PocketGlyph.Add, null, Modifier.size(26.dp), tint = colors.onPrimary)
+      }
+    }
+    Presence(top) { over ->
+      val close = {
+        action.clear()
+        top = null
+      }
+      // The editor lives inside the deck. Blurring the outer home layer would blur the form too.
+      CompositionLocalProvider(LocalGrowFrom provides over.from, LocalSheetPage provides null, LocalCover provides null) {
+        when (over) {
+          is MemoryTop.Edit ->
+            GlassSheet(behind = behind, onClose = close, title = if (over.item == null) "记一条" else "修改", letter = true) {
+              MemoryEditor(
+                existing = over.item,
+                action = action,
+                onCancel = close,
+                onSave = { text, kind, pinned ->
+                  action.run {
+                    local.save(text = text, kind = kind, pinned = pinned, id = over.item?.id)
+                    top = null
+                  }
+                },
+                onDelete =
+                  over.item?.let { target ->
+                    {
+                      action.run {
+                        local.forget(target.id)
+                        top = null
+                      }
+                    }
+                  },
+              )
+            }
+          is MemoryTop.Clear ->
+            GlassSheet(behind = behind, onClose = close, title = "清空记忆", letter = true) {
+              Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("清了找不回。", style = MaterialTheme.typography.bodyLarge)
+                Problem(action.problem)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  QuietPill(text = "取消", enabled = !action.busy, modifier = Modifier.weight(1f), onClick = close)
+                  MainPill(text = "清空全部", busy = action.busy, modifier = Modifier.weight(1f)) {
+                    action.run {
+                      local.clearAll()
+                      top = null
+                    }
+                  }
+                }
+              }
+            }
         }
       }
     }
@@ -188,38 +219,95 @@ internal fun MemorySheet(
 }
 
 @Composable
-private fun MemoryCard(
+private fun EmptyMemory(
+  enabled: Boolean,
+  onAdd: (GrowFrom) -> Unit,
+) {
+  val place = remember { SlipPlace() }
+  EmptyLetter("记忆", "还没有记忆", PocketGlyph.MenuBook) {
+    SealButton("记下", "新增记忆", enabled, Modifier.align(Alignment.BottomEnd).offset(-Space.L, Space.XL).then(place.modifier)) { onAdd(place.from()) }
+  }
+}
+
+/** A short slip lies a little askew, a long one straight. */
+private fun tiltOf(item: PhoneMemoryRecord): Float =
+  when {
+    item.text.length > SHORT_SLIP -> 0f
+    item.id.hashCode() % 2 == 0 -> 0.6f
+    else -> -0.6f
+  }
+
+/** Where something is on screen, so that what it opens grows out of it. */
+private class SlipPlace {
+  private var rect = Rect.Zero
+
+  fun from() = GrowFrom(rect, 0f)
+
+  val modifier: Modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() }
+}
+
+/** A slip that only says how things stand. */
+@Composable
+private fun PlainSlip(words: String) {
+  Slip {
+    Text(words, fontFamily = songti, style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.ink)
+  }
+}
+
+/** A slip of paper on the page. */
+@Composable
+private fun Slip(
+  modifier: Modifier = Modifier,
+  taped: Boolean = false,
+  content: @Composable () -> Unit,
+) {
+  val tape = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.6f).copy(alpha = 0.75f)
+  val paper = sheetPaper()
+  Box(
+    modifier
+      .fillMaxWidth()
+      .lift(Radii.paper, Lift.Pressed)
+      .background(paper, Radii.paper)
+      .drawWithContent {
+        drawContent()
+        if (taped) {
+          rotate(-4f, Offset(60.dp.toPx(), 0f)) {
+            val at = Offset(24.dp.toPx(), -9.dp.toPx())
+            drawRect(tape, at, Size(72.dp.toPx(), 18.dp.toPx()))
+          }
+        }
+      }.padding(start = Space.L, end = Space.L, top = Space.XL, bottom = Space.M),
+  ) { content() }
+}
+
+@Composable
+private fun MemorySlip(
   item: PhoneMemoryRecord,
-  onClick: () -> Unit,
+  modifier: Modifier,
+  tilt: Float,
+  onOpen: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
-  Column(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clip(Radii.cell)
-        .background(if (item.pinned) colors.picked else colors.cell)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+  val press = remember { MutableInteractionSource() }
+  val place = remember { SlipPlace() }
+  // Large text sets everything straight: a tilted paragraph is harder to read.
+  val straight = LocalDensity.current.fontScale > 1.15f
+  Slip(
+    modifier
+      .graphicsLayer { rotationZ = if (straight) 0f else tilt }
+      .then(place.modifier)
+      .jelly(press, down = 0.975f)
+      .clickable(press, null, onClickLabel = "修改") { onOpen(place.from()) },
+    taped = item.pinned,
   ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(
-        memoryKindLabel(item.kind),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.primary,
-        modifier =
-          Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.fill)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-      )
-      if (item.pinned) {
-        Text("置顶", style = MaterialTheme.typography.labelSmall, color = colors.inkSoft)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S)) {
+      Text(item.text, fontFamily = songti, style = MaterialTheme.typography.bodyLarge, color = colors.ink, maxLines = 6, overflow = TextOverflow.Ellipsis)
+      Row {
+        val day = item.updatedAt.takeIf { it > 0 }?.let { shortDate(it) }
+        Text(listOfNotNull(memoryKindLabel(item.kind), day).joinToString(" · "), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+        if (item.pinned) Text("置顶", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
       }
     }
-    Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -237,11 +325,11 @@ private fun MemoryEditor(
   var pinned by remember(existing?.id) { mutableStateOf(existing?.pinned ?: false) }
   var confirmDelete by remember(existing?.id) { mutableStateOf(false) }
 
-  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    GlassField(value = text, onValueChange = { text = it }, label = "记忆内容（不存密码或密钥）")
+  Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Space.S), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+    GlassField(value = text, onValueChange = { text = it }, label = "记什么")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       for ((key, label) in memoryKinds) {
-        FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(label) })
+        StampChip(label, kind == key) { kind = key }
       }
     }
     GlassGroup {

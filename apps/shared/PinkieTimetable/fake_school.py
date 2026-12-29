@@ -11,11 +11,12 @@ classes off, as a lost network does, until /up.
 """
 import http.server
 import json
+import socket
 import threading
 import time
 import urllib.parse
 
-PORT = 8765
+PORT = 28765
 HOME = '/jwglxt/xtgl/index_initMenu.html'
 NAME, SECRET = '20230001', 'pinkie-test'
 logins = []
@@ -223,6 +224,10 @@ class School(http.server.BaseHTTPRequestHandler):
 
 
 def start():
+    # A Mac lets the school listen beside another server on the same port, and 127.0.0.1 then reaches the other one.
+    with socket.socket() as line:
+        if line.connect_ex(('127.0.0.1', PORT)) == 0:
+            raise SystemExit(f'port {PORT} is already taken: the stand-in school did not start')
     server = http.server.ThreadingHTTPServer(('0.0.0.0', PORT), School)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -230,4 +235,5 @@ def start():
 
 if __name__ == '__main__':
     start()
+    print(f'the school is listening on {PORT}', flush=True)
     threading.Event().wait()

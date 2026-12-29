@@ -157,7 +157,7 @@ private struct Practice: View {
                 }
                 .padding(.horizontal, 18).padding(.vertical, 21)
                 .frame(maxWidth: .infinity, minHeight: 145, alignment: .topLeading)
-                .glass(.rect(cornerRadius: 27))
+                .glass(.rect(cornerRadius: Glass.Radius.card))
                 .padding(.top, 9).opacity(0.8).transition(.opacity)
                 .accessibilityHidden(true).allowsHitTesting(false)
             }

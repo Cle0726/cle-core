@@ -8,20 +8,25 @@ import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
 import ai.openclaw.app.pinkie.timetable.parseTime
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -37,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,12 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,9 +80,18 @@ import java.time.ZoneId
 
 private const val CLOCK_MS = 20_000L
 
-/** Grows with the text size chosen on the phone, so that two lines of a name still fit one section. */
-private val sectionHeight: Dp
-  @Composable get() = 66.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+/** Eight sections fit one screen when they can; more than that scroll at the same height. */
+private const val SECTIONS_A_SCREEN = 8
+
+/** Between these two, and growing with the text size, so that two lines of a name still fit one section. */
+internal fun sectionHeightFor(
+  room: Dp,
+  rows: Int,
+  fontScale: Float,
+): Dp {
+  val scale = fontScale.coerceAtLeast(1f)
+  return (room / rows.coerceIn(1, SECTIONS_A_SCREEN)).coerceIn(52.dp * scale, 66.dp * scale)
+}
 
 internal val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -164,7 +180,17 @@ private fun WeekScreen(
   var week by remember(thisWeek) { mutableStateOf(thisWeek) }
   val behind = rememberHazeState()
 
+  // What was tapped: a panel grows out of it and goes back into it.
+  var from by remember { mutableStateOf<GrowFrom?>(null) }
+  var moreAt by remember { mutableStateOf(Rect.Zero) }
+  val open = { lesson: Lesson, at: GrowFrom ->
+    from = at
+    onPanel(TimetablePanel.Details(lesson))
+  }
+
   val school by app.schoolWatch.status.collectAsState()
+  var head by remember { mutableStateOf(80.dp) }
+  val density = LocalDensity.current
   LaunchedEffect(Unit) {
     app.resumeTimetable()
     app.schoolWatch.check()
@@ -173,20 +199,31 @@ private fun WeekScreen(
   BackHandler(onBack = onClose)
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind)) {
-      if (saved.courses.isNotEmpty()) QuietMargin()
-      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 68.dp)) {
+    Backdrop(modifier = Modifier.hazeSource(behind), charm = false) {
+      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = head)) {
         if (saved.courses.isEmpty()) {
           // Low on the page: the middle belongs to the picture.
           Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
-            QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) { onPanel(TimetablePanel.NewCourse) }
+            QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) {
+              from = null
+              onPanel(TimetablePanel.NewCourse)
+            }
           }
         } else {
-          Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { onPanel(TimetablePanel.Details(lesson)) } }
-            WeekSwitch(week = week, thisWeek = thisWeek, last = timetable.totalWeeks) { week = it }
-            WeekGrid(timetable = timetable, week = week, today = today) { onPanel(TimetablePanel.Details(it)) }
+          BoxWithConstraints(Modifier.fillMaxSize()) {
+            val viewport = maxHeight
+            var above by remember { mutableStateOf(0.dp) }
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+              Column(
+                modifier = Modifier.onSizeChanged { above = with(density) { it.height.toDp() } },
+                verticalArrangement = Arrangement.spacedBy(Space.M),
+              ) {
+                saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { at -> open(lesson, at) } }
+                WeekSwitch(week = week, thisWeek = thisWeek, last = timetable.totalWeeks) { week = it }
+              }
+              WeekGrid(timetable = timetable, week = week, today = today, room = viewport - above - Space.M, onOpen = open)
+            }
           }
         }
       }
@@ -196,14 +233,16 @@ private fun WeekScreen(
         Modifier
           .fillMaxWidth()
           .safeDrawingPadding()
+          .onSizeChanged { head = with(density) { it.height.toDp() } }
           .padding(horizontal = 16.dp)
-          .height(64.dp),
+          .heightIn(min = 72.dp)
+          .padding(vertical = Space.XS),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
       Column(modifier = Modifier.weight(1f)) {
-        Text("课表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        PageTitle("课表", "Classes")
         school.line()?.let { line ->
           Text(
             line,
@@ -213,37 +252,17 @@ private fun WeekScreen(
           )
         }
       }
-      RoundButton(PocketGlyph.MoreHoriz, "更多", behind) { onPanel(TimetablePanel.More) }
+      Box(Modifier.onGloballyPositioned { moreAt = it.boundsInWindow() }) {
+        RoundButton(PocketGlyph.MoreHoriz, "更多", behind) {
+          from = GrowFrom(moreAt, moreAt.height / 2f)
+          onPanel(TimetablePanel.More)
+        }
+      }
     }
-    TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
+    CompositionLocalProvider(LocalGrowFrom provides from) {
+      TimetablePanels(store = app.timetable, panel = panel, today = today, behind = behind, onPanel = onPanel, onImport = onImport)
+    }
   }
-}
-
-/** Behind the section numbers the picture fades into its own paper colour, so that they stay readable. */
-@Composable
-private fun QuietMargin() {
-  val dark = isSystemInDarkTheme()
-  val light = PinkieSkin.light
-  val resources = LocalContext.current.resources
-  // The colour of the paper at each height, taken from a stretch where nothing is painted.
-  val paper =
-    remember(light) {
-      val small = BitmapFactory.decodeResource(resources, light.artwork, BitmapFactory.Options().apply { inSampleSize = 32 })
-      Brush.verticalGradient(List(small.height) { Color(small.getPixel(small.width * 55 / 100, it)) })
-    }
-  val under = Brush.verticalGradient(light.stops(dark))
-  Box(
-    Modifier
-      .fillMaxSize()
-      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-      .drawBehind {
-        // The same two layers as the backdrop, so that no edge shows where the wash ends.
-        drawRect(under)
-        drawRect(paper, alpha = if (dark) 0.105f else 1f)
-        val fade = Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.6f to Color.Black.copy(alpha = 0.82f), 1f to Color.Transparent, endX = 84.dp.toPx())
-        drawRect(fade, blendMode = BlendMode.DstIn)
-      },
-  )
 }
 
 private fun SchoolStatus.line(): String? =
@@ -264,7 +283,7 @@ private fun SchoolStatus.line(): String? =
 internal fun NextLessonCard(
   lesson: Lesson,
   now: LocalDateTime,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
   val colors = LocalGlass.current
   val underWay = lesson.startsAt?.isAfter(now) == false
@@ -274,21 +293,36 @@ internal fun NextLessonCard(
       now.toLocalDate().plusDays(1) -> "明天"
       else -> dayName(lesson.date)
     }
+  val gold = stationeryGold()
+  val wine = MaterialTheme.colorScheme.primary
   Row(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(Radii.card)
-        .background(colors.cell)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 20.dp, vertical = 16.dp),
+        .height(IntrinsicSize.Min)
+        .letterEntry(onClick)
+        .letterPaper(),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(if (underWay) "正在上课" else "下一节 · $day ${lesson.start ?: ""}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-      Text(lesson.room.ifBlank { lesson.course.name }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-      if (lesson.room.isNotBlank()) Text(lesson.course.name, style = MaterialTheme.typography.bodyMedium, color = colors.inkSoft)
+    Column(modifier = Modifier.weight(1f).padding(horizontal = 20.dp, vertical = Space.L), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
+      Text(if (underWay) "正在上课" else "下一节 · $day ${lesson.start ?: ""}", fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp, color = wine)
+      Text(lesson.room.ifBlank { lesson.course.name }, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp, color = colors.ink)
+      val who = listOf(if (lesson.room.isNotBlank()) lesson.course.name else "", lesson.course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+      if (who.isNotEmpty()) Text(who, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+    }
+    Column(
+      Modifier
+        .fillMaxHeight()
+        .width(76.dp)
+        .drawBehind {
+          val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+          drawLine(gold.copy(alpha = 0.55f), Offset(0f, Space.S.toPx()), Offset(0f, size.height - Space.S.toPx()), 1.dp.toPx(), pathEffect = dash)
+        },
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Text("${lesson.date.dayOfMonth}", fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, color = wine)
+      Text(dayName(lesson.date), style = MaterialTheme.typography.labelMedium, color = colors.inkSoft)
     }
   }
 }
@@ -301,11 +335,15 @@ private fun WeekSwitch(
   onWeek: (Int) -> Unit,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) { Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一周") }
+    val wine = MaterialTheme.colorScheme.primary
+    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) {
+      Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一周", tint = wine.copy(alpha = if (week > 1) 1f else 0.32f))
+    }
     Text(
       if (week == thisWeek) "第 $week 周 · 本周" else "第 $week 周",
       style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.SemiBold,
+      fontFamily = songti,
+      fontWeight = FontWeight.Bold,
       textAlign = TextAlign.Center,
       modifier =
         Modifier
@@ -314,7 +352,9 @@ private fun WeekSwitch(
           .width(148.dp)
           .padding(vertical = 8.dp),
     )
-    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) { Icon(PocketGlyph.KeyboardArrowRight, contentDescription = "下一周") }
+    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) {
+      Icon(PocketGlyph.KeyboardArrowRight, contentDescription = "下一周", tint = wine.copy(alpha = if (week < last) 1f else 0.32f))
+    }
   }
 }
 
@@ -354,7 +394,8 @@ private fun WeekGrid(
   timetable: Timetable,
   week: Int,
   today: LocalDate,
-  onOpen: (Lesson) -> Unit,
+  room: Dp,
+  onOpen: (Lesson, GrowFrom) -> Unit,
 ) {
   val dates = timetable.datesOf(week).orEmpty()
   val lessons = dates.associateWith { date -> timetable.lessonsOn(date).map { it to rowsOf(it, timetable) } }
@@ -363,21 +404,38 @@ private fun WeekGrid(
   val shown = dates.filter { date -> date.dayOfWeek.value <= 5 || timetable.courses.any { it.day >= 6 } || lessons[date].orEmpty().isNotEmpty() }
   val slots = timetable.slotsOn(dates.firstOrNull() ?: today)
   val names = timetable.courses.map { it.name }.distinct()
-  val rows = maxOf(slots.maxOfOrNull { it.number } ?: 0, (lessons.values + off.values).flatten().maxOfOrNull { it.second.last } ?: 0, 1)
-  Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp)) {
-    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-      Box(Modifier.width(38.dp))
+  // Evenings with no class anywhere in the term are left off, so eight sections close the sheet on one screen.
+  val used = (lessons.values + off.values).flatten().map { it.second.last } + timetable.courses.mapNotNull { it.to ?: it.from }
+  val rows = maxOf(used.maxOrNull() ?: 0, (slots.maxOfOrNull { it.number } ?: 0).coerceAtMost(SECTIONS_A_SCREEN), 1)
+  val band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+  val density = LocalDensity.current
+  var heads by remember { mutableStateOf(44.dp) }
+  // Wide enough for "10:00" when the text is set large.
+  val side = numbers * density.fontScale.coerceIn(1f, 1.3f)
+  val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Space.L
+  // What is left for the sections once the day names and the sheet's own margins are taken off.
+  val section = sectionHeightFor(room - below - heads - Space.S * 2, rows, density.fontScale)
+  val sheet =
+    Modifier
+      .fillMaxWidth()
+      .padding(bottom = below)
+      .letterPaper()
+      .padding(horizontal = Space.XS, vertical = Space.S)
+  Column(modifier = sheet) {
+    Row(modifier = Modifier.fillMaxWidth().onSizeChanged { heads = with(density) { it.height.toDp() } }.padding(bottom = Space.XS)) {
+      Box(Modifier.width(side))
       shown.forEach { date -> DayHead(date, date == today) }
     }
-    Row(modifier = Modifier.fillMaxWidth().height(sectionHeight * rows)) {
-      Column(modifier = Modifier.width(38.dp)) {
-        (1..rows).forEach { row -> SectionHead(row, slots.firstOrNull { it.number == row }?.start) }
+    Row(modifier = Modifier.fillMaxWidth().height(section * rows)) {
+      Column(modifier = Modifier.width(side)) {
+        (1..rows).forEach { row -> SectionHead(row, slots.firstOrNull { it.number == row }?.start, section) }
       }
       shown.forEach { date ->
-        Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.5.dp)) {
+        val column = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.5.dp)
+        Box(modifier = if (date == today) column.background(band, Radii.paper) else column) {
           sideBySide(lessons[date].orEmpty() + off[date].orEmpty()).forEach { group ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
+              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, section, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { at -> onOpen(lesson, at) } }
             }
           }
         }
@@ -391,9 +449,13 @@ private fun RowScope.DayHead(
   date: LocalDate,
   today: Boolean,
 ) {
-  val ink = if (today) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft
-  Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(dayName(date), style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.Bold else FontWeight.Medium, color = ink)
+  val ink = if (today) LocalGlass.current.onPrimary else LocalGlass.current.inkSoft
+  val face = Modifier.weight(1f).padding(horizontal = 1.5.dp)
+  Column(
+    modifier = (if (today) face.background(MaterialTheme.colorScheme.primary, Radii.paper) else face).padding(vertical = Space.XS),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text(dayName(date).removePrefix("周"), style = MaterialTheme.typography.labelMedium, fontFamily = songti, fontWeight = FontWeight.Bold, color = ink)
     Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 14.sp, color = ink)
   }
 }
@@ -402,41 +464,60 @@ private fun RowScope.DayHead(
 private fun SectionHead(
   row: Int,
   start: String?,
+  section: Dp,
 ) {
-  Column(modifier = Modifier.fillMaxWidth().height(sectionHeight), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+  Column(modifier = Modifier.fillMaxWidth().height(section), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
     Text("$row", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink)
-    if (start != null) Text(start, fontSize = 11.sp, lineHeight = 14.sp, color = LocalGlass.current.inkSoft)
+    if (start != null) Text(start, fontSize = 9.sp, lineHeight = 12.sp, color = LocalGlass.current.inkSoft, maxLines = 1)
   }
 }
 
-private val dayTints = listOf(0xFFF9C6D9, 0xFFDCD2F7, 0xFFFFDCC4, 0xFFCBE9DA, 0xFFCADFF7, 0xFFF8E6B0).map(::Color)
-private val nightTints = listOf(0xFF6B2F4C, 0xFF453A70, 0xFF6B4530, 0xFF2C5747, 0xFF2D4A6B, 0xFF5E5024).map(::Color)
+private val numbers = 30.dp
+
+// Blue, rose, leaf, lilac, sand and sea: the cell, the edge along its top, and the cell after dark.
+private val dayTints = listOf(0xFFD6E1EE, 0xFFEED6DB, 0xFFDBEDD4, 0xFFDFD6EF, 0xFFECDFD3, 0xFFD5E9EE).map(::Color)
+private val tintEdges = listOf(0xFF7FA3C8, 0xFFC4808F, 0xFF8FBF7E, 0xFF9A84C9, 0xFFBE9B80, 0xFF7FB5C2).map(::Color)
+private val nightTints = listOf(0xFF3E4F63, 0xFF63404A, 0xFF46603F, 0xFF4E4068, 0xFF5E4D41, 0xFF385863).map(::Color)
 
 @Composable
 private fun RowScope.LessonCell(
   lesson: Lesson,
   covers: IntRange,
+  section: Dp,
   tint: Int,
   off: Boolean,
-  onClick: () -> Unit,
+  onClick: (GrowFrom) -> Unit,
 ) {
   val tints = if (isSystemInDarkTheme()) nightTints else dayTints
+  val first =
+    when (PinkieSkin.light) {
+      Light.Folio -> 0
+      Light.Mist -> 3
+      Light.Pine -> 5
+      Light.Iris -> 1
+    }
+  val at = (tint.coerceAtLeast(0) + first) % tints.size
+  val ink = LocalGlass.current.ink
   val line = if (off) TextDecoration.LineThrough else null
   Column(
     modifier =
       Modifier
         .weight(1f)
-        .offset(y = sectionHeight * (covers.first - 1))
-        .height(sectionHeight * (covers.last - covers.first + 1))
+        .offset(y = section * (covers.first - 1))
+        .height(section * (covers.last - covers.first + 1))
         .padding(vertical = 1.5.dp)
         .alpha(if (off) 0.45f else 1f)
-        .clip(RoundedCornerShape(12.dp))
-        .background(tints[tint % tints.size])
-        .clickable(onClick = onClick)
+        .letterEntry(onClick)
+        .clip(RoundedCornerShape(3.dp))
+        .background(tints[at])
+        .drawBehind { drawRect(tintEdges[at], size = size.copy(height = 2.dp.toPx())) }
         .padding(horizontal = 5.dp, vertical = 6.dp),
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    Text(lesson.course.name, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textDecoration = line, maxLines = if (covers.first == covers.last) 2 else 4, overflow = TextOverflow.Ellipsis)
-    Text(lesson.room, fontSize = 11.sp, lineHeight = 14.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
+    Text(lesson.course.name, color = ink, fontFamily = songti, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, textDecoration = line, maxLines = if (covers.first == covers.last) 2 else 4, overflow = TextOverflow.Ellipsis)
+    // With large text a column is narrower than "教三-201", and line breaking keeps "-201" with the
+    // character before it: let it break after the hyphen instead of inside the number.
+    val room = if (LocalDensity.current.fontScale > 1.1f) lesson.room.replace("-", "-\u200B") else lesson.room
+    Text(room, color = ink.copy(alpha = 0.82f), fontSize = 11.sp, lineHeight = 14.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
   }
 }
