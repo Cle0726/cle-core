@@ -520,10 +520,8 @@ private fun Messages(
                 ?.mapNotNull { it.text }
                 ?.joinToString("\n")
                 ?.trim()
-            // Wrapped whether or not the words are here yet, so the slot keeps its place as they arrive.
-            RoomReply(text.orEmpty()) { shown ->
-              ReplySlot(shown.takeIf { text != null }, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
-            }
+            // One slot whether or not the words are here yet, so it keeps its place as they arrive.
+            ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
           } else {
             when (item) {
               is ChatTimelineItem.Message -> {
@@ -707,7 +705,7 @@ private fun MessageRow(
     }
 
     else -> {
-      RoomReply(text) { shown -> PinkieText(shown, streaming = false, pictures = pictures) }
+      PinkieText(text, streaming = false, pictures = pictures)
     }
   }
 }
@@ -800,7 +798,8 @@ internal fun ReplyWords(
     verticalArrangement = Arrangement.spacedBy(Space.S),
   ) {
     CompositionLocalProvider(LocalChatPaper provides ChatPaper(code, colors.ink, wine)) {
-      if (text.isNotEmpty()) SelectionContainer { ChatMarkdown(text, textColor = colors.ink, isStreaming = streaming) }
+      // Links into side chats are settled here, where the words are drawn, so a list that arrives late still turns them on.
+      if (text.isNotEmpty()) RoomReply(text) { shown -> SelectionContainer { ChatMarkdown(shown, textColor = colors.ink, isStreaming = streaming) } }
       pictures.forEach { Picture(it) }
     }
   }
