@@ -129,6 +129,7 @@ function collectLayoutIssues() {
     return `${el.localName}${el.id ? `#${el.id}` : ""}${cls ? `.${cls}` : ""}${label ? `[${label}]` : ""}${host}`;
   };
   const shown = (el) => {
+    if (el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true })) return false;
     const style = cs(el);
     if (style.visibility !== "visible" || style.display === "none") return false;
     let opacity = 1;
@@ -317,6 +318,180 @@ function collectLayoutIssues() {
   return issues;
 }
 
+// Floating layers (menus, popovers, cards, drawers) with their own defects.
+function probeLayers() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  window.__auditLayerSeq ||= 0;
+  const up = (el) => el.parentElement || el.getRootNode()?.host || null;
+  const holds = (a, b) => {
+    for (let x = b; x; x = up(x)) if (x === a) return true;
+    return false;
+  };
+  const describe = (el) => {
+    if (!el) return "(nothing)";
+    const cls = [...el.classList].slice(0, 2).join(".");
+    const label = (el.getAttribute("aria-label") || "").trim().slice(0, 14);
+    return `${el.localName}${el.id ? `#${el.id}` : ""}${cls ? `.${cls}` : ""}${label ? `[${label}]` : ""}`;
+  };
+  const layers = [];
+  for (const el of document.querySelectorAll("body *")) {
+    const style = getComputedStyle(el);
+    const floating = style.position === "fixed" || style.position === "absolute";
+    const role = el.getAttribute("role");
+    if (!floating && !(role === "dialog" || role === "menu" || role === "listbox")) continue;
+    if (floating && style.zIndex === "auto" && !role) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 80 || r.height < 36 || r.bottom <= 0 || r.right <= 0 || r.top >= vh || r.left >= vw) continue;
+    if (el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })) continue;
+    let opacity = 1;
+    for (let x = el; x; x = up(x)) opacity *= Number(getComputedStyle(x).opacity);
+    if (opacity < 0.1 || style.pointerEvents === "none") continue;
+    if (layers.some((other) => holds(other.el, el))) continue;
+    el.dataset.auditLayer ||= String(++window.__auditLayerSeq);
+    layers.push({ el, r, style });
+  }
+  const input = document.querySelector(".agent-chat__composer-combobox textarea");
+  const box = input?.getBoundingClientRect();
+  return layers.map(({ el, r, style }) => {
+    const faults = [];
+    if (r.right > vw + 3 || r.left < -3 || r.bottom > vh + 3 || r.top < -3)
+      faults.push(["layer-outside-window", `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} in ${vw}x${vh}`]);
+    for (let x = el; x && style.position !== "fixed"; x = up(x)) {
+      const parent = up(x);
+      if (!parent || parent === document.body) break;
+      const s = getComputedStyle(parent);
+      if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+        const c = parent.getBoundingClientRect();
+        if ((s.overflowX !== "auto" && s.overflowX !== "scroll" && (r.left < c.left - 3 || r.right > c.right + 3)) ||
+            (s.overflowY !== "auto" && s.overflowY !== "scroll" && (r.top < c.top - 3 || r.bottom > c.bottom + 3))) {
+          faults.push(["layer-clipped-by", describe(parent)]);
+          break;
+        }
+      }
+      if (getComputedStyle(x).position === "fixed") break;
+    }
+    const covering = new Map();
+    for (const px of [0.06, 0.5, 0.94]) {
+      for (const py of [0.08, 0.5, 0.92]) {
+        const x = r.left + r.width * px;
+        const y = r.top + r.height * py;
+        if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+        const top = document.elementFromPoint(x, y);
+        if (!top || holds(el, top) || holds(top, el)) continue;
+        let host = top;
+        while (up(host) && !holds(up(host), el)) host = up(host);
+        covering.set(describe(host), (covering.get(describe(host)) || 0) + 1);
+      }
+    }
+    for (const [who, points] of covering) faults.push(["layer-covered-by", `${who} (${points}/9)`]);
+    if (box && !holds(el, input) && !holds(input, el)) {
+      const w = Math.min(r.right, box.right) - Math.max(r.left, box.left);
+      const h = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+      if (w > 12 && h > 12 && !/backdrop|mask|splash|transition/.test(el.className))
+        faults.push(["layer-over-input", `${Math.round(w)}x${Math.round(h)}`]);
+    }
+    return { id: el.dataset.auditLayer, name: describe(el), z: style.zIndex, faults };
+  });
+}
+
+function tagTriggers(composerOnly) {
+  const COMPOSER = ".agent-chat__composer-shell, .agent-chat__input, .agent-chat__composer-controls, .agent-chat__composer-meta, .pk-eng-controls__left, .pk-eng-controls__right";
+  const all = [...document.querySelectorAll(
+    '[aria-haspopup]:not([aria-haspopup="false"]), summary, button[aria-expanded="false"], .pk-eng-chip, .chat-controls__inline-select-trigger, ' +
+      ".agent-chat__input button, .agent-chat__composer-controls button, .agent-chat__composer-meta button",
+  )];
+  const rank = (el) => (el.closest(COMPOSER) ? 0 : 1);
+  all.sort((a, b) => rank(a) - rank(b));
+  const names = new Set();
+  const found = [];
+  document.querySelectorAll("[data-audit-trigger]").forEach((el) => el.removeAttribute("data-audit-trigger"));
+  for (const el of all) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || el.disabled) continue;
+    if (el.matches(".chat-send-btn, .chat-send-btn--stop, [type=submit]")) continue;
+    if (el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })) continue;
+    if (composerOnly && rank(el) !== 0) continue;
+    const label = `${el.localName}.${[...el.classList].slice(0, 2).join(".")}[${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 14)}]`;
+    if (names.has(label)) continue;
+    names.add(label);
+    el.setAttribute("data-audit-trigger", String(found.length));
+    found.push({ label, composer: rank(el) === 0 });
+    if (found.length >= 28) break;
+  }
+  return found;
+}
+
+async function exploreLayers(page, { emit, composerOnly, pairs }) {
+  const triggers = await page.evaluate(tagTriggers, composerOnly);
+  const click = async (i) => {
+    try {
+      await page.locator(`[data-audit-trigger="${i}"]`).click({ timeout: 1200 });
+      return null;
+    } catch (error) {
+      const why = String(error.message).match(/<[^>]*>[^\n]{0,60}intercepts pointer events/);
+      return why ? why[0] : "not clickable";
+    }
+  };
+  const layersNow = () => page.evaluate(probeLayers).catch(() => []);
+  const close = async (baseIds) => {
+    const left = async () => (await layersNow()).filter((l) => !baseIds.has(l.id));
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForTimeout(180);
+    const afterEsc = await left();
+    if (!afterEsc.length) return { afterEsc, afterOutside: [] };
+    const vp = page.viewportSize();
+    await page.mouse.click(Math.round(vp.width * 0.55), 90).catch(() => {});
+    await page.waitForTimeout(180);
+    return { afterEsc, afterOutside: await left() };
+  };
+  const opens = [];
+  for (let i = 0; i < triggers.length; i += 1) {
+    const base = await layersNow();
+    const baseIds = new Set(base.map((l) => l.id));
+    const blocked = await click(i);
+    if (blocked) {
+      if (blocked !== "not clickable") emit("trigger-blocked", triggers[i].label, blocked);
+      continue;
+    }
+    await page.waitForTimeout(380);
+    const fresh = (await layersNow()).filter((l) => !baseIds.has(l.id));
+    for (const layer of fresh) for (const [kind, detail] of layer.faults) emit(kind, `${triggers[i].label} -> ${layer.name}`, detail);
+    await emit.layout(`open:${triggers[i].label}`);
+    const { afterEsc, afterOutside } = await close(baseIds);
+    for (const layer of afterEsc) emit("stays-open-after-esc", `${triggers[i].label} -> ${layer.name}`, "");
+    for (const layer of afterOutside) emit("stays-open-after-outside-click", `${triggers[i].label} -> ${layer.name}`, "");
+    if (afterOutside.length) {
+      await click(i);
+      await page.waitForTimeout(150);
+    }
+    if (fresh.length && triggers[i].composer) opens.push(i);
+  }
+  if (!pairs) return;
+  // Open one composer layer, then click another composer button: the first must go away.
+  for (const first of opens) {
+    for (const second of opens) {
+      if (first === second) continue;
+      const baseIds = new Set((await layersNow()).map((l) => l.id));
+      if (await click(first)) continue;
+      await page.waitForTimeout(300);
+      const firstIds = (await layersNow()).filter((l) => !baseIds.has(l.id));
+      const blocked = await click(second);
+      if (blocked) {
+        if (blocked !== "not clickable") emit("second-trigger-blocked", `${triggers[first].label} then ${triggers[second].label}`, blocked);
+      } else {
+        await page.waitForTimeout(320);
+        const now = await layersNow();
+        const stay = firstIds.filter((l) => now.some((n) => n.id === l.id));
+        const added = now.filter((l) => !baseIds.has(l.id) && !firstIds.some((f) => f.id === l.id));
+        if (stay.length && added.length)
+          emit("two-layers-open", `${triggers[first].label} then ${triggers[second].label}`, `${stay[0].name} + ${added[0].name}`);
+      }
+      await close(baseIds);
+    }
+  }
+}
+
 async function runAudit(page, { name, width, theme, broken = false }) {
   const seen = new Set();
   const report = async (state, size) => {
@@ -333,46 +508,16 @@ async function runAudit(page, { name, width, theme, broken = false }) {
   const size = () => `${page.viewportSize().width}x${page.viewportSize().height}`;
   await report("base", size());
   if (theme !== "light" || broken) return;
-  // Open each popup trigger once and measure what it opens.
-  const triggers = await page.evaluate(() => {
-    const found = [];
-    const names = new Set();
-    for (const el of document.querySelectorAll(
-      '[aria-haspopup]:not([aria-haspopup="false"]), summary, button[aria-expanded="false"], .pk-eng-chip, .chat-controls__inline-select-trigger',
-    )) {
-      const r = el.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || el.disabled) continue;
-      const label = `${el.localName}.${[...el.classList].slice(0, 2).join(".")}[${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 14)}]`;
-      if (names.has(label)) continue;
-      names.add(label);
-      el.setAttribute("data-audit-trigger", String(found.length));
-      found.push(label);
-      if (found.length >= 24) break;
-    }
-    return found;
-  });
-  for (let i = 0; i < triggers.length; i += 1) {
-    const opened = await page
-      .evaluate((index) => {
-        const el = document.querySelector(`[data-audit-trigger="${index}"]`);
-        if (!el) return false;
-        el.click();
-        return true;
-      }, i)
-      .catch(() => false);
-    if (!opened) continue;
-    await page.waitForTimeout(350);
-    await report(`open:${triggers[i]}`, size()).catch(() => {});
-    await page.keyboard.press("Escape").catch(() => {});
-    await page.waitForTimeout(150);
-    await page
-      .evaluate((index) => {
-        const el = document.querySelector(`[data-audit-trigger="${index}"]`);
-        if (el && (el.getAttribute("aria-expanded") === "true" || el.closest("details[open]"))) el.click();
-      }, i)
-      .catch(() => {});
-    await page.waitForTimeout(100);
-  }
+  const logged = new Set();
+  const emit = (kind, a, b) => {
+    const id = `${kind}|${a}|${b}|${size()}`;
+    if (logged.has(id)) return;
+    logged.add(id);
+    console.log(`AUDIT ${JSON.stringify({ s: name, size: size(), theme, state: "layers", broken, k: kind, a, b })}`);
+  };
+  emit.layout = (state) => report(state, size()).catch(() => {});
+  const pairs = process.env.PINKIE_AUDIT_PAIRS === "1";
+  await exploreLayers(page, { emit, composerOnly: false, pairs: pairs && width === 1440 });
   if (width !== 1440) return;
   for (const next of [
     [1100, 900],
@@ -383,6 +528,7 @@ async function runAudit(page, { name, width, theme, broken = false }) {
     await page.setViewportSize({ width: next[0], height: next[1] });
     await page.waitForTimeout(450);
     await report(`size:${next.join("x")}`, size()).catch(() => {});
+    if (next[0] === 900 || next[0] === 760) await exploreLayers(page, { emit, composerOnly: true, pairs: false });
   }
 }
 
@@ -576,13 +722,20 @@ export async function runMetreAudit(shard, shards) {
       const child = spawn(
         process.execPath,
         ["--import", "tsx", path.join(here, file), "--out", path.join(output, "cells", file)],
-        { env: { ...process.env, PINKIE_LAYOUT_AUDIT: "1" }, stdio: ["ignore", "pipe", "pipe"] },
+        {
+          env: {
+            ...process.env,
+            PINKIE_LAYOUT_AUDIT: "1",
+            PINKIE_AUDIT_PAIRS: /k6-metre-(chat|engine-menu|keys|suggest)\.mjs$/.test(file) ? "1" : "",
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
       );
       let out = "";
       let err = "";
       child.stdout.on("data", (data) => (out += data));
       child.stderr.on("data", (data) => (err += data));
-      const timer = setTimeout(() => child.kill("SIGKILL"), 8 * 60_000);
+      const timer = setTimeout(() => child.kill("SIGKILL"), 14 * 60_000);
       child.on("close", (code) => {
         clearTimeout(timer);
         for (const line of out.split("\n")) {
