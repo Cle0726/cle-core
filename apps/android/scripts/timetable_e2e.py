@@ -65,6 +65,7 @@ def wait(match, seconds=40):
         time.sleep(1)
     shot('failed')
     print('on the page:', [label(n) for n in nodes() if label(n)])
+    print('ping:', sh('ping', '-c', '1', '-W', '2', '10.0.2.2', check=False)[-300:])
     print(adb('logcat', '-d', '-t', '200', '*:W', check=False)[-6000:])
     raise SystemExit(f'did not appear: {match}')
 
@@ -122,6 +123,21 @@ def look():
     sh('cmd', 'jobscheduler', 'run', '-f', APP, '41001')
 
 
+def online():
+    # The emulator now and then has no route to this machine, at start or for minutes later; a page opened then
+    # fails with ERR_ADDRESS_UNREACHABLE and trying it again in the app does not help. Switch Wi-Fi off and on.
+    for _ in range(3):
+        end = time.time() + 30
+        while time.time() < end:
+            if 'bytes from' in sh('ping', '-c', '1', '-W', '2', '10.0.2.2', check=False):
+                return
+            time.sleep(2)
+        print('no route to this machine:', sh('ip', 'route', 'show', 'table', 'all', check=False)[:1500], flush=True)
+        sh('svc', 'wifi', 'disable', check=False)
+        sh('svc', 'wifi', 'enable', check=False)
+    raise SystemExit('the emulator has no network')
+
+
 def as_root():
     adb('root', check=False)
     time.sleep(3)
@@ -143,13 +159,13 @@ def enter(site):
 
 
 def go_to(site):
+    online()
     enter(site)
-    # The emulator is now and then without a network for a while after it starts.
     for _ in range(4):
         time.sleep(3)
         if not any(label(n) == '网页打不开' for n in nodes()):
             return
-        time.sleep(10)
+        online()
         press('^重试$')
 
 
@@ -163,6 +179,7 @@ sh('settings', 'put', 'global', 'auto_time', '0')
 sh('settings', 'put', 'global', 'auto_time_zone', '0')
 sh('cmd', 'alarm', 'set-timezone', 'Asia/Shanghai')
 set_clock('030106302027.00')  # a Monday
+online()
 
 open_timetable()
 wait('^从学校导入$', 60)
@@ -508,5 +525,6 @@ shot('11-new-class-night')
 
 sh('cmd', 'connectivity', 'airplane-mode', 'disable')
 time.sleep(10)
+online()
 another_school()
 print('all passed')

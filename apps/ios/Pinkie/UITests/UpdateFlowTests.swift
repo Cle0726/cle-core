@@ -89,7 +89,16 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertFalse(page.exists, "面板没有收起")
 
         // Put off stays off, also after a restart.
-        self.app.buttons["以后再说"].tap()
+        // The sheet's buttons leave the tree before it has finished closing, and a slow Mac drops a tap made
+        // then: the card and its button are still there, untouched, afterwards. Say so and tap once more.
+        let putOff = self.app.buttons["以后再说"]
+        let free = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: putOff)
+        XCTAssertEqual(XCTWaiter().wait(for: [free], timeout: 10), .completed, "提醒上的按键点不到")
+        putOff.tap()
+        if !title.waitForNonExistence(timeout: 5) {
+            print("put off: the first tap was lost while the sheet was closing")
+            putOff.tap()
+        }
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         self.shot("2-put-off")
         self.launch(reset: false)

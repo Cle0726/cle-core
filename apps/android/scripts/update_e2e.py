@@ -30,7 +30,7 @@ PREFS = f'{DATA}/shared_prefs/pinkie.update.xml'
 CERT = (packages / 'cert.txt').read_text().strip()
 NOTES = ['首页和聊天更顺手', '课表会自己刷新', '修好了几处闪退']
 SAID = 'before-the-update'
-COMPOSER = '(和碧琪聊聊…|让 Pinkie 做点什么)'
+COMPOSER = '(和 Pinkie 聊聊…|让 Pinkie 做点什么)'
 
 release = pathlib.Path(tempfile.mkdtemp())
 stand = stand_in.Stand(release)
