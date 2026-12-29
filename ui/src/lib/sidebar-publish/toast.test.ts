@@ -48,6 +48,26 @@ describe("native sidebar toast publisher", () => {
     expect(node()?.classList.contains("laolao-toast--show")).toBe(false);
   });
 
+  it("never shows an expired notice when a hidden window paints again", () => {
+    let paint: FrameRequestCallback | undefined;
+    const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      paint = callback;
+      return 7;
+    });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      if (id === 7) {
+        paint = undefined;
+      }
+    });
+    dispose = installSidebarToast(window);
+    event("会话列表暂未刷新：网关超时");
+    vi.advanceTimersByTime(2600);
+    paint?.(0);
+    expect(node()?.classList.contains("laolao-toast--show")).toBe(false);
+    request.mockRestore();
+    cancel.mockRestore();
+  });
+
   it("ignores invalid event messages and releases its own publication and node", () => {
     dispose = installSidebarToast(window);
     event(undefined);
