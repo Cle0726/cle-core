@@ -3,12 +3,12 @@
 // Run with:
 //   SHOTS_MODE=pinkie node --import tsx tools/pr-shots/k6-power-settings.mjs --out shots
 //
-// K6 migration (M6-2) moves `laolao-power-settings.js` + `laolao-power-settings.css`
+// K6 migration (M6-2) moved `laolao-power-settings.js` + `laolao-power-settings.css`
 // into cle-core (`ui/src/pages/config/power-settings-boot.ts` +
-// `ui/src/styles/power-settings.css`). To prove the native port is what renders,
-// `page.route` stubs ONLY `**/laolao-power-settings.js*` -> 200 empty
-// `text/javascript` and `**/laolao-power-settings.css*` -> 200 empty `text/css`.
-// No other injection is blocked.
+// `ui/src/styles/power-settings.css`), and Pinkie no longer ships the two files.
+// The script proves the native panel renders and nothing asks for the old pair;
+// `page.route` still answers either path with an empty body, so a leftover tag
+// could not quietly paint the panel.
 
 import { captureShots } from "./lib.mjs";
 
@@ -96,6 +96,8 @@ async function setup({ page }) {
         isOpen: window[powerKey].isOpen === true,
         levels: root ? root.querySelectorAll(".pinkie-power__level").length : 0,
         cards: root ? root.querySelectorAll(".pinkie-power__card").length : 0,
+        switches: root ? root.querySelectorAll('[role="switch"]').length : 0,
+        moreHidden: root?.querySelector("#pinkie-power-more")?.hidden === true,
         hasPanelRule: selectors.some((s) => /#pinkie-power(?![-\w])/.test(s)),
         hasEntryRule: selectors.some((s) => /#pinkie-power-entry(?![-\w])/.test(s)),
       };
@@ -112,8 +114,11 @@ async function setup({ page }) {
   if (state.levels !== 3) {
     throw new Error(`expected 3 .pinkie-power__level buttons, got ${state.levels}`);
   }
-  if (state.cards !== 5) {
-    throw new Error(`expected 5 .pinkie-power__card elements, got ${state.cards}`);
+  if (state.cards !== 4) {
+    throw new Error(`expected 4 .pinkie-power__card elements, got ${state.cards}`);
+  }
+  if (state.switches !== 1 || !state.moreHidden) {
+    throw new Error("expected the 轻量模式 switch and 「更多设置」 folded");
   }
   if (!state.hasPanelRule) {
     throw new Error("cle-core stylesheet is missing #pinkie-power rules");
@@ -121,11 +126,10 @@ async function setup({ page }) {
   if (!state.hasEntryRule) {
     throw new Error("cle-core stylesheet is missing #pinkie-power-entry rules");
   }
-  if (interceptedJs < 1) {
-    throw new Error("laolao-power-settings.js was never requested/intercepted");
-  }
-  if (interceptedCss < 1) {
-    throw new Error("laolao-power-settings.css was never requested/intercepted");
+  if (interceptedJs || interceptedCss) {
+    throw new Error(
+      `the retired laolao-power-settings files were requested (js ${interceptedJs}, css ${interceptedCss})`,
+    );
   }
 }
 

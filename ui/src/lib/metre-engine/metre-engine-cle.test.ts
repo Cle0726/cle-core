@@ -105,3 +105,34 @@ it("keeps the thinking animation with 减少动效 on", async () => {
   document.documentElement.removeAttribute("data-pinkie-reduce-motion");
   vi.unstubAllGlobals();
 });
+
+it("shows the live signature once it loads, without waiting for another event", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+  const set = vi.fn();
+  let resolve!: (space: { dispose: () => void; set: typeof set }) => void;
+  const line = createCleLine({
+    doc: document,
+    win: window,
+    createSpace: () =>
+      new Promise<{ dispose: () => void; set: typeof set }>((done) => {
+        resolve = done;
+      }),
+  });
+  const el = document.createElement("div");
+  el.innerHTML = '<span class="cle-glyph"></span>';
+  document.body.append(el);
+  line.paint(el, {
+    status: "running",
+    items: [{ id: "1", kind: "command", command: "npm test" }],
+    changes: [],
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(el.querySelector(".cle-glyph--static")).not.toBeNull();
+  resolve({ set, dispose: vi.fn() });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(el.querySelector(".cle-glyph--live")).not.toBeNull();
+  expect(set).toHaveBeenCalledWith("test");
+  line.drop();
+  el.remove();
+});

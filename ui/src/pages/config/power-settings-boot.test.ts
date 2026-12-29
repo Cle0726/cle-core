@@ -413,6 +413,75 @@ describe("installPowerSettings: native mount and API surface", () => {
   });
 });
 
+describe("installPowerSettings: 轻量模式 and folded rows", () => {
+  function makeLite() {
+    const lite = {
+      on: false,
+      set: vi.fn((value: boolean): void => {
+        lite.on = value;
+      }),
+    };
+    return lite;
+  }
+
+  it("folds everything but the everyday rows behind 更多设置", () => {
+    const root = makeRoot({ tuning: makeTuning() });
+    install(root);
+    root[POWER_KEY]?.open();
+    const more = sheet()!.querySelector<HTMLButtonElement>(".pinkie-power__more")!;
+    const folded = sheet()!.querySelector<HTMLElement>("#pinkie-power-more")!;
+    expect(folded.hidden).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(folded.querySelectorAll(".pinkie-power__card")).toHaveLength(POWER_GROUPS.length - 1);
+    more.click();
+    expect(folded.hidden).toBe(false);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("switches 轻量模式 and greys out the ambience row while it is on", () => {
+    const lite = makeLite();
+    const root = makeRoot({ tuning: makeTuning() });
+    root.Pinkie = { lite };
+    install(root);
+    root[POWER_KEY]?.open();
+    const toggle = sheet()!.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    const ambience = [...sheet()!.querySelectorAll<HTMLElement>(".pinkie-power__row")].find((row) =>
+      row.textContent?.includes("聊天背景氛围"),
+    )!;
+    const radios = () => [...ambience.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(radios().every((radio) => !radio.disabled)).toBe(true);
+
+    toggle.click();
+    expect(lite.set).toHaveBeenLastCalledWith(true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(radios().every((radio) => radio.disabled)).toBe(true);
+
+    sheet()!.querySelector<HTMLButtonElement>(".pinkie-power__reset")!.click();
+    expect(lite.set).toHaveBeenLastCalledWith(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("wears 碧琪's marks: a small avatar and one, two, three stars on the levels", () => {
+    const root = makeRoot({ tuning: makeTuning() });
+    install(root);
+    root[POWER_KEY]?.open();
+    const avatar = sheet()!.querySelector<HTMLImageElement>(".pinkie-power__avatar")!;
+    expect(avatar.getAttribute("src")).toBe("/laolao-mode-chat-sm.png");
+    expect(avatar.alt).toBe("");
+    const stars = [...sheet()!.querySelectorAll("[data-level] .pinkie-power__stars")];
+    expect(stars.map((node) => node.children.length)).toEqual([1, 2, 3]);
+    expect(stars.every((node) => node.getAttribute("aria-hidden") === "true")).toBe(true);
+  });
+
+  it("shows no switch when the page has no 轻量模式", () => {
+    const root = makeRoot({ tuning: makeTuning() });
+    install(root);
+    root[POWER_KEY]?.open();
+    expect(sheet()!.querySelector('[role="switch"]')).toBeNull();
+  });
+});
+
 describe("installPowerSettings: summary", () => {
   it("summary() mirrors powerSummary for the current level and overrides", () => {
     const tuning = makeTuning();
