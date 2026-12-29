@@ -8,8 +8,9 @@ import { PINKIE_ICONS } from "./pinkie-icons.ts";
 // laolao-page-tools.js. Names, paths, glyph ordering and classes are significant.
 describe("Product icon parity", () => {
   it("matches the ordered names and exact markup for all nine animated glyphs", () => {
-    const glyphs = PINKIE_ICONS.names.map((name) => [name, PINKIE_ICONS.markup(name)]);
-    expect(glyphs).toHaveLength(9);
+    // The rail-entry marks come after the nine migrated ones and have their own shape test.
+    expect(PINKIE_ICONS.names).toHaveLength(12);
+    const glyphs = PINKIE_ICONS.names.slice(0, 9).map((name) => [name, PINKIE_ICONS.markup(name)]);
     expect(createHash("sha256").update(JSON.stringify(glyphs)).digest("hex")).toBe(
       "631eef8a7ed7ba29d5ccdd8f49ec0aefd737a20685282f33d4c32c1033df8b76",
     );

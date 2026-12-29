@@ -78,6 +78,7 @@ const allowedAttrs = [
   "data-file-line",
   "data-file-path",
   "data-file-short",
+  "data-session-key",
   "type",
   "aria-label",
 ];
@@ -412,12 +413,23 @@ export type MarkdownRenderOptions = {
   fileLinks?: boolean;
   /** 聊天正文里把绝对路径链接的文字缩成文件名（文档预览保持原文）。 */
   shortFileLinks?: boolean;
+  /** `@「标题」` labels to draw as conversation reference chips. */
+  mentions?: readonly MarkdownMention[];
+};
+
+export type MarkdownMention = {
+  /** Exactly as typed, such as `@「旅行计划」`. */
+  label: string;
+  title: string;
+  /** Opens that conversation when set. */
+  sessionKey?: string;
 };
 
 type MarkdownRenderEnv = {
   codeBlockChrome: MarkdownCodeBlockChrome;
   fileLinks: boolean;
   shortFileLinks: boolean;
+  mentions: readonly MarkdownMention[];
 };
 
 // CJK character ranges for URL boundary detection (RFC 3986: CJK is not valid in raw URLs).
@@ -453,6 +465,7 @@ function normalizeMarkdownRenderOptions(options: MarkdownRenderOptions = {}): Ma
     codeBlockChrome: options.codeBlockChrome ?? "copy",
     fileLinks: options.fileLinks ?? false,
     shortFileLinks: options.shortFileLinks ?? false,
+    mentions: options.mentions ?? [],
   };
 }
 
@@ -970,6 +983,39 @@ function pkMathEscape(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+// An @-mentioned conversation shows as one chip. Matched on the source text, before
+// any other rule, so a title with `*`, `[` or backticks stays in one piece.
+md.inline.ruler.before("escape", "pk_mention", (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x40 /* @ */) {
+    return false;
+  }
+  const mentions = (state.env as Partial<MarkdownRenderEnv> | undefined)?.mentions;
+  const mention = mentions?.find((item) => state.src.startsWith(item.label, state.pos));
+  if (!mention) {
+    return false;
+  }
+  if (!silent) {
+    const tag = mention.sessionKey ? "button" : "span";
+    const open = state.push("mention_ref_open", tag, 1);
+    open.attrSet("class", "pinkie-mention-ref");
+    if (mention.sessionKey) {
+      open.attrSet("type", "button");
+      open.attrSet("data-session-key", mention.sessionKey);
+      open.attrSet("title", `打开会话「${mention.title}」`);
+    } else {
+      open.attrSet("title", `引用的会话「${mention.title}」`);
+    }
+    // Its own token type keeps file links and linkify out of the title.
+    state.push("mention_ref_name", "", 0).content = mention.label.slice(2, -1);
+    state.push("mention_ref_close", tag, -1);
+  }
+  state.pos += mention.label.length;
+  return true;
+});
+
+md.renderer.rules.mention_ref_name = (tokens, idx) =>
+  `<span class="pinkie-mention-ref__name">${escapeHtml(tokens[idx].content)}</span>`;
 
 md.inline.ruler.before("escape", "pk_math", (state, silent) => {
   const src = state.src;
@@ -1665,7 +1711,8 @@ export function toSanitizedMarkdownHtml(
   }
   installHooks();
   const renderInput = isMarkdownBlockArtText(rawInput) ? rawInput : input;
-  const cacheKey = `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderOptions.shortFileLinks}\0${renderInput}`;
+  const mentionKey = renderOptions.mentions.length ? JSON.stringify(renderOptions.mentions) : "";
+  const cacheKey = `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderOptions.shortFileLinks}\0${mentionKey}\0${renderInput}`;
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
     const cached = getCachedMarkdown(cacheKey);
     if (cached !== null) {

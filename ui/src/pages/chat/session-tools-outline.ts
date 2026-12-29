@@ -3,6 +3,7 @@
  * in the top bar once a session has 6+ questions, the outline panel listing
  * them, and jumping between questions (Alt+↑ / Alt+↓, wired in the boot).
  */
+import { stripMentionRefs } from "../../../../src/shared/chat-mention-refs.js";
 import {
   clip,
   INTERNAL,
@@ -93,7 +94,7 @@ export function createSessionOutline(kit: SessionToolsKit): SessionOutline {
         "",
       );
       row.append(
-        kit.el("span", "pinkie-outline__text", clip(textOf(item), 30)),
+        kit.el("span", "pinkie-outline__text", clip(stripMentionRefs(textOf(item)), 30)),
         kit.el("time", "pinkie-outline__time", outlineTimeLabel(item.timestamp)),
       );
       const li = kit.el("li");

@@ -1326,3 +1326,32 @@ describe("toStreamingMarkdownParts", () => {
     expect(host.querySelector("table")).toBe(table);
   });
 });
+
+describe("@-mentioned conversation chips", () => {
+  const mentions = [
+    { label: "@「旅行*计划*」", title: "旅行*计划*", sessionKey: "agent:main:dashboard:trip" },
+    { label: "@「旧会话」", title: "旧会话" },
+  ];
+
+  it("draws each mention as one chip and keeps the title as written", () => {
+    const fragment = htmlFragment(
+      toSanitizedMarkdownHtml("@「旅行*计划*」 和 @「旧会话」 对一下", { mentions }),
+    );
+    const [open, old] = [...fragment.querySelectorAll<HTMLElement>(".pinkie-mention-ref")];
+    expect(open.tagName).toBe("BUTTON");
+    expect(open.dataset.sessionKey).toBe("agent:main:dashboard:trip");
+    expect(open.textContent).toBe("旅行*计划*");
+    expect(old.tagName).toBe("SPAN");
+    expect(old.textContent).toBe("旧会话");
+    expect(fragment.querySelector("em")).toBeNull();
+  });
+
+  it("leaves code and unmentioned text alone", () => {
+    const text = "`@「旧会话」` 和 @别人";
+    const fragment = htmlFragment(toSanitizedMarkdownHtml(text, { mentions }));
+    expect(fragment.querySelector(".pinkie-mention-ref")).toBeNull();
+    expect(fragment.querySelector("code")?.textContent).toBe("@「旧会话」");
+    const plain = htmlFragment(toSanitizedMarkdownHtml("@「旧会话」 你好"));
+    expect(plain.querySelector(".pinkie-mention-ref")).toBeNull();
+  });
+});

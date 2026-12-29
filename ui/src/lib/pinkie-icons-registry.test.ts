@@ -23,6 +23,33 @@ const glyphs = {
     'circle.pk-dot.pk-f[cx="12"]',
     'circle.pk-dot.pk-solid[cx="18"]',
   ],
+  "party-space": [
+    "g:not([class]) > path.pk-a",
+    "g:not([class]) > path[opacity]",
+    "g.pk-balloon > ellipse",
+    "g.pk-balloon > path",
+    "g.pk-balloon > path.pk-string",
+    "path.pk-spark.pk-a",
+  ],
+  roundtable: [
+    "g:not([class]) > path",
+    "g:not([class]) > path",
+    "g:not([class]) > path",
+    "g:not([class]) > path",
+    "circle[opacity]",
+    "g > path.pk-twinkle.pk-f",
+  ],
+  "power-tuning": [
+    "path",
+    "path",
+    'circle[cx="9"]',
+    "path",
+    "path",
+    'circle.pk-f[cx="15.2"]',
+    "path",
+    "path",
+    'circle[cx="10.6"]',
+  ],
 };
 
 describe("Pinkie icon registry", () => {

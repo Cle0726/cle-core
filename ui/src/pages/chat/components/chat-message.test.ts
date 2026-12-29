@@ -2,6 +2,10 @@
 
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  sessionMentionBlock,
+  sessionMentionLabel,
+} from "../../../../../src/shared/chat-mention-refs.js";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
 import { normalizeMessage } from "../../../lib/chat/message-normalizer.ts";
 import { setUiTimeFormatPreference } from "../../../lib/format.ts";
@@ -1160,6 +1164,40 @@ describe("grouped chat rendering", () => {
     expect(container.querySelectorAll(".chat-avatar.assistant")).toHaveLength(1);
     expect(container.querySelector(".chat-reading-indicator")).not.toBeNull();
     expect(container.querySelector(".chat-group-footer")).toBeNull();
+  });
+
+  it("shows an @-mentioned conversation without the excerpt and opens it", () => {
+    const label = sessionMentionLabel("旅行计划");
+    const key = "agent:main:dashboard:trip";
+    const block = sessionMentionBlock({ label, title: "旅行计划", excerpt: "用户：去杭州", key });
+    const message = {
+      role: "user",
+      content: [{ type: "text", text: `${label} 帮我对一下\n\n${block}` }],
+      timestamp: 1000,
+    };
+    const container = document.createElement("div");
+    renderGroupedMessage(container, message, "user", {});
+
+    const bubble = expectElement(container, ".chat-bubble", HTMLDivElement);
+    expect(bubble.textContent).not.toContain("去杭州");
+    expect(bubble.dataset.messageText).toBe(`${label} 帮我对一下`);
+    expect(markdownRenderMock).toHaveBeenLastCalledWith(
+      `${label} 帮我对一下`,
+      expect.objectContaining({ mentions: [{ label, title: "旅行计划", sessionKey: key }] }),
+    );
+
+    const chip = document.createElement("button");
+    chip.className = "pinkie-mention-ref";
+    chip.dataset.sessionKey = key;
+    bubble.append(chip);
+    const opened: unknown[] = [];
+    const listen = (event: Event) => opened.push((event as CustomEvent).detail);
+    window.addEventListener("pinkie:open-session-in-mode", listen);
+    document.body.append(container);
+    chip.click();
+    window.removeEventListener("pinkie:open-session-in-mode", listen);
+    container.remove();
+    expect(opened).toEqual([{ sessionKey: key }]);
   });
 
   it("renders configured local user names", () => {

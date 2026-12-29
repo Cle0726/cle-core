@@ -121,6 +121,7 @@ function libraryBounds(page: HTMLElement): void {
 
 export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLibraryHandle {
   const preview = createArtifactPreviewHelpers(ctx);
+  const inline = createArtifactPreviewHelpers(ctx);
   const win = window as SidebarWindow;
   let library: LibraryState | null = null;
 
@@ -386,7 +387,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
   return {
     openLibrary,
     closeLibrary,
-    openViewer: (id, options) => preview.openViewer(id, options),
+    openViewer: (id, options) => (options?.panel ? inline : preview).openViewer(id, options),
     getLibrary: () => {
       const current = library;
       return current
@@ -402,6 +403,7 @@ export function createArtifactLibraryView(ctx: ArtifactHostContext): ArtifactLib
     dispose: () => {
       closeLibrary();
       preview.dispose();
+      inline.dispose();
     },
   };
 }

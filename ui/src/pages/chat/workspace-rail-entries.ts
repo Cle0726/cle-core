@@ -11,8 +11,6 @@
  * the legacy rail ranks: browser, party, roundtable, power, regardless of
  * which entry mounts first.
  */
-import { normalizeBasePath } from "../../app-route-paths.ts";
-import { resolveControlUiBasePath } from "../../app/browser.ts";
 import {
   PARTY_ENTRY_ID,
   ROUNDTABLE_ENTRY_ID,
@@ -22,10 +20,7 @@ import {
   mountRoundtableEntry,
 } from "../../lib/entry-routes/index.ts";
 
-/** Shipped by super-pinkie `bundle.py` from `ui/assets/` into the control-ui root. */
-export const PARTY_ENTRY_ASSET = "laolao-party-avatar-v1.png";
 export const PARTY_ENTRY_STYLE_ID = "pinkie-party-entry-style";
-export const ROUNDTABLE_ENTRY_ASSET = "laolao-roundtable-entry-v2-clean.png";
 export const ROUNDTABLE_ENTRY_STYLE_ID = "pinkie-roundtable-entry-style";
 
 const WORKSPACE_RAIL_SELECTOR = ".chat-workspace-rail";
@@ -33,39 +28,24 @@ const WORKSPACE_RAIL_SELECTOR = ".chat-workspace-rail";
 type WorkspaceRailEntry = {
   id: string;
   styleId: string;
-  asset: string;
   styleText: () => string;
-  mount: (rail: Element, assetURL: string) => HTMLButtonElement;
+  mount: (rail: Element) => HTMLButtonElement;
 };
 
 const WORKSPACE_RAIL_ENTRIES: readonly WorkspaceRailEntry[] = [
   {
     id: PARTY_ENTRY_ID,
     styleId: PARTY_ENTRY_STYLE_ID,
-    asset: PARTY_ENTRY_ASSET,
     styleText: createPartyEntryStyleText,
     mount: mountPartyEntry,
   },
   {
     id: ROUNDTABLE_ENTRY_ID,
     styleId: ROUNDTABLE_ENTRY_STYLE_ID,
-    asset: ROUNDTABLE_ENTRY_ASSET,
     styleText: createRoundtableEntryStyleText,
     mount: mountRoundtableEntry,
   },
 ];
-
-/**
- * Runtime URL of a control-ui root asset (no Vite static import, the PNG is
- * not part of this repo). Matches the legacy `new URL(name, script.src)`.
- */
-export function workspaceRailAssetPath(
-  asset: string,
-  pathname: string = typeof window === "undefined" ? "/" : window.location.pathname,
-): string {
-  const base = normalizeBasePath(resolveControlUiBasePath(pathname));
-  return base ? `${base}/${asset}` : `/${asset}`;
-}
 
 // An explicit mode event owns rail visibility until the next mode event. A
 // presentation-only repaint by a legacy mode switcher may rewrite the root
@@ -110,7 +90,7 @@ export function syncWorkspaceRailEntries(doc: Document = document): void {
       continue;
     }
     ensureEntryStyle(doc, entry);
-    entry.mount(rail, workspaceRailAssetPath(entry.asset));
+    entry.mount(rail);
   }
 }
 

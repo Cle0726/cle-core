@@ -8,6 +8,8 @@
 // prefixes are matching keys for historical runtime messages; they are not
 // user-visible brand copy and must not be renamed.
 
+import { stripMentionRefs } from "../../../src/shared/chat-mention-refs.js";
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const INVALID_UNICODE = /[\uD800-\uDFFF\uFFFD]/gu;
 const INVISIBLE = /[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
@@ -193,7 +195,7 @@ export function cleanTitleSource(value: unknown): string {
   if (isInternalMessage(value)) {
     return "";
   }
-  const raw = stripEnvelope(messageText(value)).replace(/\u200D/gu, "");
+  const raw = stripMentionRefs(stripEnvelope(messageText(value))).replace(/\u200D/gu, "");
   return safeText(raw.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, " "))
     .replace(/https?:\/\/[^\s<>"'`，。！？、；）\]]+/giu, (url) => {
       try {

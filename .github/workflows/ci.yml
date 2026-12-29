@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to publish (e.g. cle-core-v2027.1.12)"
+        description: "Release tag to publish (e.g. cle-core-v2027.1.13)"
         required: true
 
 concurrency:
@@ -41,7 +41,9 @@ jobs:
           # vars.CLE_LINUX_RUNS_ON (JSON, e.g. ["self-hosted","linux","cle-core"]) moves the
           # linux leg, scope and metre-web onto self-hosted runners; unset = GitHub-hosted.
           lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
-          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
+          # The user's own Mac when it is set up (label pinkie-mac); outside branches stay on GitHub's.
+          mac='${{ !github.event.pull_request.head.repo.fork && vars.PINKIE_MAC_RUNS_ON || 'macos-latest' }}'
+          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"'"$mac"'","label":"macos"}]'
           m="$full"
           code=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -116,8 +118,14 @@ jobs:
       - name: Enable Corepack & pnpm 11.2.2
         shell: bash
         run: |
-          corepack enable
-          corepack prepare pnpm@11.2.2 --activate
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            npm install --no-save --prefix "$RUNNER_TEMP/pnpm" pnpm@11.2.2
+            echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"
+          else
+            corepack enable
+            corepack prepare pnpm@11.2.2 --activate
+          fi
           node -v
           pnpm -v
 
@@ -199,7 +207,7 @@ jobs:
             if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
               RELEASE_TAG="${{ github.ref_name }}"
             else
-              RELEASE_TAG="cle-core-v2027.1.12-c.0-ci"
+              RELEASE_TAG="cle-core-v2027.1.13-c.0-ci"
             fi
           fi
           node --import tsx scripts/pack-cle-core.mjs --tag "$RELEASE_TAG" --out-dir .artifacts/release-pack

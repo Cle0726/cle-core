@@ -42,7 +42,7 @@ describe("mountPartyEntry", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const button = mountPartyEntry(rail, "party-avatar.png");
+    const button = mountPartyEntry(rail);
 
     expect(button.tagName).toBe("BUTTON");
     expect(button.type).toBe("button");
@@ -53,10 +53,10 @@ describe("mountPartyEntry", () => {
     expect(button.title).toBe(PARTY_ENTRY_TITLE);
     expect(button.parentElement).toBe(rail);
 
-    const img = button.querySelector("img");
     const span = button.querySelector("span");
-    expect(img?.getAttribute("src")).toBe("party-avatar.png");
-    expect(img?.draggable).toBe(false);
+    expect(button.querySelector("img")).toBeNull();
+    expect(button.firstElementChild?.getAttribute("data-pinkie-ic")).toBe("party-space");
+    expect(button.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
     expect(span?.textContent).toBe(PARTY_ENTRY_LABEL_TEXT);
   });
 
@@ -64,8 +64,8 @@ describe("mountPartyEntry", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const first = mountPartyEntry(rail, "party-avatar.png");
-    const second = mountPartyEntry(rail, "party-avatar.png");
+    const first = mountPartyEntry(rail);
+    const second = mountPartyEntry(rail);
 
     expect(second).toBe(first);
     expect(rail.querySelectorAll(`#${PARTY_ENTRY_ID}`)).toHaveLength(1);
@@ -76,8 +76,8 @@ describe("mountPartyEntry", () => {
     const newRail = document.createElement("div");
     document.body.append(oldRail, newRail);
 
-    mountPartyEntry(oldRail, "party-avatar.png");
-    const button = mountPartyEntry(newRail, "party-avatar.png");
+    mountPartyEntry(oldRail);
+    const button = mountPartyEntry(newRail);
 
     expect(button.parentElement).toBe(newRail);
     expect(oldRail.childElementCount).toBe(0);
@@ -94,7 +94,7 @@ describe("mountPartyEntry", () => {
       messageHandlers: { laolaoParty: { postMessage } },
     };
 
-    const button = mountPartyEntry(rail, "party-avatar.png");
+    const button = mountPartyEntry(rail);
     button.click();
 
     expect(toast).toHaveBeenCalledExactlyOnceWith(PARTY_ENTRY_DEV_TOAST);
@@ -106,7 +106,7 @@ describe("mountPartyEntry", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const button = mountPartyEntry(rail, "party-avatar.png");
+    const button = mountPartyEntry(rail);
     expect(() => button.click()).not.toThrow();
   });
 });
@@ -123,7 +123,7 @@ describe("mountRoundtableEntry", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const button = mountRoundtableEntry(rail, "roundtable.png");
+    const button = mountRoundtableEntry(rail);
 
     expect(button.tagName).toBe("BUTTON");
     expect(button.type).toBe("button");
@@ -135,14 +135,17 @@ describe("mountRoundtableEntry", () => {
 
     const span = button.querySelector("span");
     expect(span?.textContent).toBe(ROUNDTABLE_ENTRY_LABEL_TEXT);
+    expect(button.querySelector("img")).toBeNull();
+    expect(button.firstElementChild?.getAttribute("data-pinkie-ic")).toBe("roundtable");
+    expect(button.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("is idempotent when the button is already mounted in the rail", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const first = mountRoundtableEntry(rail, "roundtable.png");
-    const second = mountRoundtableEntry(rail, "roundtable.png");
+    const first = mountRoundtableEntry(rail);
+    const second = mountRoundtableEntry(rail);
 
     expect(second).toBe(first);
     expect(rail.querySelectorAll(`#${ROUNDTABLE_ENTRY_ID}`)).toHaveLength(1);
@@ -159,7 +162,7 @@ describe("mountRoundtableEntry", () => {
       messageHandlers: { laolaoRoundtable: { postMessage } },
     };
 
-    const button = mountRoundtableEntry(rail, "roundtable.png");
+    const button = mountRoundtableEntry(rail);
     button.click();
 
     expect(toast).toHaveBeenCalledExactlyOnceWith(ROUNDTABLE_ENTRY_DEV_TOAST);
@@ -171,7 +174,7 @@ describe("mountRoundtableEntry", () => {
     const rail = document.createElement("div");
     document.body.append(rail);
 
-    const button = mountRoundtableEntry(rail, "roundtable.png");
+    const button = mountRoundtableEntry(rail);
     expect(() => button.click()).not.toThrow();
   });
 });

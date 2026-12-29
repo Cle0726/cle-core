@@ -14,6 +14,7 @@ import {
   type ShortcutGroup,
 } from "./artifact-dialogs.ts";
 import { formatArtifactSize } from "./artifact-display.ts";
+import { extras, sources } from "./artifact-extensions.ts";
 import {
   createArtifactLibraryView,
   type ArtifactLibraryPublicHandle,
@@ -25,6 +26,7 @@ import {
   artifactOutputPreview,
   createArtifactPreviewReader,
 } from "./artifact-output-preview.ts";
+import { createChatTabs } from "./chat-open-tabs.ts";
 
 export interface InstallArtifactsOptions {
   win?: Window & Record<string, unknown>;
@@ -248,6 +250,8 @@ export function installArtifacts(
     return pending.loading;
   }
 
+  const tabs = createChatTabs(ctx, view.openViewer, () => cardData, readPane);
+
   function fileCard(item: CardItem, version: CardVersion): HTMLDivElement {
     const card = el("div", "pinkie-file-card");
     card.dataset["artifactId"] = item.id;
@@ -258,8 +262,8 @@ export function installArtifacts(
     const info = el("span", "pinkie-file-card__info");
     const name = el("button", "pinkie-file-card__name", item.title);
     name.type = "button";
-    name.title = "在作品库里看这个版本";
-    const openViewer = () => void view.openViewer(item.id, { v: version.v }).catch(() => {});
+    name.title = "预览这个版本";
+    const openViewer = () => void tabs.open(item.id, { v: version.v }).catch(() => {});
     name.addEventListener("click", openViewer);
     const versionIndex = (item.versions ?? []).findIndex((entry) => entry.v === version.v) + 1;
     const meta = el(
@@ -270,7 +274,10 @@ export function installArtifacts(
     info.append(name, meta);
     const actions = el("span", "pinkie-file-card__actions");
     const revealText = ctx.revealLabel();
+    const extension = (item.path.split(".").pop() ?? "").toLowerCase();
     const preview =
+      extras.has(extension) ||
+      sources.has(extension) ||
       item.kind === "html" ||
       item.kind === "image" ||
       Boolean(artifactOutputPreview(win)?.isDocument?.(item.path));
@@ -412,7 +419,7 @@ export function installArtifacts(
         bridge.mountExisting(
           reply,
           entries,
-          (id, viewerOptions) => view.openViewer(id, viewerOptions),
+          (id, viewerOptions) => tabs.open(id, viewerOptions),
           readPreview,
         );
       } else {
@@ -491,9 +498,11 @@ export function installArtifacts(
       if (disposed) {
         return;
       }
+      tabs.sync();
       void loadCards()
         .then(() => {
           if (!disposed) {
+            tabs.refresh();
             paintCards();
           }
         })
@@ -517,13 +526,17 @@ export function installArtifacts(
     const payload = detail?.payload;
     if (
       detail?.event === "chat" &&
-      payload?.state === "final" &&
+      (payload?.state === "final" || payload?.state === "delta") &&
       payload.sessionKey === currentKey()
     ) {
-      later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
+      tabs.reply();
+      if (payload.state === "final") {
+        later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
+      }
     }
   };
   win.addEventListener("pinkie:gateway-event", onGatewayEvent);
+  win.addEventListener("pinkie:work-reply", onGatewayEvent);
 
   // ---------- paint loop ----------
   const domWatch = readDomWatch(win);
@@ -574,7 +587,8 @@ export function installArtifacts(
   const publicApi: Readonly<PinkieArtifactsApi> = Object.freeze({
     open: view.openLibrary,
     close: view.closeLibrary,
-    openViewer: view.openViewer,
+    openViewer: (id: string, viewerOptions?: OpenViewerOptions) =>
+      view.getLibrary() ? view.openViewer(id, viewerOptions) : tabs.open(id, viewerOptions),
     openProjectSettings: (name: string, folder?: string) =>
       openProjectSettingsDialog(ctx, name, folder),
     openShortcuts: shortcuts.open,
@@ -591,7 +605,9 @@ export function installArtifacts(
       return;
     }
     disposed = true;
+    tabs.dispose();
     win.removeEventListener("pinkie:gateway-event", onGatewayEvent);
+    win.removeEventListener("pinkie:work-reply", onGatewayEvent);
     if (startPending) {
       startPending = false;
       doc.removeEventListener("DOMContentLoaded", start);

@@ -1,6 +1,7 @@
 // K6-18 settings family: pure model ported from laolao-power-settings.js.
 import { describe, expect, it } from "vitest";
 import {
+  POWER_BASIC_GROUP,
   POWER_GROUPS,
   POWER_LEVELS,
   charsLabel,
@@ -20,14 +21,14 @@ describe("POWER_LEVELS", () => {
 });
 
 describe("POWER_GROUPS", () => {
-  it("lists the five groups with the expected keyed rows", () => {
+  it("keeps the everyday switches up front and every keyed row in a folded group", () => {
     expect(POWER_GROUPS.map((group) => group.id)).toEqual([
-      "effects",
+      POWER_BASIC_GROUP,
       "render",
       "history",
       "warmup",
-      "ink",
     ]);
+    expect(POWER_GROUPS[0].rows.map((row) => row.kind)).toEqual(["auto", "motion", "ambient"]);
     expect(POWER_GROUPS.every((group) => !Object.hasOwn(group, "icon"))).toBe(true);
     const keyed = POWER_GROUPS.flatMap((group) => group.rows)
       .filter((row) => "key" in row)
@@ -36,6 +37,7 @@ describe("POWER_GROUPS", () => {
       "effects.ambientFps",
       "effects.particles",
       "render.pixelRatio",
+      "ink.scale",
       "history.liveWindow",
       "history.pageSize",
       "history.scanPages",
@@ -44,7 +46,6 @@ describe("POWER_GROUPS", () => {
       "process.maxText",
       "warmup.idleRoutes",
       "warmup.maxRoutes",
-      "ink.scale",
     ]);
   });
 
