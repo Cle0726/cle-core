@@ -35,7 +35,7 @@ export interface ConnectorPanelHandle {
   dispose(): void;
 }
 
-export const SETTINGS_CLASS_PREFIX = "pk-settings__";
+export const SETTINGS_CLASS_PREFIX = "pinkie-user-settings__";
 
 const PANEL_ID = "pinkie-connectors";
 const SLOW_REQUEST_MS = 70_000;
