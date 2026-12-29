@@ -67,15 +67,18 @@ describe("K6 736-metre-stash boot stylesheet", () => {
     expect(getComputedStyle(menu).position).not.toBe("fixed");
   });
 
-  it("keeps typed text clear of the Rest key", () => {
-    const key = css.match(/> \.pk-stash \{[^}]*?right: (\d+)px;[^}]*?width: (\d+)px;/);
-    const clear = Number(key?.[1]) + Number(key?.[2]) + 4;
-    // Chat page: the box pads --metre-composer-text-end (52px) on the right.
-    expect(css).toContain(
-      `width: calc(100% + var(--metre-composer-text-end, 52px) - ${clear}px)`,
+  it("keeps typed text clear of the Rest key, and the key clear of a second send key", () => {
+    const key = css.match(/> \.pk-stash \{[^}]*?right: var\(--pk-stash-right, (\d+)px\);[^}]*?width: (\d+)px;/);
+    const right = Number(key?.[1]);
+    const clear = Number(key?.[2]) + 4;
+    const inset = `var(--pk-stash-right, ${right}px) - ${clear}px)`;
+    // Chat page: the box pads --metre-composer-text-end on the right; home pads 8px.
+    expect(css).toContain(`width: calc(100% + var(--metre-composer-text-end, 52px) - ${inset}`);
+    expect(css).toContain(`width: calc(100% + 8px - ${inset}`);
+    // While replying with typed text there is a second send key at the right edge.
+    expect(css).toMatch(
+      /:has\(\.chat-send-btn--stop\):has\(button\.chat-send-btn:not\(\.chat-send-btn--stop\)\)\s+\.agent-chat__composer-combobox \{\s+--pk-stash-right: 98px;/,
     );
-    // Home page: the box pads 8px.
-    expect(css).toContain(`width: calc(100% - ${clear - 8}px)`);
   });
 
   it("disables menu entrance animation when data-pinkie-reduce-motion is set", () => {
