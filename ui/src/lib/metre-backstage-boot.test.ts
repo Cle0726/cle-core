@@ -94,6 +94,22 @@ describe("metre-backstage-boot", () => {
     }
   });
 
+  it("opens the details above the whole draft box, not over the typed text", () => {
+    document.body.innerHTML =
+      '<div class="chat-main"><div class="agent-chat__input"><div class="agent-chat__composer-controls"></div></div></div>';
+    const box = document.querySelector<HTMLElement>(".agent-chat__input")!;
+    vi.spyOn(box, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 600, 700, 90));
+    const boot = start([fakeSource()], now);
+    try {
+      vi.spyOn(band()!, "getBoundingClientRect").mockReturnValue(new DOMRect(860, 660, 28, 28));
+      band()?.click();
+      const pop = document.querySelector<HTMLElement>(".pk-bs__pop")!;
+      expect(pop.style.bottom).toBe(`${window.innerHeight - 600 + 6}px`);
+    } finally {
+      boot?.dispose();
+    }
+  });
+
   it("opens the details dialog with the four cells and closes on outside pointerdown / Escape", () => {
     const boot = start([fakeSource({ queue: 1 })], now);
     try {
