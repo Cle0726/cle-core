@@ -82,6 +82,8 @@ async function measure(page) {
       deepThink: ".laolao-deep-think-btn",
       context: ".laolao-context-viewer > summary, .context-usage",
       text: ".agent-chat__composer-combobox textarea",
+      // Metre's draft stash key sits inside the input box.
+      stash: ".pk-stash__btn",
     };
     const found = {};
     for (const [name, selector] of Object.entries(picks)) {
