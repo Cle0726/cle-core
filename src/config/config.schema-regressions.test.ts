@@ -555,4 +555,10 @@ describe("config schema regressions", () => {
 
     expect(res.ok).toBe(false);
   });
+
+  it("accepts the community plugin switch that settings writes", () => {
+    const res = validateConfigObject({ communityPlugins: { enabled: true, allow: ["a"], deny: [] } });
+
+    expect(res.ok).toBe(true);
+  });
 });
