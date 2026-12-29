@@ -176,7 +176,7 @@ describe("custom connector panel", () => {
 
   it("renders the plug SVG header icon and delegates to Pinkie.pageTools.putIcon when present", () => {
     fixture();
-    const icon = document.querySelector("#pinkie-connectors .pk-settings__icon");
+    const icon = document.querySelector("#pinkie-connectors .pinkie-user-settings__icon");
     expect(icon?.textContent).toBe("");
     const svg = icon?.querySelector("svg.pinkie-page-mark");
     expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
@@ -196,7 +196,7 @@ describe("custom connector panel", () => {
     win.Pinkie = { pageTools: { putIcon } };
     try {
       fixture();
-      const delegated = document.querySelector("#pinkie-connectors .pk-settings__icon");
+      const delegated = document.querySelector("#pinkie-connectors .pinkie-user-settings__icon");
       expect(putIcon).toHaveBeenCalledWith(delegated, "plug");
       expect(delegated?.getAttribute("data-icon-name")).toBe("plug");
     } finally {
