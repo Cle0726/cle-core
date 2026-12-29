@@ -10,6 +10,7 @@ import {
   renderSessionCard,
   type Card,
 } from "./session-card-view.ts";
+import { getSessionCacheValue, setSessionCacheValue } from "./session-cache.ts";
 import {
   chooseAnchor,
   cardMeasure,
@@ -173,6 +174,8 @@ export function startSessionCards() {
     }
     return sidebar.gwRequest(method, params, timeout);
   };
+  // Coming back to a session paints its cards and parent link at once, then refreshes them.
+  const snapshots = new Map<string, Snapshot>();
   let selected = "",
     data: Snapshot | null = null,
     sequence = 0,
@@ -209,6 +212,7 @@ export function startSessionCards() {
   }
 
   function installSnapshot(next: Snapshot) {
+    setSessionCacheValue(snapshots, selected, next);
     const byId = new Map(next.cards.map((card) => [card.id, card]));
     for (const previous of data?.cards ?? []) {
       const card = byId.get(previous.id);
@@ -580,6 +584,10 @@ export function startSessionCards() {
     window.clearTimeout(expiryTimer);
     const pane = activePane(),
       key = currentKey();
+    // Only once the pane shows this session: the address changes before its rows do.
+    if (!data && key === selected && pane?.state?.sessionKey === key) {
+      data = getSessionCacheValue(snapshots, key) ?? null;
+    }
     const readonly = /:subagent:/i.test(key);
     if (pane) {
       pane.toggleAttribute("data-pinkie-session-readonly", readonly);
