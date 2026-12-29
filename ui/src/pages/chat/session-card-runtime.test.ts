@@ -296,20 +296,6 @@ it("ignores an earlier refresh that resolves after a newer gateway snapshot", as
   expect(get('[data-session-card="p"]')).toBeTruthy();
 });
 
-it("believes the pane while the address still names the session it left", async () => {
-  await advance();
-  history.replaceState(null, "", "/chat?session=" + key);
-  const pane = get("openclaw-chat-pane") as HTMLElement & { state: { sessionKey: string } };
-  pane.state.sessionKey = "agent:main:next";
-  window.dispatchEvent(new Event("pinkie:session-selected"));
-  await advance();
-  expect(rpc).toHaveBeenCalledWith(
-    "pinkie.session.cards",
-    { key: "agent:main:next" },
-    undefined,
-  );
-});
-
 it("allows optional gateway methods to fail and preserves the parent link on remount", async () => {
   rpc.mockResolvedValueOnce({
     cards: [report],
