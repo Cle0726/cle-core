@@ -441,7 +441,7 @@ describe("installPowerSettings: 轻量模式 and folded rows", () => {
   it("switches 轻量模式 and greys out the ambience row while it is on", () => {
     const lite = makeLite();
     const root = makeRoot({ tuning: makeTuning() });
-    root.__pinkieLite = lite;
+    root.Pinkie = { lite };
     install(root);
     root[POWER_KEY]?.open();
     const toggle = sheet()!.querySelector<HTMLButtonElement>('[role="switch"]')!;

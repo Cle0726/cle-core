@@ -5,7 +5,7 @@
  * ambient canvas, and 减少动效 is turned on (the thinking animation keeps
  * running). Switching it off restores the motion setting it found.
  *
- * Publishes `window.__pinkieLite = { on, set(on) }` and fires
+ * Publishes `window.Pinkie.lite = { on, set(on) }` and fires
  * `pinkie:lite-change { on }`.
  */
 
@@ -13,7 +13,6 @@ export const LITE_STORAGE_KEY = "pinkie.lite.v1";
 export const LITE_ATTRIBUTE = "data-pinkie-lite";
 export const LITE_CHANGE_EVENT = "pinkie:lite-change";
 
-const LITE_KEY = "__pinkieLite";
 const MOTION_KEY = "__pinkieMotion";
 
 /** Stored while on: the motion setting to put back when the switch goes off. */
@@ -32,7 +31,7 @@ export type LiteTarget = {
   addEventListener?: (type: string, listener: (event: Event) => void) => void;
   removeEventListener?: (type: string, listener: (event: Event) => void) => void;
   dispatchEvent?: (event: Event) => boolean;
-  [LITE_KEY]?: LiteBridge;
+  Pinkie?: { lite?: LiteBridge };
   [MOTION_KEY]?: MotionSwitch | null;
 };
 
@@ -43,7 +42,7 @@ export function installLiteMode(
   target: LiteTarget = globalThis as unknown as LiteTarget,
 ): LiteHandle | null {
   const root = target.document?.documentElement;
-  if (!root || target[LITE_KEY]) {
+  if (!root || target.Pinkie?.lite) {
     return null;
   }
 
@@ -116,15 +115,16 @@ export function installLiteMode(
   };
   target.addEventListener?.("storage", onStorage);
 
-  target[LITE_KEY] = bridge;
+  const pinkie = (target.Pinkie ??= {});
+  pinkie.lite = bridge;
   apply(read() !== null);
 
   return {
     bridge,
     dispose() {
       target.removeEventListener?.("storage", onStorage);
-      if (target[LITE_KEY] === bridge) {
-        delete target[LITE_KEY];
+      if (pinkie.lite === bridge) {
+        delete pinkie.lite;
       }
       root.removeAttribute(LITE_ATTRIBUTE);
     },
