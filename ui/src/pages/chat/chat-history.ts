@@ -44,6 +44,7 @@ import {
   resolveUiSelectedSessionAgentId,
 } from "../../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { keepInFlightUserSends } from "./chat-optimistic-user.ts";
 import { defaultLegacyResumeActive, dispatchNativePinkieEvent } from "./chat-resume.ts";
 import {
   controlUiNowMs,
@@ -942,10 +943,16 @@ async function loadChatHistoryUncached(
       state.chatMessages,
       visibleMessages,
     );
+    const shownMessages = [...previousMessages, ...state.chatMessages];
     state.chatMessages = preserveOptimisticTailMessages(visibleMessages, previousMessages);
     if (lateOptimisticTail.length > 0) {
       state.chatMessages = [...state.chatMessages, ...lateOptimisticTail];
     }
+    state.chatMessages = keepInFlightUserSends(
+      state.chatMessages,
+      shownMessages,
+      (runId) => state.chatRunId === runId || state.chatSending,
+    );
     replaceCachedChatMessages(state, sessionKey, state.chatMessages, requestAgentId);
     state.currentSessionId =
       typeof res.sessionInfo?.sessionId === "string" && res.sessionInfo.sessionId.trim()
