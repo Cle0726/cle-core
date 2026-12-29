@@ -5,5 +5,5 @@ import { runMetreAudit } from "./lib.mjs";
 await runMetreAudit(
   0,
   1,
-  /^(k6-metre-(chat|engine-menu|session-board|find|engine-drawer|minimap|outputs|suggest)|n11-metre-files)\.mjs$/,
+  /^(k6-metre-(chat|engine-menu|find|engine-drawer|minimap|outputs|home|thumbs)|n11-metre-files|metre-settings-plain)\.mjs$/,
 );

@@ -458,6 +458,7 @@ async function exploreLayers(page, { emit, composerOnly, pairs }) {
     const fresh = (await layersNow()).filter((l) => !baseIds.has(l.id));
     for (const layer of fresh) for (const [kind, detail] of layer.faults) emit(kind, `${triggers[i].label} -> ${layer.name}`, detail);
     await emit.layout(`open:${triggers[i].label}`);
+    if (triggers[i].label.includes("topbar-nav-toggle")) await emit.geom?.().catch(() => {});
     const { afterEsc, afterOutside } = await close(baseIds);
     for (const layer of afterEsc) emit("stays-open-after-esc", `${triggers[i].label} -> ${layer.name}`, "");
     for (const layer of afterOutside) emit("stays-open-after-outside-click", `${triggers[i].label} -> ${layer.name}`, "");
@@ -524,6 +525,35 @@ function dumpGeometry() {
     if (key === "box" || key === "area" || key === "input")
       out[`${key}Css`] = `p=${s.padding} m=${s.margin} pos=${s.position} z=${s.zIndex}`;
   }
+  const rect = (el) => {
+    const r = el.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+  };
+  out.topKeys = [...document.querySelectorAll("openclaw-app-topbar button, .chat-workspace-rail button")]
+    .filter((el) => el.getBoundingClientRect().width > 0 && el.checkVisibility({ visibilityProperty: true }))
+    .map((el) => `${el.classList[0] || el.localName}@${rect(el).join(",")}`);
+  // Why the settings page paints over the drawer: the stacking contexts on both sides.
+  for (const [key, selector] of [["stackDrawer", ".shell-nav"], ["stackSettings", "#laolao-user-settings"]]) {
+    const start = document.querySelector(selector);
+    if (!start?.getBoundingClientRect().width) continue;
+    const chain = [];
+    for (let el = start; el && el !== document.documentElement; el = el.parentElement) {
+      const s = getComputedStyle(el);
+      const why = [
+        s.position !== "static" && s.zIndex !== "auto" ? `z${s.zIndex}` : "",
+        s.position === "fixed" || s.position === "sticky" ? s.position : "",
+        Number(s.opacity) < 1 ? "opacity" : "",
+        s.transform !== "none" ? "transform" : "",
+        s.filter !== "none" ? "filter" : "",
+        s.isolation === "isolate" ? "isolate" : "",
+        /paint|layout|strict|content/.test(s.contain) ? `contain:${s.contain}` : "",
+        s.willChange !== "auto" ? `will:${s.willChange}` : "",
+        s.animationName !== "none" ? `anim:${s.animationName}/${s.animationFillMode}` : "",
+      ].filter(Boolean);
+      if (why.length) chain.push(`${el.localName}.${el.classList[0] || el.id}(${why.join(" ")})`);
+    }
+    out[key] = chain;
+  }
   return out;
 }
 
@@ -556,6 +586,7 @@ async function runAudit(page, { name, width, theme, broken = false }) {
     console.log(`AUDIT ${JSON.stringify({ s: name, size: size(), theme, state: "layers", broken, k: kind, a, b })}`);
   };
   emit.layout = (state) => report(state, size()).catch(() => {});
+  emit.geom = geom;
   const pairs = process.env.PINKIE_AUDIT_PAIRS === "1";
   await exploreLayers(page, { emit, composerOnly: false, pairs: pairs && width === 1440 });
   if (width !== 1440) return;
