@@ -118,8 +118,14 @@ jobs:
       - name: Enable Corepack & pnpm 11.2.2
         shell: bash
         run: |
-          corepack enable
-          corepack prepare pnpm@11.2.2 --activate
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            npm install --no-save --prefix "$RUNNER_TEMP/pnpm" pnpm@11.2.2
+            echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH"
+          else
+            corepack enable
+            corepack prepare pnpm@11.2.2 --activate
+          fi
           node -v
           pnpm -v
 
