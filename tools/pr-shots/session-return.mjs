@@ -162,6 +162,84 @@ function record(page, milliseconds) {
   );
 }
 
+/** Where the main thread's time goes during one switch: totals, then the busiest functions. */
+async function cost(page, label, act) {
+  const cdp = await page.context().newCDPSession(page);
+  const metrics = async () =>
+    Object.fromEntries(
+      (await cdp.send("Performance.getMetrics")).metrics.map((item) => [item.name, item.value]),
+    );
+  await cdp.send("Performance.enable");
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+  const before = await metrics();
+  await cdp.send("Profiler.start");
+  await act();
+  await page.waitForTimeout(2000);
+  const { profile } = await cdp.send("Profiler.stop");
+  const after = await metrics();
+  const ms = (name) => Math.round((after[name] - before[name]) * 1000);
+  console.log(
+    `session-return cost ${label} task=${ms("TaskDuration")} script=${ms("ScriptDuration")} ` +
+      `layout=${ms("LayoutDuration")}/${after.LayoutCount - before.LayoutCount} ` +
+      `style=${ms("RecalcStyleDuration")}/${after.RecalcStyleCount - before.RecalcStyleCount}`,
+  );
+
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parents = new Map();
+  for (const node of profile.nodes) {
+    for (const child of node.children ?? []) parents.set(child, node.id);
+  }
+  const self = new Map();
+  const total = new Map();
+  const add = (map, node, time) => {
+    const { functionName, scriptId, lineNumber, columnNumber, url } = node.callFrame;
+    if (["(root)", "(idle)"].includes(functionName)) return;
+    const key = `${functionName} ${scriptId}:${lineNumber}:${columnNumber}`;
+    const entry = map.get(key) ?? { time: 0, functionName, scriptId, lineNumber, columnNumber, url };
+    entry.time += time;
+    map.set(key, entry);
+  };
+  profile.samples.forEach((id, index) => {
+    const time = profile.timeDeltas[index] / 1000;
+    let node = nodes.get(id);
+    add(self, node, time);
+    const seen = new Set();
+    for (; node; node = nodes.get(parents.get(node.id))) {
+      const { functionName, scriptId, lineNumber, columnNumber } = node.callFrame;
+      const key = `${functionName} ${scriptId}:${lineNumber}:${columnNumber}`;
+      if (!seen.has(key)) add(total, node, time);
+      seen.add(key);
+    }
+  });
+
+  await cdp.send("Debugger.enable");
+  const sources = new Map();
+  const snippet = async ({ url, scriptId, lineNumber, columnNumber }) => {
+    if (!url) return "";
+    if (!sources.has(scriptId)) {
+      const { scriptSource } = await cdp.send("Debugger.getScriptSource", { scriptId });
+      sources.set(scriptId, scriptSource.split("\n"));
+    }
+    const line = sources.get(scriptId)[lineNumber] ?? "";
+    return line.slice(columnNumber, columnNumber + 150);
+  };
+  for (const [kind, map, count] of [
+    ["self", self, 25],
+    ["total", total, 45],
+  ]) {
+    const top = [...map.values()].sort((a, b) => b.time - a.time).slice(0, count);
+    for (const entry of top) {
+      const file = entry.url.split("/").pop();
+      console.log(
+        `session-return cost ${label} ${kind} ${Math.round(entry.time)}ms ${entry.functionName || "(anon)"} ` +
+          `${file}:${entry.lineNumber}:${entry.columnNumber} ${JSON.stringify(await snippet(entry))}`,
+      );
+    }
+  }
+  await cdp.detach();
+}
+
 function expectSamePlace(label, before, after) {
   if (after.first !== before.first || Math.abs(after.offset - before.offset) > 6) {
     throw new Error(`${label}: was ${JSON.stringify(before)}, now ${JSON.stringify(after)}`);
@@ -234,5 +312,24 @@ await captureShots({
     const fromSkills = await again;
     print("back from skills", fromSkills);
     expectSamePlace("back from the skills page", before, fromSkills.frames.at(-1));
+
+    if (width !== 1440) return;
+    // What one return costs the main thread, with a remembered place and at the bottom.
+    const toChild = async () => {
+      await page.evaluate((key) => window.__laolaoSidebar.navigateSession(key), CHILD);
+      await page.locator(".pinkie-session-parent").waitFor();
+      await page.waitForTimeout(1500);
+    };
+    const backByLink = () => page.locator(".pinkie-session-parent").click();
+    await toChild();
+    await cost(page, "back-to-place", backByLink);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 900);
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(500);
+    await toChild();
+    await cost(page, "back-to-bottom", backByLink);
   },
 });
