@@ -657,19 +657,6 @@ html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry {
     transform 0.24s,
     box-shadow 0.24s;
 }
-#pinkie-power-entry img {
-  width: 48px;
-  height: 48px;
-  object-fit: cover;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, #fff 0 55%, #ffd3e6 100%);
-  box-sizing: border-box;
-  border: 1.5px solid #ff8fbf;
-  pointer-events: none;
-  -webkit-user-drag: none;
-  filter: drop-shadow(0 5px 7px #58263825);
-  transition: transform 0.32s;
-}
 #pinkie-power-entry span {
   writing-mode: vertical-rl;
   font-size: 11px;
@@ -681,9 +668,6 @@ html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry {
   background: #fff9fbd9;
   box-shadow: inset 0 0 0 1px #c88aa126;
 }
-#pinkie-power-entry:hover img {
-  transform: translateY(-2px) rotate(-3deg) scale(1.05);
-}
 #pinkie-power-entry:focus-visible {
   outline: 2px solid #c6819e;
   outline-offset: -2px;
@@ -694,10 +678,6 @@ html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry {
   margin: 0 12px 12px;
   padding: 7px 10px;
 }
-.chat-workspace-rail:not(.chat-workspace-rail--collapsed) #pinkie-power-entry img {
-  width: 42px;
-  height: 42px;
-}
 .chat-workspace-rail:not(.chat-workspace-rail--collapsed) #pinkie-power-entry span {
   writing-mode: horizontal-tb;
   letter-spacing: 2px;
@@ -707,8 +687,7 @@ html[data-pinkie-power-open] #pinkie-power-entry {
   box-shadow: inset 0 0 0 1.5px #e0508f66;
 }
 @media (prefers-reduced-motion: reduce) {
-  #pinkie-power-entry,
-  #pinkie-power-entry img {
+  #pinkie-power-entry {
     transition: none;
   }
 }
