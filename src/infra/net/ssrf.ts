@@ -665,11 +665,15 @@ export function createPinnedDispatcher(
   policy?: PinnedDispatcherPolicy,
   ssrfPolicy?: SsrFPolicy,
   timeoutMs?: number,
+  agentOptions?: Pick<import("undici").Agent.Options, "keepAliveTimeout" | "keepAliveMaxTimeout">,
 ): Dispatcher {
   const lookup = resolvePinnedDispatcherLookup(pinned, policy?.pinnedHostname, ssrfPolicy);
 
   if (!policy || policy.mode === "direct") {
-    return createHttp1Agent({ connect: withPinnedLookup(lookup, policy?.connect) }, timeoutMs);
+    return createHttp1Agent(
+      { ...agentOptions, connect: withPinnedLookup(lookup, policy?.connect) },
+      timeoutMs,
+    );
   }
 
   if (policy.mode === "env-proxy") {
