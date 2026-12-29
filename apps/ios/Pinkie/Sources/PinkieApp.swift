@@ -71,10 +71,15 @@ struct RootView: View {
     var body: some View {
         ZStack {
             if self.model.session != nil {
-                HomePaper()
                 PageStack(isOver: self.timetable.shown, onBack: { self.timetable.shown = false }) {
                     PageStack(isOver: self.choosing, onBack: { self.choosing = false }) {
-                        HomeView(model: self.model, letter: self.letter) { self.choosing = true }
+                        // The wallpaper is inside, so the drawer pushes it aside together with the page.
+                        RoomShell(model: self.model) {
+                            ZStack {
+                                HomePaper()
+                                HomeView(model: self.model, letter: self.letter) { self.choosing = true }
+                            }
+                        }
                     } over: {
                         ZStack {
                             Backdrop()

@@ -30,7 +30,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.sheet == nil && self.card == nil }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
         GeometryReader { space in
@@ -87,6 +87,9 @@ struct HomeView: View {
         .onChange(of: self.connected) { _, isConnected in
             if isConnected { self.preferPhoneChat = false }
         }
+        .onChange(of: self.directMode, initial: true) { _, direct in self.model.front.directMode = direct }
+        .onChange(of: self.model.front.menuAsked) { self.menu = true }
+        .onChange(of: self.model.front.went) { self.deck.select(.chat) }
         .onChange(of: self.model.live.state.since) { _, now in
             if now == 0 {
                 self.hiddenSince = 0
@@ -157,6 +160,7 @@ struct HomeView: View {
         self.menu = false
         self.sheet = nil
         self.card = nil
+        self.model.front.isOpen = false
         self.deck.select(.chat)
         if let text {
             self.preferPhoneChat = true
@@ -208,23 +212,25 @@ struct HomeView: View {
                 onSchedule: { self.timetable.shown = true },
                 onComputers: { self.preferPhoneChat = false; self.onComputers() })
         } else if let chat = self.model.chat {
-            ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
-                .overlay(alignment: .top) {
-                    if !self.connected {
-                        Button {
-                            self.preferPhoneChat = true
-                        } label: {
-                            Text("电脑未在线 · 点此先用手机直连聊天")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(Glass.ink)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .glass(.capsule)
+            RoomPage(room: self.model.roomHere == nil ? nil : chat.sessionKey, onBack: { self.model.leaveRoom() }) {
+                ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+                    .overlay(alignment: .top) {
+                        if !self.connected {
+                            Button {
+                                self.preferPhoneChat = true
+                            } label: {
+                                Text("电脑未在线 · 点此先用手机直连聊天")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Glass.ink)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .glass(.capsule)
+                            }
+                            .buttonStyle(Jelly())
+                            .padding(.top, 8)
                         }
-                        .buttonStyle(Jelly())
-                        .padding(.top, 8)
                     }
-                }
+            }
         } else {
             VStack(spacing: 14) {
                 ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
@@ -308,12 +314,17 @@ struct HomeView: View {
 
     private var bar: some View {
         HStack {
-            RoundButton(icon: "line.3.horizontal", label: "菜单") { self.menu = true }
+            RoundButton(icon: "line.3.horizontal", label: self.model.roomsEntry ? "子聊天" : "菜单") {
+                if self.model.roomsEntry { self.model.front.isOpen = true } else { self.menu = true }
+            }
             Spacer(minLength: 8)
             let key = self.directMode ? "direct-phone" : (self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey))
             let scope = self.directMode ? "手机直连" : chatScope(key)
             let statusWord = self.connected ? "，电脑在线" : (self.directMode ? "，手机直连" : "，正在连接电脑")
-            if self.deck.tab == .chat {
+            if self.deck.tab == .chat, let here = self.model.roomHere {
+                RoomTitle(name: here.name, state: here.state) { self.model.leaveRoom() }
+                    .transition(.opacity)
+            } else if self.deck.tab == .chat {
                 Button { self.sheet = .chats } label: {
                     SessionRibbon(
                         cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
@@ -522,7 +533,7 @@ private struct ChatsSheet: View {
     }
 
     private func open(_ key: String) {
-        self.model.chat?.switchSession(to: key)
+        self.model.openRoom(key)
         self.onClose()
     }
 

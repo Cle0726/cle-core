@@ -63,6 +63,8 @@ internal fun GlassDrawer(
   from: GrowFrom?,
   onClose: () -> Unit,
   title: String,
+  /** Painted on the glass, inside its outline: the side chats lie the panel with letter paper. */
+  ground: Modifier = Modifier,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = LocalGlass.current
@@ -184,6 +186,7 @@ internal fun GlassDrawer(
               Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             },
           ).glass(behind, outline, Material.Hero)
+          .then(ground)
           .graphicsLayer { alpha = ((open - 0.3f) / 0.55f).coerceIn(0f, 1f) }
           .statusBarsPadding()
           .navigationBarsPadding()
