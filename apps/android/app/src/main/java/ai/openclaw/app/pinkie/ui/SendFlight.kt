@@ -307,8 +307,9 @@ internal fun ReplySlot(
   Box(
     Modifier.makeRoom(flight?.takeIf { it.attachments }).graphicsLayer {
       transformOrigin = TransformOrigin(0.15f, 0f)
-      scaleX = 0.84f + entrance.value * 0.16f
-      scaleY = entrance.value
+      // Both ways alike: the words may arrive mid-entrance and must never look squashed.
+      scaleX = 0.88f + entrance.value * 0.12f
+      scaleY = 0.88f + entrance.value * 0.12f
       alpha = entrance.value.coerceIn(0f, 1f)
       // Fading must not render off screen: that would cut the paper's shadow until the last frame.
       compositingStrategy = CompositingStrategy.ModulateAlpha
