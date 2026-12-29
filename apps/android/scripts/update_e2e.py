@@ -108,6 +108,10 @@ def fail(why):
     shot('failed')
     cut()
     print('on the page:', [label(n) for n in nodes() if label(n)])
+    crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).strip()
+    if crash:
+        print('crash log:\n' + crash[-6000:])
+    print(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'ActivityTaskManager:W', check=False)[-4000:])
     print(adb('logcat', '-d', '-t', '250', '*:W', check=False)[-9000:])
     raise SystemExit(why)
 
