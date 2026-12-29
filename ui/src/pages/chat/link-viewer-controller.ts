@@ -48,6 +48,7 @@ export interface LinkViewerControllerOptions {
   openExternal?: (url: string) => void;
   /** Shows the in-app iframe preview; return false to leave the event alone. */
   showPreview?: (url: string, trigger?: HTMLElement) => boolean;
+  onWorkspaceOpen?: (url:string,trigger?:HTMLElement)=>void;
   /** Override legacy-presence detection (tests / explicit cutover). */
   legacyActive?: () => boolean;
 }
@@ -119,6 +120,7 @@ export function createLinkViewerController(
     });
     if (mode === "bridge" && bridge) {
       send(bridge, { action: "open", url });
+      options.onWorkspaceOpen?.(url,trigger);
       return true;
     }
     if (mode === "external") {

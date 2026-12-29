@@ -110,6 +110,7 @@ export async function captureShots({
           if (pinkie)
             await page.addInitScript(
               ({ theme, sessionKey, activeMode }) => {
+                if (window.top !== window) return;
                 localStorage.setItem("openclaw.i18n.locale", "zh-CN");
                 localStorage.setItem("laolao:active-mode", activeMode);
                 localStorage.setItem("laolao.workspaceMode.v1", activeMode);

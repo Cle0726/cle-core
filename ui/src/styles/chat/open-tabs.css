@@ -1,14 +1,25 @@
+/* Chat top tab bar + full-page artifact surface (FINAL.md).
+ * Chat tab stays 100% untouched product original below the topbar.
+ * Artifact tab fills everything right of the left sidebar and below the topbar. */
+
+.dashboard-header:has(> .pinkie-tabs) > .pk-metre-title,
 .dashboard-header:has(> .pinkie-tabs) > .dashboard-header__breadcrumb,
 .topnav-shell__content:has(.pinkie-tabs) > .topbar-brand {
   display: none;
 }
+
 .topnav-shell__content:has(.pinkie-tabs) dashboard-header,
 .topnav-shell__content .dashboard-header:has(> .pinkie-tabs) {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
   width: 100%;
+  height: 100%;
 }
+
+/* ── Top tab strip ─────────────────────────────────────────────── */
+
 .pinkie-tabs {
   display: flex;
   align-items: center;
@@ -16,26 +27,110 @@
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
-  color: var(--metre-text, var(--pa-text));
+  color: var(--metre-text, var(--text, var(--pa-text)));
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+.pinkie-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pinkie-tab-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.pinkie-tab-sep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 28px;
+  margin: 0 1px;
+  color: currentColor;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.pinkie-tab-sep svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pinkie-work-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.pinkie-work-ic svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .pinkie-tab {
   display: flex;
   flex: none;
-  max-width: min(230px, 100%);
   align-items: center;
-  border-radius: var(--radius-md);
-  color: color-mix(in srgb, currentColor 80%, transparent);
-}
-.pinkie-tab:is(.is-current, :hover) {
-  color: var(--metre-text, var(--pa-text));
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-.pinkie-tab:only-child {
+  height: 30px;
+  max-width: 220px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  color: color-mix(in srgb, var(--metre-text, var(--text, var(--pa-text))) 74%, transparent);
   background: transparent;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
+
+.pinkie-tab:hover {
+  color: var(--metre-text, var(--text-strong, var(--pa-text)));
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.pinkie-tab.is-current {
+  color: var(--metre-text, var(--text-strong, var(--pa-text)));
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent, #e94f91) 14%, rgba(255, 255, 255, 0.9)),
+    0 1px 3px rgba(60, 25, 45, 0.06);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab {
+  color: rgba(243, 233, 239, 0.72);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab:hover {
+  color: #fff6fa;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab.is-current {
+  color: #fff6fa;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+html[data-laolao-mode="metre"] .pinkie-tab.is-current {
+  color: var(--metre-text);
+  background: color-mix(in srgb, var(--metre-text) 9%, transparent);
+  box-shadow: none;
+}
+
 .pinkie-tabs button {
   border: 0;
   background: transparent;
@@ -43,82 +138,674 @@
   font-size: 13px;
   color: inherit;
   cursor: pointer;
-  height: 30px;
-  padding: 0 9px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
 }
+
 .pinkie-tabs button:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--accent, currentColor);
   outline-offset: -2px;
 }
+
+.pinkie-tab-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
 .pinkie-tab.is-current .pinkie-tab-label {
   font-weight: 600;
 }
+
+.pinkie-tab-label span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pinkie-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: 0.78;
+}
+
+.pinkie-tab.is-current .pinkie-tab-icon {
+  opacity: 1;
+  color: var(--metre-text, var(--accent, var(--pa-accent)));
+}
+
+.pinkie-tab-icon svg,
+.pinkie-tab-add svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Close button ×: only visible on active tab, hover, or keyboard focus. */
 .pinkie-tabs .pinkie-tab-close {
   flex: none;
-  font-size: 16px;
-  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
 }
+
+.pinkie-tab:is(.is-current, :hover, :focus-within) .pinkie-tab-close {
+  width: 20px;
+  margin-left: -4px;
+  margin-right: 5px;
+  opacity: 0.72;
+  pointer-events: auto;
+}
+
+.pinkie-tab:is(.is-current, :hover, :focus-within) .pinkie-tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
 .pinkie-tab.has-reply::after {
   content: "";
   flex: none;
-  margin-right: 5px;
+  margin-right: 7px;
+  margin-left: -3px;
   border-radius: 50%;
-  height: 7px;
-  width: 7px;
-  background: var(--metre-text, var(--pa-accent));
+  height: 6px;
+  width: 6px;
+  background: var(--metre-text, var(--accent, var(--pa-accent)));
 }
+
+.pinkie-tabs .pinkie-tab-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  opacity: 0.74;
+}
+
+.pinkie-tabs .pinkie-tab-add:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* ── Topbar right end in artifact tab mode ─────────────────────── */
+
+html[data-work-active] .shell--chat .dashboard-header > .laolao-usage,
+html[data-work-active] .shell--chat .topnav-shell__actions {
+  display: none;
+}
+
+html[data-work-active] .shell--chat header.topbar {
+  isolation: isolate;
+}
+
+html[data-work-active] .shell--chat header.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pa-bg);
+  border-bottom: 1px solid var(--pa-line);
+  pointer-events: none;
+}
+
+html[data-work-active]:is([data-pinkie-night], [data-theme-mode="dark"]) .shell--chat header.topbar::before {
+  background: #1b151e;
+  border-bottom-color: rgba(255, 235, 245, 0.1);
+}
+
+html[data-work-active][data-laolao-mode="metre"] .shell--chat header.topbar::before {
+  background: var(--metre-bg);
+  border-bottom-color: var(--metre-line, var(--pa-line));
+}
+
+.pinkie-tab-work-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.pinkie-tab-work-actions[hidden] {
+  display: none;
+}
+
+.pinkie-tab-fullscreen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent, #e94f91) 18%, rgba(60, 25, 45, 0.14));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--pa-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(60, 25, 45, 0.05);
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.pinkie-tab-fullscreen:hover {
+  background: #fff;
+  border-color: color-mix(in srgb, var(--accent, #e94f91) 34%, rgba(60, 25, 45, 0.16));
+}
+
+.pinkie-tab-fullscreen[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent, #e94f91) 38%, transparent);
+  background: color-mix(in srgb, var(--accent, #e94f91) 12%, #fff);
+  color: var(--accent, #d5427f);
+}
+
+.pinkie-tab-fullscreen:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab-fullscreen {
+  border-color: rgba(255, 235, 245, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5eaf0;
+  box-shadow: none;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab-fullscreen:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 235, 245, 0.24);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab-fullscreen[aria-pressed="true"] {
+  border-color: rgba(242, 138, 184, 0.36);
+  background: rgba(242, 138, 184, 0.18);
+  color: #ffd4e7;
+}
+
+html[data-laolao-mode="metre"] .pinkie-tab-fullscreen {
+  border-color: color-mix(in srgb, var(--metre-text) 18%, transparent);
+  background: color-mix(in srgb, var(--metre-text) 7%, transparent);
+  color: var(--metre-text);
+  box-shadow: none;
+}
+
+/* Fullscreen artifact mode: collapse left sidebar so artifact spans edge-to-edge. */
+html[data-work-active][data-work-fullscreen] .shell.shell--chat > .shell-nav {
+  display: none;
+}
+
+html[data-work-active][data-work-fullscreen][data-work-active][data-work-fullscreen]
+  body
+  .shell.shell--chat.shell.shell--chat:not(#_w1) {
+  grid-template-columns: 0 minmax(0, 1fr) !important;
+  grid-template-areas: "nav topbar" "nav content" !important;
+  column-gap: 0 !important;
+  --shell-nav-width: 0px;
+}
+
+/* ── Artifact ⋯ menu and rename popover ────────────────────────── */
+
+.pinkie-work-more,
+.pinkie-work-rename {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  padding: 6px;
+  min-width: 210px;
+  max-width: min(300px, calc(100vw - 12px));
+  max-height: 70vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--popover, var(--pa-card));
+  color: var(--text, var(--pa-text));
+  border: 1px solid var(--border, var(--pa-line));
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pinkie-work-more, .pinkie-work-rename) {
+  background: #281f2c;
+  color: #f3e9ef;
+  border-color: rgba(255, 235, 245, 0.14);
+}
+
+.pinkie-work-more:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pinkie-work-more__versions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px 6px;
+}
+
+.pinkie-work-more__nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.pinkie-work-more__nav .pinkie-art-versions__label {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinkie-work-more__versions .pinkie-art-restore {
+  width: 100%;
+  text-align: left;
+  padding: 0 4px;
+}
+
+.pinkie-work-more__sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--border, var(--pa-line));
+}
+
+.pinkie-work-more .pinkie-art-btn {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+}
+
+.pinkie-work-more .pinkie-art-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pinkie-work-rename form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pinkie-work-rename input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border, var(--pa-edge));
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+/* ── Add-tab (+) popover menu ──────────────────────────────────── */
+
+.pinkie-tab-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(310px, calc(100vw - 16px));
+  max-height: min(440px, 75vh);
+  padding: 10px;
+  border: 1px solid var(--border, var(--pa-line));
+  border-radius: 12px;
+  box-sizing: border-box;
+  background: var(--popover, var(--pa-card));
+  color: var(--text, var(--pa-text));
+  box-shadow: var(--pa-shadow);
+}
+
+.pinkie-tab-menu form {
+  display: flex;
+  gap: 6px;
+}
+
+.pinkie-tab-menu input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinkie-tab-menu strong,
+.pinkie-tab-menu small {
+  display: block;
+  padding: 8px 6px;
+  font-size: 12px;
+  color: var(--muted, var(--pa-muted));
+}
+
+.pinkie-tab-choice {
+  display: block;
+  width: 100%;
+  padding: 7px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+
+.pinkie-tab-choice:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* ── Full-page artifact panel (fills main.content edge-to-edge) ── */
+
+.shell--chat > main.content:has(> .pinkie-tab-panel),
 .chat-main:has(> .pinkie-tab-panel) {
   position: relative;
 }
-.chat-main > .pinkie-thread-away {
+
+.shell--chat > main.content:has(> .pinkie-tab-panel) > :not(.pinkie-tab-panel),
+.chat-main:has(> .pinkie-tab-panel) > :not(.pinkie-tab-panel) {
   visibility: hidden;
   pointer-events: none;
+  isolation: isolate;
+  z-index: 0;
 }
+
+html[data-work-active]
+  :is(
+    .pk-env-toggle,
+    .pk-env,
+    .pk-whiteboard-entry,
+    #pinkie-work-panel,
+    .pk-metre-board,
+    .pinkie-buddy
+  ) {
+  display: none;
+}
+
 .pinkie-tab-panel {
   position: absolute;
-  inset-inline: 0;
-  z-index: 3;
+  inset: 0;
+  z-index: 30;
   min-width: 0;
+  min-height: 0;
+  background: var(--pa-card);
   color: var(--pa-text);
+  overflow: hidden;
 }
-.pinkie-art-inline,
-.pinkie-art-inline .pinkie-art-view {
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  box-shadow: none;
-  border-radius: var(--radius-md);
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-tab-panel {
+  --pa-bg: #1b151e;
+  --pa-card: #1e1821;
+  --pa-text: #f3e9ef;
+  --pa-muted: rgba(243, 233, 239, 0.68);
+  --pa-line: rgba(255, 235, 245, 0.1);
+  --pa-edge: rgba(255, 235, 245, 0.24);
+  --pa-thumb: #161119;
 }
-.pinkie-art-inline .pinkie-art-view__head {
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 6px 34px 6px 10px;
-}
-.pinkie-art-inline .pinkie-art-view__actions {
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-left: auto;
-}
-.pinkie-art-inline .pinkie-art-view__title {
-  min-width: 60px;
-}
+
 html[data-laolao-mode="metre"] .pinkie-tab-panel {
   --pa-card: var(--metre-bg, var(--bg));
+  --pa-thumb: var(--metre-bg, var(--bg));
   --pa-text: var(--metre-text);
   --pa-accent: var(--metre-text);
   --pa-line: color-mix(in srgb, var(--metre-text) 15%, transparent);
 }
+
+.pinkie-art-inline,
+.pinkie-art-inline .pinkie-art-view {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--pa-card);
+}
+
+.pinkie-art-inline .pinkie-art-view {
+  display: flex;
+  flex-direction: column;
+}
+
+.pinkie-art-inline .pinkie-art-view__body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  background: var(--pa-card);
+}
+
+.pinkie-art-inline .pinkie-art-view__body > .pinkie-art-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.pinkie-art-inline .pinkie-art-view__body:has(> .pinkie-art-view__img) {
+  background: var(--pa-thumb);
+}
+
+.pinkie-art-inline .pinkie-doc-preview {
+  background: var(--pa-card);
+  color: var(--pa-text);
+  padding: 20px clamp(16px, 4vw, 56px) 48px;
+}
+
+.pinkie-art-inline .pinkie-doc-preview:has(> .pinkie-doc-pages) {
+  background: var(--pa-thumb);
+  padding-top: 0;
+}
+
+.pinkie-art-inline .pinkie-doc-preview:has(> .pinkie-doc-pages) canvas {
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
+}
+
+.pinkie-tab-panel .pinkie-art-status:empty {
+  display: none;
+}
+
+.pinkie-tab-panel .pinkie-art-status {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.pinkie-art-inline .pinkie-art-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+
+.pinkie-art-inline .pinkie-doc-preview:has(video, audio) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-content: center;
+  justify-content: center;
+}
+
+.pinkie-art-inline .pinkie-doc-preview :is(video, audio) {
+  width: 100%;
+  max-height: calc(100% - 70px);
+}
+
+/* ── Image zoom & inspected file views ─────────────────────────── */
+
+.pinkie-art-view__body:has(.pinkie-photo-zoom),
+.pinkie-inspected {
+  position: relative;
+}
+
+.pinkie-photo-zoom {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  padding: 2px;
+  background: var(--pa-card);
+  border: 1px solid var(--pa-line);
+  border-radius: 9px;
+  box-shadow: var(--pa-shadow);
+}
+
+.pinkie-photo-zoom button {
+  font: inherit;
+  font-size: 12.5px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--pa-text);
+}
+
+.pinkie-photo-zoom button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pinkie-inspected {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 20px clamp(16px, 4vw, 48px);
+  background: var(--pa-card);
+  color: var(--pa-text);
+}
+
+.pinkie-inspected :is(.pinkie-art-view__text, pre) {
+  margin: 0 auto 10px;
+  width: 100%;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pinkie-inspected .pinkie-art-frame,
+.pinkie-model,
+.pinkie-inspected-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.pinkie-model {
+  cursor: grab;
+  touch-action: none;
+  color: var(--metre-text, var(--pa-accent));
+}
+
+.pinkie-inspected .pinkie-art-view__img {
+  display: block;
+  margin: auto;
+}
+
+.pinkie-inspected .hljs-keyword,
+.pinkie-inspected .hljs-attr {
+  color: var(--metre-text, var(--pa-accent));
+  font-weight: 600;
+}
+
+.pinkie-inspected .hljs-string,
+.pinkie-inspected .hljs-addition {
+  color: var(--ok, var(--text));
+}
+
+.pinkie-inspected .hljs-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.pinkie-inspected .hljs-number,
+.pinkie-inspected .hljs-deletion {
+  color: var(--danger, var(--text));
+}
+
+/* ── Responsive breakpoints (1100px / 650px / 390px) ───────────── */
+
 @media (max-width: 1100px) {
   .topnav-shell:has(.pinkie-tabs) {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 }
+
 @media (max-width: 650px) {
   .topnav-shell:has(.pinkie-tabs) {
+    gap: 4px;
+  }
+  .topnav-shell__content .dashboard-header:has(> .pinkie-tabs) {
+    gap: 4px;
+  }
+  .pinkie-tabs {
+    gap: 3px;
+    padding-right: 10px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent);
+  }
+  .pinkie-file-cards .pinkie-file-card.pinkie-link-file {
+    flex-wrap: wrap;
+  }
+  .pinkie-file-card.pinkie-link-file .pinkie-file-card__info {
+    min-width: 50%;
+  }
+  .pinkie-tab {
+    max-width: 140px;
+    height: 28px;
+  }
+  .pinkie-tab-label {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .pinkie-tabs button {
+    font-size: 12px;
+  }
+  .pinkie-tab-fullscreen {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11.5px;
     gap: 4px;
   }
   .dashboard-header:has(.pinkie-tabs) .laolao-usage {
@@ -151,64 +838,23 @@ html[data-laolao-mode="metre"] .pinkie-tab-panel {
     display: inline;
     font-size: 11px;
   }
-  .pinkie-art-inline .pinkie-art-view__head {
-    padding-right: 8px;
-  }
-  .pinkie-art-inline .pinkie-art-versions {
-    gap: 1px;
-    padding-left: 4px;
-  }
-  .pinkie-art-inline .pinkie-art-btn {
-    padding-inline: 6px;
-  }
-  .pinkie-file-cards .pinkie-file-card.pinkie-link-file {
-    flex-wrap: wrap;
-  }
-  .pinkie-file-card.pinkie-link-file .pinkie-file-card__info {
-    min-width: 50%;
-  }
-  .pinkie-art-inline .pinkie-art-view__actions {
-    justify-content: flex-start;
-  }
 }
-.pinkie-tab-track {
-  display: flex;
-  min-width: 0;
-  overflow: auto;
-  gap: 3px;
-  scrollbar-width: none;
-  pointer-events: auto;
-}
-.pinkie-tabs:has(.pinkie-tab-track) > .pinkie-tab {
-  max-width: min(40%, 230px);
-}
-.pinkie-tab-icon {
-  display: none;
-}
-.pinkie-tab-icon svg {
-  width: 16px;
-  height: 16px;
-  vertical-align: middle;
-}
-@media (max-width: 650px) {
-  .pinkie-tab-icon {
-    display: inline;
-  }
-  .pinkie-tab-icon + span {
+
+@media (max-width: 460px) {
+  .pinkie-tab-fullscreen > span:last-child {
     display: none;
   }
-  .pinkie-tabs button {
-    padding-inline: 4px;
+  .pinkie-tab-fullscreen {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
   }
-  .pinkie-tabs .pinkie-tab-close {
-    padding-inline: 4px;
-  }
-  .pinkie-tabs .pinkie-tab.has-reply::after {
-    margin-right: 1px;
-    width: 5px;
-    height: 5px;
-  }
-  .dashboard-header:has(.pinkie-tabs) {
-    gap: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pinkie-tab,
+  .pinkie-tab-fullscreen,
+  .pinkie-work-chat-fab {
+    transition: none;
   }
 }

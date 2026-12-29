@@ -166,6 +166,7 @@ import {
   runNotifyPageOptions,
 } from "./run-notify-host.ts";
 import { getRunNotifyStore } from "./run-notify-store.ts";
+import { forgetWorkTabs } from "./chat-tab-context.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import "./components/side-by-side-panel.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
@@ -1458,6 +1459,7 @@ class ChatPane extends LitElement {
       ),
     );
     for (const { key } of stateValue.deletedSessions) {
+      forgetWorkTabs(key);
       clearChatMessagesFromCache(state.chatMessagesBySession, state, { sessionKey: key });
     }
     state.sessionsResult = stateValue.result;

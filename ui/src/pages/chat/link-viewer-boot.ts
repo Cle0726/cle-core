@@ -9,6 +9,11 @@ export function installLinkViewer(): void {
   }
   owner = createLinkViewerController({
     document: globalThis.document,
+    onWorkspaceOpen(url,trigger) {
+      if (trigger?.closest(".chat-thread,.pinkie-tab-menu") && /^https?:\/\//i.test(url)) {
+        document.dispatchEvent(new CustomEvent("pinkie:workspace-url",{detail:url}));
+      }
+    },
     browserBridge: () => {
       const scope = globalThis as Record<string, unknown>;
       const webkit = scope["webkit"] as
@@ -57,6 +62,23 @@ export function installLinkViewer(): void {
       return true;
     },
   });
+}
+
+export function openChatWebsite(url:string, trigger?:HTMLElement) {
+  if (!/^https?:\/\//i.test(url)) return false;
+  const win = globalThis as typeof globalThis & {webkit?: { messageHandlers?: {laolaoBrowserWorkspace?: unknown} };pywebview?: {api?: {browser_workspace?:unknown}}};
+  if(!win.webkit?.messageHandlers?.laolaoBrowserWorkspace && !(document.documentElement.dataset.pinkiePlatform==="windows" && win.pywebview?.api?.browser_workspace)){
+    window.open(url,"_blank","noopener,noreferrer");
+    return true;
+  }
+  return owner?.openUrl(url,trigger) ?? false;
+}
+
+export function hideChatWebsite() {
+  const scope=globalThis as typeof globalThis & {pywebview?:{api?:{browser_workspace?:(payload:{action:string})=>void}}};
+  const handler=(globalThis as typeof globalThis & {webkit?:{messageHandlers?:{laolaoBrowserWorkspace?:{postMessage:(message:object)=>void}}}}).webkit?.messageHandlers?.laolaoBrowserWorkspace;
+  if(handler)handler.postMessage({action:"hide-work-tab"});
+  else scope.pywebview?.api?.browser_workspace?.({action:"close"});
 }
 
 export function resetLinkViewerForTests(): void {

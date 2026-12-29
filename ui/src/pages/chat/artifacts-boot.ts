@@ -25,6 +25,7 @@ import {
   artifactOutputPreview,
   createArtifactPreviewReader,
 } from "./artifact-output-preview.ts";
+import {extras,sources} from "./artifact-extensions.ts";
 import { createChatTabs } from "./chat-open-tabs.ts";
 
 export interface InstallArtifactsOptions {
@@ -261,7 +262,7 @@ export function installArtifacts(
     const info = el("span", "pinkie-file-card__info");
     const name = el("button", "pinkie-file-card__name", item.title);
     name.type = "button";
-    name.title = "在作品库里看这个版本";
+    name.title = "预览这个版本";
     const openViewer = () => void tabs.open(item.id, { v: version.v }).catch(() => {});
     name.addEventListener("click", openViewer);
     const versionIndex = (item.versions ?? []).findIndex((entry) => entry.v === version.v) + 1;
@@ -273,7 +274,9 @@ export function installArtifacts(
     info.append(name, meta);
     const actions = el("span", "pinkie-file-card__actions");
     const revealText = ctx.revealLabel();
+    const extension=(item.path.split(".").pop()??"").toLowerCase();
     const preview =
+      extras.has(extension) || sources.has(extension) ||
       item.kind === "html" ||
       item.kind === "image" ||
       Boolean(artifactOutputPreview(win)?.isDocument?.(item.path));
@@ -498,6 +501,7 @@ export function installArtifacts(
       void loadCards()
         .then(() => {
           if (!disposed) {
+            tabs.refresh();
             paintCards();
           }
         })
@@ -521,14 +525,15 @@ export function installArtifacts(
     const payload = detail?.payload;
     if (
       detail?.event === "chat" &&
-      payload?.state === "final" &&
+      (payload?.state === "final" || payload?.state === "delta") &&
       payload.sessionKey === currentKey()
     ) {
       tabs.reply();
-      later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
+      if(payload.state==="final") later(() => scheduleCards(true), FINAL_REFRESH_DELAY_MS);
     }
   };
   win.addEventListener("pinkie:gateway-event", onGatewayEvent);
+  win.addEventListener("pinkie:work-reply", onGatewayEvent);
 
   // ---------- paint loop ----------
   const domWatch = readDomWatch(win);
@@ -579,7 +584,7 @@ export function installArtifacts(
   const publicApi: Readonly<PinkieArtifactsApi> = Object.freeze({
     open: view.openLibrary,
     close: view.closeLibrary,
-    openViewer: tabs.open,
+    openViewer: (id:string,options?:OpenViewerOptions) => view.getLibrary() ? view.openViewer(id,options) : tabs.open(id,options),
     openProjectSettings: (name: string, folder?: string) =>
       openProjectSettingsDialog(ctx, name, folder),
     openShortcuts: shortcuts.open,
@@ -598,6 +603,7 @@ export function installArtifacts(
     disposed = true;
     tabs.dispose();
     win.removeEventListener("pinkie:gateway-event", onGatewayEvent);
+    win.removeEventListener("pinkie:work-reply", onGatewayEvent);
     if (startPending) {
       startPending = false;
       doc.removeEventListener("DOMContentLoaded", start);
