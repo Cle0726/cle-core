@@ -125,7 +125,7 @@ internal fun ComputersScreen(
       }
       PageTitle("我的电脑", "Desk")
     }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.M, if (ordered.size > 1) Alignment.Top else Alignment.CenterVertically)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.M)) {
       Column(Modifier.fillMaxWidth().letterPaper().padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.M)) {
         Monitor(picture)
         when {

@@ -47,8 +47,11 @@ internal enum class Light(
   val night: Long,
   /** The day paper as it looks just under the top bar, for words that fade out there. */
   val brim: Long,
+  /** The page after dark, head and foot; cards and panels keep their tint from [dusk]. */
+  val veil: Long = dusk,
+  val floor: Long = night,
 ) {
-  Folio("花笺", 0xFFCADCEA, 0xFFFBF8F1, 0xFFF6D2B7, 0xFF742741, 0xFF822744, 0xFFFFBACB, 0xFF2B2030, 0xFF1D1621, 0xFFF5F1EC),
+  Folio("花笺", 0xFFCADCEA, 0xFFFBF8F1, 0xFFF6D2B7, 0xFF742741, 0xFF822744, 0xFFFFBACB, 0xFF2B2030, 0xFF1D1621, 0xFFF5F1EC, veil = 0xFF3E3841, floor = 0xFF342C34),
   Mist("海风", 0xFFBDD8EF, 0xFFEDF1FA, 0xFFF9E6D6, 0xFF233552, 0xFF345E92, 0xFFA3CEFF, 0xFF16283F, 0xFF262334, 0xFFF4F2EE),
   Pine("松雨", 0xFFA9D9D0, 0xFFEBF4ED, 0xFFF6E8CE, 0xFF183E3B, 0xFF14665D, 0xFF77DECB, 0xFF102F30, 0xFF242920, 0xFFF5F0E4),
   Iris("鸢尾", 0xFFCBBFE8, 0xFFF2F0FB, 0xFFF8DFDA, 0xFF3F325A, 0xFF69518E, 0xFFCFC1FF, 0xFF29213E, 0xFF2C212F, 0xFFEDE6EE),
@@ -73,7 +76,7 @@ internal enum class Light(
         Iris -> R.drawable.pinkie_iris_night
       }
 
-  fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(dusk), lerp(Color(dusk), Color(night), 0.5f), Color(night)) else listOf(Color(sky), Color(mist), Color(ground))
+  fun stops(dark: Boolean): List<Color> = if (dark) listOf(Color(veil), lerp(Color(veil), Color(floor), 0.5f), Color(floor)) else listOf(Color(sky), Color(mist), Color(ground))
 }
 
 internal fun savedLight(

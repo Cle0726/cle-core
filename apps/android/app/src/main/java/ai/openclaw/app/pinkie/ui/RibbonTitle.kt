@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -205,6 +206,9 @@ private fun InkCaption(
   color: Color,
 ) {
   val frame = current()
+  // The bar has a fixed height: the caption keeps its size in dp so large text is not cut in half.
+  val captionSize = with(LocalDensity.current) { 13.dp.toSp() }
+  val captionLine = with(LocalDensity.current) { 17.dp.toSp() }
   Box(Modifier.size(width, 17.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
     if (frame.title.caption.isNotEmpty()) {
       Text(
@@ -213,7 +217,8 @@ private fun InkCaption(
         style = MaterialTheme.typography.labelSmall,
         color = color.copy(alpha = color.alpha * frame.captionAlpha),
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
+        fontSize = captionSize,
+        lineHeight = captionLine,
         maxLines = 1,
       )
     }
