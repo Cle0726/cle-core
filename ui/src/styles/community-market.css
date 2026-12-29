@@ -91,3 +91,11 @@
   flex-wrap: wrap;
   margin: auto 0 0;
 }
+.community-market__off {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#pinkie-community-plugins .pinkie-user-settings__card-header {
+  justify-content: space-between;
+}

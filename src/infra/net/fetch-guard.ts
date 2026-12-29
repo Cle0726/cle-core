@@ -12,6 +12,12 @@ import {
   shouldResolveConfiguredLocalOriginManagedProxyBypass,
   type ConfiguredLocalOriginManagedProxyBypass,
 } from "./configured-local-origin-bypass.js";
+import {
+  acquirePooledDispatcher,
+  POOLED_KEEP_ALIVE,
+  POOLED_TCP_PROBE_MS,
+  type PooledDispatcher,
+} from "./dispatcher-pool.js";
 import { shouldUseEnvHttpProxyForUrl } from "./proxy-env.js";
 import { retainSafeHeadersForCrossOriginRedirect as retainSafeRedirectHeaders } from "./redirect-headers.js";
 import {
@@ -93,6 +99,8 @@ export type GuardedFetchOptions = {
    */
   dangerouslyAllowEnvProxyWithoutPinnedDns?: boolean;
   auditContext?: string;
+  /** Reuse the connection for later requests to the same origin and addresses. Ignored with a dispatcherPolicy. */
+  keepConnection?: boolean;
 };
 
 export type GuardedFetchResult = {
@@ -119,6 +127,10 @@ type GuardedFetchPresetOptions = Omit<
 >;
 
 const DEFAULT_MAX_REDIRECTS = 3;
+const PROXY_ENV_KEYS = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"].flatMap((name) => [
+  name,
+  name.toLowerCase(),
+]);
 const OPENCLAW_DEBUG_PROXY_ENABLED = "OPENCLAW_DEBUG_PROXY_ENABLED";
 
 function getRedirectVisitKey(url: string, init: RequestInit | undefined): string {
@@ -456,12 +468,23 @@ async function fetchWithSsrFGuardInternal(
   });
 
   let released = false;
-  const release = async (dispatcher?: Dispatcher | null) => {
+  let pooled: PooledDispatcher | undefined;
+  // A pooled dispatcher outlives this request, so an unread body must be cut off explicitly.
+  const releaseController = params.keepConnection ? new AbortController() : undefined;
+  const requestSignal = releaseController
+    ? AbortSignal.any([releaseController.signal, ...(signal ? [signal] : [])])
+    : signal;
+  const release = async (dispatcher?: Dispatcher | null, reusable = false) => {
     if (released) {
       return;
     }
     released = true;
     cleanup();
+    if (pooled) {
+      releaseController?.abort();
+      pooled.release(reusable);
+      return;
+    }
     await closeDispatcher(dispatcher ?? undefined);
   };
 
@@ -535,7 +558,20 @@ async function fetchWithSsrFGuardInternal(
       }
 
       if (canUseTrustedEnvProxy) {
-        dispatcher = createHttp1EnvHttpProxyAgent(undefined, timeoutMs);
+        if (params.keepConnection) {
+          pooled = acquirePooledDispatcher(
+            JSON.stringify([
+              "env-proxy",
+              parsedUrl.origin,
+              timeoutMs,
+              PROXY_ENV_KEYS.map((name) => process.env[name]),
+            ]),
+            () => createHttp1EnvHttpProxyAgent(POOLED_KEEP_ALIVE, timeoutMs),
+          );
+          dispatcher = pooled.dispatcher;
+        } else {
+          dispatcher = createHttp1EnvHttpProxyAgent(undefined, timeoutMs);
+        }
       } else if (canUseManagedProxy) {
         if (shouldCheckManagedProxyBypass) {
           const pinned = await resolvePinnedHostnameWithPolicy(parsedUrl.hostname, {
@@ -572,14 +608,30 @@ async function fetchWithSsrFGuardInternal(
           lookupFn: params.lookupFn,
           policy: policyForUrl,
         });
-        dispatcher = createPinnedDispatcher(pinned, dispatcherPolicy, policyForUrl, timeoutMs);
+        if (params.keepConnection && !dispatcherPolicy) {
+          // The addresses passed the SSRF checks just now and are part of the key: other addresses never share it.
+          pooled = acquirePooledDispatcher(
+            JSON.stringify(["pinned", parsedUrl.origin, timeoutMs, pinned.addresses]),
+            () =>
+              createPinnedDispatcher(
+                pinned,
+                { mode: "direct", connect: { keepAliveInitialDelay: POOLED_TCP_PROBE_MS } },
+                policyForUrl,
+                timeoutMs,
+                POOLED_KEEP_ALIVE,
+              ),
+          );
+          dispatcher = pooled.dispatcher;
+        } else {
+          dispatcher = createPinnedDispatcher(pinned, dispatcherPolicy, policyForUrl, timeoutMs);
+        }
       }
 
       const init: DispatcherAwareRequestInit = {
         ...(currentInit ? { ...currentInit } : {}),
         redirect: "manual",
         ...(dispatcher ? { dispatcher } : {}),
-        ...(signal ? { signal } : {}),
+        ...(requestSignal ? { signal: requestSignal } : {}),
       };
 
       const supportsDispatcherInit =
@@ -654,7 +706,12 @@ async function fetchWithSsrFGuardInternal(
         }
         visited.add(nextVisitKey);
         void response.body?.cancel();
-        await closeDispatcher(dispatcher);
+        if (pooled) {
+          pooled.release(false);
+          pooled = undefined;
+        } else {
+          await closeDispatcher(dispatcher);
+        }
         currentUrl = nextUrl;
         continue;
       }
@@ -662,7 +719,7 @@ async function fetchWithSsrFGuardInternal(
       return {
         response,
         finalUrl: currentUrl,
-        release: async () => release(dispatcher),
+        release: async () => release(dispatcher, true),
         refreshTimeout: refresh,
       };
     } catch (err) {

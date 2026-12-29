@@ -22,6 +22,7 @@ import {
 } from "../discovery/agent-filter.js";
 import { normalizeSkillFilter } from "../discovery/filter.js";
 import { filterPromptVisibleSkillEntries } from "../discovery/skill-index.js";
+import { getSkillsChangeCount } from "../runtime/refresh-state.js";
 import type {
   OpenClawSkillMetadata,
   ParsedSkillFrontmatter,
@@ -921,6 +922,95 @@ function resolvePinkieProductSkillDirs(params: {
     : [];
 }
 
+const RECENT_SKILL_ROOT_SCAN_TTL_MS = 5 * 60_000;
+const RECENT_SKILL_ROOT_SCAN_MAX = 64;
+
+type RecentSkillRootScan = {
+  stamp: string;
+  scannedAt: number;
+  records: LoadedSkillRecord[];
+};
+
+const recentSkillRootScans = new Map<string, RecentSkillRootScan>();
+
+/** Changes when a skill directory is added to or removed from the root, or a change is announced. */
+function skillRootStamp(rootDir: string): string {
+  const mtime = (dir: string) => fs.statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? null;
+  try {
+    return JSON.stringify([
+      getSkillsChangeCount(),
+      mtime(rootDir),
+      mtime(path.join(rootDir, "skills")),
+    ]);
+  } catch {
+    // An unreadable root never matches a stored stamp, so it is scanned as before.
+    return "";
+  }
+}
+
+/**
+ * Reuses a scan of the same root for menus. Agents share the bundled, managed and product roots,
+ * and each scan reads every SKILL.md synchronously, which stalls the gateway on a slow disk.
+ * An edit inside an existing SKILL.md that nothing announces shows up after the TTL.
+ */
+function reuseRecentSkillRootScan(params: {
+  rootDir: string;
+  scope: unknown[];
+  scan: () => LoadedSkillRecord[];
+}): LoadedSkillRecord[] {
+  const key = JSON.stringify([params.rootDir, ...params.scope]);
+  const stamp = skillRootStamp(params.rootDir);
+  const recent = recentSkillRootScans.get(key);
+  const age = recent ? Date.now() - recent.scannedAt : 0;
+  if (
+    recent &&
+    stamp &&
+    recent.stamp === stamp &&
+    age >= 0 &&
+    age < RECENT_SKILL_ROOT_SCAN_TTL_MS
+  ) {
+    return [...recent.records];
+  }
+  const records = params.scan();
+  recentSkillRootScans.delete(key);
+  if (recentSkillRootScans.size >= RECENT_SKILL_ROOT_SCAN_MAX) {
+    const oldest = recentSkillRootScans.keys().next().value;
+    if (oldest !== undefined) {
+      recentSkillRootScans.delete(oldest);
+    }
+  }
+  recentSkillRootScans.set(key, { stamp, scannedAt: Date.now(), records });
+  return [...records];
+}
+
+type RecentPluginSkillDirs = { changeCount: number; resolvedAt: number; dirs: string[] };
+
+const recentPluginSkillDirs = new WeakMap<OpenClawConfig, Map<string, RecentPluginSkillDirs>>();
+
+/** Workspaces without a current plugin snapshot rediscover every plugin on each lookup. */
+function reuseRecentPluginSkillDirs(
+  config: OpenClawConfig,
+  workspaceDir: string,
+  pluginSkillsDir: string,
+): string[] {
+  const byWorkspace = recentPluginSkillDirs.get(config) ?? new Map<string, RecentPluginSkillDirs>();
+  recentPluginSkillDirs.set(config, byWorkspace);
+  const key = JSON.stringify([workspaceDir, pluginSkillsDir]);
+  const recent = byWorkspace.get(key);
+  const age = recent ? Date.now() - recent.resolvedAt : 0;
+  if (
+    recent &&
+    recent.changeCount === getSkillsChangeCount() &&
+    age >= 0 &&
+    age < RECENT_SKILL_ROOT_SCAN_TTL_MS
+  ) {
+    return recent.dirs;
+  }
+  const dirs = resolvePluginSkillDirs({ workspaceDir, config, pluginSkillsDir });
+  byWorkspace.set(key, { changeCount: getSkillsChangeCount(), resolvedAt: Date.now(), dirs });
+  return dirs;
+}
+
 function loadSkillEntries(
   workspaceDir: string,
   opts?: {
@@ -931,12 +1021,22 @@ function loadSkillEntries(
     pluginSkillsDir?: string;
     workspaceOnly?: boolean;
     includeArchived?: boolean;
+    reuseRecentScan?: boolean;
   },
 ): SkillEntry[] {
   const limits = resolveSkillsLimits(opts?.config, opts?.agentId);
   const allowedSymlinkTargetRealPaths = resolveAllowedSkillSymlinkTargetRealPaths(opts?.config);
 
-  const loadSkills = (params: { dir: string; source: string }): LoadedSkillRecord[] => {
+  const loadSkills = (params: { dir: string; source: string }): LoadedSkillRecord[] =>
+    opts?.reuseRecentScan
+      ? reuseRecentSkillRootScan({
+          rootDir: path.resolve(params.dir),
+          scope: [params.source, limits, allowedSymlinkTargetRealPaths],
+          scan: () => scanSkillRoot(params),
+        })
+      : scanSkillRoot(params);
+
+  const scanSkillRoot = (params: { dir: string; source: string }): LoadedSkillRecord[] => {
     const rootDir = path.resolve(params.dir);
     if (!fs.existsSync(rootDir)) {
       return [];
@@ -1201,11 +1301,13 @@ function loadSkillEntries(
   const extraDirs = normalizeTrimmedStringList(extraDirsRaw);
   const pluginSkillDirs = workspaceOnly
     ? []
-    : resolvePluginSkillDirs({
-        workspaceDir,
-        config: opts?.config,
-        pluginSkillsDir,
-      });
+    : opts?.reuseRecentScan && opts.config
+      ? reuseRecentPluginSkillDirs(opts.config, workspaceDir, pluginSkillsDir)
+      : resolvePluginSkillDirs({
+          workspaceDir,
+          config: opts?.config,
+          pluginSkillsDir,
+        });
   // Super Pinkie patch apply-pinkie-managed-skills: the App's packaged product skills
   // (PINKIE_MANAGED_SKILLS_DIR) join the search ahead of user extra dirs, only for a
   // workspace owned solely by the main/project/thinking/learning agents. They are never
@@ -1623,6 +1725,7 @@ export function loadVisibleWorkspaceSkillEntries(
     skillFilter?: string[];
     agentId?: string;
     eligibility?: SkillEligibilityContext;
+    reuseRecentScan?: boolean;
   },
 ): SkillEntry[] {
   const entries = loadSkillEntries(workspaceDir, opts);

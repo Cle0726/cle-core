@@ -904,6 +904,7 @@ export function buildGuardedModelFetch(
         },
       },
       dispatcherPolicy,
+      keepConnection: true,
       timeoutMs: requestTimeoutMs,
       ...(baseSignal ? { signal: baseSignal } : {}),
       // Provider transport intentionally keeps the secure default and never

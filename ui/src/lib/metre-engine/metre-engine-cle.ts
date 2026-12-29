@@ -76,7 +76,6 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     paths: null,
     gl: null,
   };
-  const reduceMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)");
   const webglOK = () => {
     if (cle.gl == null) {
       try {
@@ -88,8 +87,8 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     }
     return cle.gl;
   };
-  const canAnimate = () =>
-    !reduceMotion?.matches && !root.hasAttribute("data-pinkie-lite") && webglOK();
+  // 「减少动效」不停思考动画（用户 12-29），和 stage-controller 一致。
+  const canAnimate = () => !root.hasAttribute("data-pinkie-lite") && webglOK();
 
   function staticGlyph(): HTMLSpanElement {
     if (!cle.paths) {
