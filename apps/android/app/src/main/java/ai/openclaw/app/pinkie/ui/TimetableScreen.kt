@@ -397,7 +397,7 @@ private fun RowScope.DayHead(
     modifier = (if (today) face.background(MaterialTheme.colorScheme.primary, Radii.paper) else face).padding(vertical = Space.XS),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text(dayName(date), style = MaterialTheme.typography.labelMedium, fontFamily = songti, fontWeight = FontWeight.Bold, color = ink)
+    Text(dayName(date).removePrefix("周"), style = MaterialTheme.typography.labelMedium, fontFamily = songti, fontWeight = FontWeight.Bold, color = ink)
     Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 14.sp, color = ink)
   }
 }
