@@ -77,7 +77,10 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   const pref = () => store.pref();
   const outside = (event: Event) => {
     const target = event.target as Element | null;
-    if (menu && !menu.contains(target as Node) && !target?.closest?.(".pk-eng-chip")) {
+    // Only the chip this menu hangs from keeps it open (its click toggles it).
+    // Every other chip, the permission and 更多 keys included, closes it, so two
+    // menus never stack.
+    if (menu && !menu.contains(target as Node) && !menuAnchor?.contains(target as Node)) {
       close();
     }
   };
