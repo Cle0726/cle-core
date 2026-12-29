@@ -1,0 +1,20 @@
+/*
+ * Metre 右上角的「打开工作台 / 打开浏览器」两个键是钉在视口右边的（right: 44 / 84 / 88px），
+ * 只给顶栏里原有的会话菜单和搜索键留了位置。提问满 6 条时顶栏会多一个「目录」键（约 67px 宽），
+ * 三者叠在一起、点不到；这里在「目录」出现时把那两个键再往左让。
+ */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):has(
+    .topnav-shell__actions .pinkie-outline-btn
+  )
+  .chat-workspace-rail.chat-workspace-rail--collapsed {
+  right: 120px !important;
+}
+/* ≤1100 顶栏右边还有搜索键。 */
+@media (max-width: 1100px) {
+  html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):has(
+      .topnav-shell__actions .pinkie-outline-btn
+    )
+    .chat-workspace-rail.chat-workspace-rail--collapsed {
+    right: 165px !important;
+  }
+}
