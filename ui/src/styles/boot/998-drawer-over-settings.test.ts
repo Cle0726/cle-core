@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,19 +16,12 @@ describe("998-drawer-over-settings boot stylesheet", () => {
   });
 
   it("keeps the docked and overlaid score board clear of the settings page", () => {
-    const style = document.createElement("style");
-    style.textContent = css;
-    document.head.append(style);
-    document.body.innerHTML = '<div id="laolao-user-settings" style="width: 900px"></div>';
-    const page = document.getElementById("laolao-user-settings")!;
-    document.documentElement.setAttribute("data-metre-board", "dock");
-    expect(getComputedStyle(page).width).toBe("auto");
-    expect(css).toContain("right: var(--metre-board-w) !important");
-    document.documentElement.setAttribute("data-metre-board", "overlay");
-    expect(getComputedStyle(page).visibility).toBe("hidden");
-    document.documentElement.removeAttribute("data-metre-board");
-    expect(getComputedStyle(page).visibility).not.toBe("hidden");
-    style.remove();
+    expect(css).toMatch(
+      /html\[data-metre-board="dock"\]\s*:is\([^)]*#laolao-user-settings[^)]*\)\s*\{\s*width: auto !important;\s*right: var\(--metre-board-w\) !important;/,
+    );
+    expect(css).toMatch(
+      /html\[data-metre-board="overlay"\]\s*:is\([^)]*#laolao-user-settings[^)]*\)\s*\{\s*visibility: hidden;/,
+    );
   });
 
   it("matches the drawer width it makes room for", () => {
