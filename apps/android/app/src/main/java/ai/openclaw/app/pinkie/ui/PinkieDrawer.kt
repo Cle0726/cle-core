@@ -113,8 +113,12 @@ internal fun GlassDrawer(
     }
   }
 
+  // Where the finger has pushed it, counted as the events come: the animation may lag a frame behind.
+  var finger by remember { mutableFloatStateOf(1f) }
+
   fun settle(velocity: Float) {
-    if (velocity < -FLICK || (out.value < 1f - PUSHED_AWAY && velocity < FLICK / 3)) {
+    // Pushed far enough, only a real fling back keeps it: a slow device can report a small speed backwards.
+    if (velocity < -FLICK || (finger < 1f - PUSHED_AWAY && velocity < FLICK)) {
       pushed = true
       haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
       close()
@@ -122,8 +126,13 @@ internal fun GlassDrawer(
       scope.launch { out.animateTo(1f, Motion.grow(false), velocity / width) }
     }
   }
-  val drag = rememberDraggableState { pixels -> scope.launch { out.snapTo((out.value + pixels / width).coerceIn(0f, 1f)) } }
-  val push = Modifier.draggable(drag, Orientation.Horizontal, onDragStopped = { settle(it) })
+  val drag =
+    rememberDraggableState { pixels ->
+      finger = (finger + pixels / width).coerceIn(0f, 1f)
+      val to = finger
+      scope.launch { out.snapTo(to) }
+    }
+  val push = Modifier.draggable(drag, Orientation.Horizontal, onDragStarted = { finger = out.value }, onDragStopped = { settle(it) })
 
   Box(Modifier.fillMaxSize()) {
     Box(
