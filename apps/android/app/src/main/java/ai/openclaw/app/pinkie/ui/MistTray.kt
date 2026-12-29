@@ -43,7 +43,7 @@ internal fun MistTray(
   content: @Composable () -> Unit,
 ) {
   val colors = LocalGlass.current
-  val ground = if (isSystemInDarkTheme()) colors.base else Color(PinkieSkin.light.mist)
+  val ground = if (isSystemInDarkTheme()) PinkieSkin.light.stops(dark = true)[1] else Color(PinkieSkin.light.mist)
   val focus by animateFloatAsState(if (activeDesk && !expanded) 1f else 0f, label = "mist")
   val veil by animateFloatAsState(if (wordy) 0.66f + focus * 0.24f else 0.12f, Motion.fade(), label = "wash")
   val haptic = LocalHapticFeedback.current
