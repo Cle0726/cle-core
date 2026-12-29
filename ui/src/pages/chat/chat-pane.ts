@@ -112,6 +112,7 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
+import { draftFromSentText } from "./mention-draft.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import {
   createMessageActionsBridge,
@@ -745,7 +746,7 @@ class ChatPane extends LitElement {
         await loadChatHistory(pageState, { checkpointRestore: limit === 200 });
       },
       fillDraft: (text, isCurrent) => {
-        pageState.handleChatDraftChange(text);
+        pageState.handleChatDraftChange(draftFromSentText(text, pageState.sessionKey));
         this.requestUpdate();
         requestAnimationFrame(() => {
           if (isCurrent()) {

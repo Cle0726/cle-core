@@ -97,7 +97,7 @@ async function checkNative(page) {
   }, TOOLS_KEY);
   console.log("[session-tools] legacy injection blocked", st);
   console.log("[session-tools] boot", report);
-  if (!report.native || report.members !== 19 || report.legacyCss) {
+  if (!report.native || report.members !== 20 || report.legacyCss) {
     throw new Error(`window.PinkieSessionTools is not the native boot: ${JSON.stringify(report)}`);
   }
   for (const ext of ["js", "css"]) {

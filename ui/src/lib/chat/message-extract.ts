@@ -2,6 +2,7 @@
 import { stripInternalRuntimeContext } from "../../../../src/agents/internal-runtime-context.js";
 import { stripEnvelope } from "../../../../src/shared/chat-envelope.js";
 import { extractAssistantVisibleText as extractSharedAssistantVisibleText } from "../../../../src/shared/chat-message-content.js";
+import { stripMentionRefs } from "../../../../src/shared/chat-mention-refs.js";
 import { normalizeLowercaseStringOrEmpty, normalizeStringEntries } from "../string-coerce.ts";
 import { stripThinkingTags } from "../strip-thinking-tags.ts";
 import { stripInboundDisplayText } from "./inbound-display-text.ts";
@@ -24,7 +25,7 @@ function processMessageText(text: string, role: string): string {
     return stripThinkingTags(withoutInternalContext);
   }
   return shouldStripInboundMetadata
-    ? stripInboundDisplayText(stripEnvelope(withoutInternalContext))
+    ? stripMentionRefs(stripInboundDisplayText(stripEnvelope(withoutInternalContext)))
     : stripEnvelope(withoutInternalContext);
 }
 

@@ -10,6 +10,7 @@ import {
   resolveToolBlockArgs,
 } from "../../../../src/chat/tool-content.js";
 import { splitMediaFromOutput } from "../../../../src/media/parse.js";
+import { stripMentionRefs } from "../../../../src/shared/chat-mention-refs.js";
 import { parseInlineDirectives } from "../../../../src/utils/directive-tags.js";
 import type { NormalizedMessage, MessageContentItem } from "./chat-types.ts";
 import { stripInboundDisplayText } from "./inbound-display-text.ts";
@@ -514,6 +515,14 @@ export function normalizeMessage(message: unknown): NormalizedMessage {
     typeof m.senderLabel === "string" && m.senderLabel.trim() ? m.senderLabel.trim() : null;
 
   content = stripMessageDisplayMetadata(content);
+  // Text appended for @-mentions is for the model; the bubble shows what was typed.
+  if (normalizeRoleForGrouping(role) === "user") {
+    content = content.map((item) =>
+      item.type === "text" && typeof item.text === "string"
+        ? { ...item, text: stripMentionRefs(item.text) }
+        : item,
+    );
+  }
 
   return {
     role,

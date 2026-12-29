@@ -2,6 +2,7 @@
 // rules for the "并排答" comparison. No DOM, storage or gateway access lives here;
 // the chat UI wires these helpers into its paint loop and gateway calls.
 
+import { stripMentionRefs } from "../../../../src/shared/chat-mention-refs.js";
 import type { ModelCatalogEntry } from "../../api/types.ts";
 import {
   buildQualifiedChatModelValue,
@@ -423,7 +424,7 @@ export function sideBySideModelLabel(
 }
 
 export function sideBySideQuestionFor(entryId: unknown, text: unknown): string {
-  return entryId ? "" : String(text || "");
+  return entryId ? "" : stripMentionRefs(String(text || ""));
 }
 
 export type SideBySidePickHint = {

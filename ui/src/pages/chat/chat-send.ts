@@ -80,6 +80,7 @@ import {
   type ChatInputHistoryKeyResult,
   type ChatInputHistoryState,
 } from "./input-history.ts";
+import { editedTextWithReferences } from "./mention-draft.ts";
 import { isChatPaneBusy, isReadonlySessionKey } from "./message-actions-helpers.ts";
 import { controlUiNowMs, roundedControlUiDurationMs } from "./performance.ts";
 import { prepareReasoningSend, watchReasoningReview } from "./reasoning-send.ts";
@@ -1473,14 +1474,20 @@ export async function handleEditChatMessage(
     return false;
   }
   try {
-    const result = await state.client.request<{ ok?: boolean; error?: string }>(
-      "pinkie.chat.edit",
-      {
-        key,
-        entryId: detail.entryId,
-        text: detail.text,
-      },
+    const client = state.client;
+    // The edit box shows only what was typed; the @ references go out with it again.
+    const referenced = editedTextWithReferences(
+      state.chatMessages ?? [],
+      detail,
+      key,
+      (method, params) => client.request(method, params),
     );
+    const text = typeof referenced === "string" ? referenced : await referenced;
+    const result = await client.request<{ ok?: boolean; error?: string }>("pinkie.chat.edit", {
+      key,
+      entryId: detail.entryId,
+      text,
+    });
     if (!result?.ok) {
       throw new Error(result?.error || "\u6ca1\u6539\u6210\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5");
     }

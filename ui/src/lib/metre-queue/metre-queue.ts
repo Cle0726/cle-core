@@ -9,6 +9,8 @@
  * `html[data-laolao-mode="metre"]` is set; adds no polling timer or MutationObserver.
  */
 
+import { stripMentionRefs } from "../../../../src/shared/chat-mention-refs.js";
+import { draftFromSentText } from "../../pages/chat/mention-draft.ts";
 import { steerQueuedFromMetre } from "../../pages/chat/queue-steer-native.ts";
 
 export interface MetreQueueItem {
@@ -84,7 +86,7 @@ export function itemsForSession(pane: MetreQueuePaneLike | null): MetreQueueItem
 }
 
 export function queueItemText(item: MetreQueueItem): string {
-  const normalized = String(item.text ?? item.message ?? "")
+  const normalized = stripMentionRefs(String(item.text ?? item.message ?? ""))
     .replace(/\s+/g, " ")
     .trim();
   if (normalized) {
@@ -350,7 +352,11 @@ export function createMetreQueue(options: CreateMetreQueueOptions = {}): MetreQu
         pane.state.chatQueue = all;
       }
     } else if (kind === "edit") {
-      const text = String(list[idx].text ?? list[idx].message ?? "");
+      const text = draftFromSentText(
+        String(list[idx].text ?? list[idx].message ?? ""),
+        pane.state.sessionKey ?? "",
+        win,
+      );
       removeItem(pane, id);
       const setDraft = resolveMethod(pane, "handleChatDraftChange");
       if (setDraft) {
