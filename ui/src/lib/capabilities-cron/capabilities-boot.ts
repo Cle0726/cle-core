@@ -1,3 +1,7 @@
+import {
+  createCommunityPluginsCard,
+  openCommunityMarket,
+} from "../../pages/community-plugins/settings-card.ts";
 import { createConnectorPanel, type ConnectorPanelHandle } from "../connectors/connector-panel.ts";
 import { createCronPanel, type CronPanelHandle } from "./cron-panel.ts";
 
@@ -95,6 +99,12 @@ export function installCapabilities(
   const cronPanel: CronPanelHandle = createCronPanel({ doc, request });
   const connectorPanel: ConnectorPanelHandle = createConnectorPanel({ doc, request });
 
+  const communityPlugins = createCommunityPluginsCard({
+    doc,
+    request,
+    openMarket: () => openCommunityMarket(win),
+  });
+
   function mount(target: Element | null | undefined): void {
     if (!target) {
       return;
@@ -107,6 +117,7 @@ export function installCapabilities(
     wrapper.setAttribute("data-pinkie-capabilities", "1");
     cronPanel.mount(wrapper);
     connectorPanel.mount(wrapper);
+    communityPlugins.mount(wrapper);
     const footer = host.querySelector(".pinkie-user-settings__footer");
     if (footer && footer.parentNode === host) {
       host.insertBefore(wrapper, footer);
@@ -166,6 +177,7 @@ export function installCapabilities(
     }
     cronPanel.dispose();
     connectorPanel.dispose();
+    communityPlugins.dispose();
     if (win[PUBLIC_API_KEY] === publicApi) {
       delete win[PUBLIC_API_KEY];
     }
