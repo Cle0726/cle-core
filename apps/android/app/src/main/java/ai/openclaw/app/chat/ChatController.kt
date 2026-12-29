@@ -189,6 +189,17 @@ class ChatController internal constructor(
   ) {
     _errorText.value = message
     historyLoadErrorGeneration = historyGeneration
+    eventsLost = false
+  }
+
+  // The error showing only says that a run's events got lost on the way, not that its reply failed.
+  private var eventsLost = false
+
+  // The conversation ends in an answer and nothing is running, so no reply on screen was cut short.
+  private fun answerStands(): Boolean {
+    if (synchronized(pendingRuns) { pendingRuns.isNotEmpty() }) return false
+    val last = _messages.value.lastOrNull() ?: return false
+    return last.role == "assistant" && last.content.any { it.type == "text" && !it.text.isNullOrBlank() }
   }
 
   private val _outboxItems = MutableStateFlow<List<ChatOutboxItem>>(emptyList())
@@ -1093,7 +1104,8 @@ class ChatController internal constructor(
       }
     } catch (err: Throwable) {
       if (!isCurrentHistoryLoad(sessionKey, _sessionKey.value, generation, historyLoadGeneration.get())) return
-      updateErrorText(err.message, historyGeneration = generation)
+      // Under a whole answer there is nothing to report as unfinished.
+      if (!answerStands()) updateErrorText(err.message, historyGeneration = generation)
       _historyLoading.value = false
     } finally {
       if (isCurrentHistoryLoad(sessionKey, _sessionKey.value, generation, historyLoadGeneration.get())) {
@@ -1198,6 +1210,8 @@ class ChatController internal constructor(
             }.forEach(::clearPendingRun)
         }
         clearTransientRunUiIfIdle()
+        // The lost run is over and its answer is here: nothing is left to say about it.
+        if (eventsLost && history.inFlightRun == null && answerStands()) updateErrorText(null)
         // All live history paths (bootstrap, reconnect recovery, cache-first
         // replace) adopt the gateway's in-flight run snapshot so restored
         // runs keep their pending state and streaming text.
@@ -1703,6 +1717,11 @@ class ChatController internal constructor(
           // session. Always refresh history, even while a local send is still waiting to be
           // matched, without allowing its terminal state to own local UI.
           lastHandledTerminalRunId = runId
+          // The run whose events were lost turns out to have failed: that reply was cut short.
+          val stop = payload["message"].asObjectOrNull()?.get("stopReason").asStringOrNull()
+          if (eventsLost && (state != "final" || stop == "error" || stop == "aborted")) {
+            updateErrorText(payload["errorMessage"].asStringOrNull() ?: "Chat failed")
+          }
           refreshCurrentHistoryBestEffort(updateSessionInfo = true)
           return
         }
@@ -1834,6 +1853,7 @@ class ChatController internal constructor(
       }
       "error" -> {
         updateErrorText("Event stream interrupted; try refreshing.")
+        eventsLost = true
         clearPendingRuns()
         pendingToolCallsById.clear()
         publishPendingToolCalls()

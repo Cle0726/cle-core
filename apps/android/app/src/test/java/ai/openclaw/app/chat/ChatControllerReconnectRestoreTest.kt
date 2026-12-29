@@ -1218,4 +1218,95 @@ class ChatControllerReconnectRestoreTest {
       assertNull(controller.errorText.value)
       assertEquals(1, controller.messages.value.size)
     }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun historyFailureUnderAWholeReplyReportsNothing() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "all done", 2_000))),
+      )
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      gateway.respond("chat.history") { error("history unavailable") }
+      controller.handleGatewayEvent("seqGap", null)
+      runCurrent()
+
+      assertNull(controller.errorText.value)
+      assertEquals(2, controller.messages.value.size)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun historyFailureUnderAnUnansweredMessageIsReported() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", listOf(userTurn)))
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      gateway.respond("chat.history") { error("history unavailable") }
+      controller.handleGatewayEvent("seqGap", null)
+      runCurrent()
+
+      assertEquals("history unavailable", controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun lostEventsAreForgottenOnceTheWholeReplyArrives() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+      gateway.respondChatSend(status = "started")
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+      assertTrue(controller.sendMessageAwaitAcceptance("keep working", "off", emptyList()))
+      val runId = requireNotNull(gateway.lastRunId)
+
+      controller.handleGatewayEvent("agent", lostEvents(runId))
+      assertEquals("Event stream interrupted; try refreshing.", controller.errorText.value)
+
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "all done", 2_000))),
+      )
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 9, assistantText = "all done"))
+      runCurrent()
+
+      assertNull(controller.errorText.value)
+      assertEquals(2, controller.messages.value.size)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun aRunThatFailsAfterLostEventsStaysReported() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith("chat.history", historyResponse("session-1", emptyList()))
+      gateway.respondChatSend(status = "started")
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+      assertTrue(controller.sendMessageAwaitAcceptance("keep working", "off", emptyList()))
+      val runId = requireNotNull(gateway.lastRunId)
+
+      controller.handleGatewayEvent("agent", lostEvents(runId))
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn, ReplayHistoryMessage("assistant", "half of", 2_000))),
+      )
+      controller.handleGatewayEvent("chat", chatTerminalPayload("main", runId, seq = 9, state = "error"))
+      runCurrent()
+
+      assertEquals("Chat failed", controller.errorText.value)
+    }
+
+  private fun lostEvents(runId: String): String = """{"sessionKey":"main","runId":"$runId","stream":"error","data":{"reason":"seq gap"}}"""
 }
