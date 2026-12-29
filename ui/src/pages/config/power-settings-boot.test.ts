@@ -212,9 +212,8 @@ describe("installPowerSettings: native mount and API surface", () => {
     expect(button?.parentElement).toBe(rail);
     expect(roundtable?.nextElementSibling).toBe(button);
     expect(button?.getAttribute("aria-label")).toBe("打开进阶调节");
-    expect(button?.querySelector("img")?.getAttribute("src")).toBe(
-      "/laolao-pinkie-status-done.png",
-    );
+    expect(button?.querySelector("img")).toBeNull();
+    expect(button?.querySelector("svg")?.getAttribute("data-pinkie-ic")).toBe("power-tuning");
   });
 
   it("appends the rail entry when there is no roundtable entry", () => {

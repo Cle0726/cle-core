@@ -48,6 +48,21 @@ const ICONS: Record<string, string> = {
     '<circle class="pk-dot pk-solid" cx="6" cy="12" r="1.4"/>' +
     '<circle class="pk-dot pk-f" cx="12" cy="12" r="1.4"/>' +
     '<circle class="pk-dot pk-solid" cx="18" cy="12" r="1.4"/>',
+  "party-space":
+    '<g><path class="pk-a" d="M12.95 4.8A3.9 4.55 0 1 1 14.4 12.7"/>' +
+    '<path d="M15.45 12.95c-.1 2.2 1.05 3.35.2 5.55" opacity=".6"/></g>' +
+    '<g class="pk-balloon"><ellipse cx="9.45" cy="9.8" rx="4.75" ry="5.55"/><path d="M8.75 15.4l.7 1.1.7-1.1"/>' +
+    '<path class="pk-string" d="M9.45 16.5c.2 1.5-1.15 2.3-.4 4"/></g>' +
+    '<path class="pk-spark pk-a" d="M19.5 13.8v2.2M18.4 14.9h2.2"/>',
+  roundtable:
+    '<g><path d="M16.1 4.61a8.45 8.45 0 0 1 3.29 3.29"/><path d="M19.39 16.1a8.45 8.45 0 0 1-3.29 3.29"/>' +
+    '<path d="M7.9 19.39a8.45 8.45 0 0 1-3.29-3.29"/><path d="M4.61 7.9a8.45 8.45 0 0 1 3.29-3.29"/></g>' +
+    '<circle cx="12" cy="12" r="4.75" opacity=".68"/>' +
+    star(12, 12, 0.86, "pk-twinkle pk-f"),
+  "power-tuning":
+    '<path d="M4.2 6.2h2.9"/><path d="M10.9 6.2h8.9" opacity=".55"/><circle cx="9" cy="6.2" r="1.9"/>' +
+    '<path d="M4.2 12h8.6"/><path d="M17.6 12h2.2" opacity=".55"/><circle class="pk-f" cx="15.2" cy="12" r="2.35"/>' +
+    '<path d="M4.2 17.8h4.5"/><path d="M12.5 17.8h7.3" opacity=".55"/><circle cx="10.6" cy="17.8" r="1.9"/>',
 };
 
 export const PINKIE_ICON_NAMES: readonly string[] = Object.freeze(Object.keys(ICONS));

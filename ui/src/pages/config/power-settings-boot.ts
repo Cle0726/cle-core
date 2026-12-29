@@ -10,6 +10,7 @@
 // - If an unguarded legacy script already published `__pinkiePower`, this install stays inert.
 
 import { putPageIcon } from "../../lib/icons-page-tools.ts";
+import { pinkieIconNode } from "../../lib/pinkie-icons.ts";
 import {
   customLine,
   POWER_GROUPS,
@@ -563,10 +564,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     button.type = "button";
     button.title = "进阶调节：特效、聊天记录、渲染";
     button.setAttribute("aria-label", "打开进阶调节");
-    const entryArt = el("img", "", button);
-    entryArt.src = art("status-done");
-    entryArt.alt = "";
-    entryArt.draggable = false;
+    button.append(pinkieIconNode("power-tuning")!);
     el("span", "", button, "进阶调节");
     button.addEventListener("click", open);
     entry = button;

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PINKIE_ICON_NAMES, pinkieIconMarkup, pinkieIconNode } from "./pinkie-icons.ts";
 
 describe("PINKIE_ICON_NAMES", () => {
-  it("contains all nine injection icon names in declaration order", () => {
+  it("contains the nine injection icons, then the three rail entries, in declaration order", () => {
     expect(PINKIE_ICON_NAMES).toEqual([
       "new-session",
       "temp",
@@ -17,6 +17,9 @@ describe("PINKIE_ICON_NAMES", () => {
       "wand",
       "globe",
       "more",
+      "party-space",
+      "roundtable",
+      "power-tuning",
     ]);
     expect(Object.isFrozen(PINKIE_ICON_NAMES)).toBe(true);
   });
