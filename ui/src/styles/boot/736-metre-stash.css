@@ -12,8 +12,17 @@ html[data-laolao-mode="metre"] .agent-chat__composer-combobox > .pk-stash {
   height: 34px;
 }
 
+/* 打的字不能钻到这颗键下面。键占框右沿往里 60–94px；对话页框的右内距是
+ * --metre-composer-text-end（默认 52px），首页是 8px。文本框 width: 100%，
+ * 外边距挤不动它，所以直接收宽。 */
 html[data-laolao-mode="metre"] .agent-chat__composer-combobox:has(> .pk-stash) textarea {
-  margin-right: 52px;
+  width: calc(100% + var(--metre-composer-text-end, 52px) - 98px);
+}
+
+html[data-laolao-mode="metre"][data-laolao-startup-home="1"]
+  .agent-chat__composer-combobox:has(> .pk-stash)
+  textarea {
+  width: calc(100% - 90px);
 }
 
 html[data-laolao-mode="metre"] .pk-stash__btn,
