@@ -6,7 +6,6 @@ import OSLog
 
 struct IOSGatewayChatTransport: OpenClawChatTransport {
     static let logger = Logger(subsystem: "ai.openclawfoundation.app", category: "ios.chat.transport")
-    static let defaultChatSendTimeoutMs = 30000
     static let compactionRequestTimeoutSeconds = 0
     private let gateway: GatewayNodeSession
     private let globalAgentId: String?
@@ -99,7 +98,6 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
         var message: String
         var thinking: String?
         var attachments: [OpenClawChatAttachmentPayload]?
-        var timeoutMs: Int
         var idempotencyKey: String
     }
 
@@ -271,7 +269,6 @@ struct IOSGatewayChatTransport: OpenClawChatTransport {
             message: message,
             thinking: thinking,
             attachments: attachments.isEmpty ? nil : attachments,
-            timeoutMs: self.defaultChatSendTimeoutMs,
             idempotencyKey: idempotencyKey)
         return try self.encodeParams(params)
     }

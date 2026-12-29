@@ -183,6 +183,28 @@ class ChatControllerReconnectRestoreTest {
 
   @Test
   @OptIn(ExperimentalCoroutinesApi::class)
+  fun aRunTheComputerStillReportsIsNotTimedOut() =
+    runTest {
+      val gateway = ScriptedGateway(json)
+      gateway.respondWith(
+        "chat.history",
+        historyResponse("session-1", listOf(userTurn), inFlightRun = "run-active" to "working"),
+      )
+      val controller = newController(gateway)
+      controller.load("main")
+      runCurrent()
+
+      repeat(3) {
+        advanceTimeBy(120_000)
+        runCurrent()
+      }
+
+      assertEquals(1, controller.pendingRunCount.value)
+      assertNull(controller.errorText.value)
+    }
+
+  @Test
+  @OptIn(ExperimentalCoroutinesApi::class)
   fun recoveredPendingRunRefreshesHistoryBeforeTimingOut() =
     runTest {
       val gateway = ScriptedGateway(json)

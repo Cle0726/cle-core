@@ -14,10 +14,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -853,7 +855,6 @@ class ChatController internal constructor(
           put("sessionKey", JsonPrimitive(sessionKey))
           put("message", JsonPrimitive(text))
           if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
-          put("timeoutMs", JsonPrimitive(30_000))
           put("idempotencyKey", JsonPrimitive(runId))
           if (attachments.isNotEmpty()) {
             put(
@@ -1653,7 +1654,6 @@ class ChatController internal constructor(
           put("sessionKey", JsonPrimitive(queuedSessionKey))
           put("message", JsonPrimitive(item.text))
           if (thinking.isNotBlank()) put("thinking", JsonPrimitive(thinking))
-          put("timeoutMs", JsonPrimitive(30_000))
           // The row id is the idempotency key, so gateway-side dedupe makes redelivery of an
           // acked-but-crashed item harmless.
           put("idempotencyKey", JsonPrimitive(item.id))
@@ -1874,12 +1874,15 @@ class ChatController internal constructor(
     pendingRunTimeoutJobs[runId]?.cancel()
     pendingRunTimeoutJobs[runId] =
       scope.launch {
+        val wait = currentCoroutineContext().job
         delay(pendingRunTimeoutMs)
         refreshHistorySnapshotBestEffort(
           sessionKey = _sessionKey.value,
           generation = historyLoadGeneration.get(),
           runIdsToReconcile = emptySet(),
         )
+        // The computer still reports the run: reading that started a new wait, which is the one to keep.
+        if (pendingRunTimeoutJobs[runId]?.let { it !== wait } == true) return@launch
         val runStillInFlight = synchronized(gatewayScopeApplyLock) { latestAppliedInFlightRunId == runId }
         val replyStillUnresolved = unresolvedRepliesByRunId.containsKey(runId)
         if (!runStillInFlight) {

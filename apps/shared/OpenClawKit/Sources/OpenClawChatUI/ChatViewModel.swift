@@ -2824,6 +2824,9 @@ public final class OpenClawChatViewModel {
                 return
             }
             guard !Task.isCancelled else { return }
+            // The computer may still be at work on it: ask before calling it lost. A run it still
+            // reports is adopted again, which starts a new wait and retires this one.
+            _ = await self?.refreshHistoryAfterRun()
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 guard self.pendingRunTimeoutArmIDs[runId] == armID else { return }
