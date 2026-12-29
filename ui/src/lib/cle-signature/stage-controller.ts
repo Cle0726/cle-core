@@ -820,12 +820,9 @@ export function createCleStageController(
     quiet: 0,
   };
 
+  // 「减少动效」不停这个思考动画（用户 12-29：没有它整个画面像 PPT），见 spotlight()。
   const canAnimate = (): boolean =>
-    !disposed &&
-    !suspended &&
-    !isReducedMotion() &&
-    !root.hasAttribute("data-pinkie-lite") &&
-    isWebglOk();
+    !disposed && !suspended && !root.hasAttribute("data-pinkie-lite") && isWebglOk();
 
   function clearTick(): void {
     if (tickTimer !== undefined) {
@@ -1315,6 +1312,23 @@ export function createCleStageController(
     anchor?.setAttribute("data-cle-focus", "");
   }
 
+  // data-cle-live 让周围一起压暗。那是另一个特效，「减少动效」下照旧不出。
+  function spotlight(details: HTMLElement): void {
+    if (isReducedMotion()) {
+      root.removeAttribute("data-cle-live");
+      return;
+    }
+    root.setAttribute("data-cle-live", "");
+    markFocus(details);
+  }
+
+  const onMotionChange = (): void => {
+    const current = live?.isConnected ? live : finishing?.isConnected ? finishing : null;
+    if (current && owner === current) {
+      spotlight(current);
+    }
+  };
+
   function sync(): void {
     if (!live) {
       return;
@@ -1341,8 +1355,7 @@ export function createCleStageController(
     decorate(details);
     details.setAttribute("data-cle-run", "");
     if (requestSpaceFor(details)) {
-      root.setAttribute("data-cle-live", "");
-      markFocus(details);
+      spotlight(details);
     }
     sync();
     clearTick();
@@ -1912,8 +1925,7 @@ export function createCleStageController(
     suspended = false;
     if (live?.isConnected) {
       if (requestSpaceFor(live)) {
-        root.setAttribute("data-cle-live", "");
-        markFocus(live);
+        spotlight(live);
       }
       sync();
     }
@@ -1927,6 +1939,7 @@ export function createCleStageController(
     win.addEventListener("pinkie:gateway-event", onGatewayDomEvent);
     win.addEventListener("pinkie:tool-trace", onToolTraceDomEvent);
     win.addEventListener("pinkie:session-selected", onSessionSelectedDomEvent);
+    win.addEventListener("pinkie:motion-change", onMotionChange);
     doc.addEventListener("click", onDocumentClick, true);
 
     if (quietController) {
@@ -1965,6 +1978,7 @@ export function createCleStageController(
       win.removeEventListener("pinkie:gateway-event", onGatewayDomEvent);
       win.removeEventListener("pinkie:tool-trace", onToolTraceDomEvent);
       win.removeEventListener("pinkie:session-selected", onSessionSelectedDomEvent);
+      win.removeEventListener("pinkie:motion-change", onMotionChange);
       doc.removeEventListener("click", onDocumentClick, true);
     }
     if (quietUnregister) {
