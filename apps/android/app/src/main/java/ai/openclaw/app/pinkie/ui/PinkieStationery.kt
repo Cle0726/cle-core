@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -279,9 +278,8 @@ internal fun RuleHead(
   Row(modifier.fillMaxWidth().padding(top = Space.S), verticalAlignment = Alignment.CenterVertically) {
     Text(
       text,
-      Modifier
-        .background(LocalGlass.current.float.copy(alpha = 0.92f), CircleShape)
-        .padding(horizontal = Space.M, vertical = Space.XS),
+      // Written straight on the page, as on the approved sheet.
+      Modifier.padding(horizontal = Space.XS, vertical = Space.XS),
       fontFamily = songti,
       fontWeight = FontWeight.SemiBold,
       fontSize = 15.sp,

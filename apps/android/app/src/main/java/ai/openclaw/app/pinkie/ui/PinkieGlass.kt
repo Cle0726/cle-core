@@ -194,10 +194,14 @@ internal val LocalGlass = staticCompositionLocalOf { dayGlass }
 
 internal fun glassRim(colors: GlassColors): Brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.6f), colors.hairline, Color.White.copy(alpha = 0.25f)))
 
+private val dayWash = arrayOf(0f to Color(0x8CFFFAF3), 0.4f to Color(0xCCFFF8EE), 1f to Color(0x9EFFF5EB))
+
 /** The backdrop is stationary even while the conversation scrolls. */
 @Composable
 internal fun Backdrop(
   modifier: Modifier = Modifier,
+  // Off on pages with a title in the upper left, where the little ornament would sit on the words.
+  charm: Boolean = true,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
   val light = PinkieSkin.light
@@ -215,7 +219,9 @@ internal fun Backdrop(
           alpha = if (dark) 0.18f else 1f,
           contentScale = if (wide) ContentScale.Crop else ContentScale.FillBounds,
         )
-        if (!wide) PaperCharm(theme, dark)
+        // The approved sheet lies a film of cream over the day's art, so the sky never competes.
+        if (!dark) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*dayWash)))
+        if (charm && !wide) PaperCharm(theme, dark)
       }
     }
     content()

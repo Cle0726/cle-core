@@ -101,7 +101,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -132,6 +131,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -279,8 +279,25 @@ internal fun ChatPane(
       }
       // Words that did not go are still in the composer: say so.
       val unsent = draft.notice?.takeIf { draft.text.isNotEmpty() || draft.files.isNotEmpty() }
-      val problem = draft.refusal ?: unsent ?: "这条没有完成，请重试。".takeIf { !error.isNullOrBlank() && posts.none { it.failed } }
+      val problem = draft.refusal ?: unsent
       Arrival(problem, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
+      val broke = problem == null && !error.isNullOrBlank() && posts.none { it.failed }
+      Arrival(true.takeIf { broke }, Modifier.onPage(HomeTab.CHAT).align(Alignment.Start)) { _ ->
+        val words = wordsToSayAgain(viewModel.chatMessages.collectAsState().value)
+        BrokenReply(
+          detail = null,
+          onRetry =
+            words?.let { said ->
+              {
+                val end = viewModel.chatMessages.value.lastOrNull()
+                draft.posts.again(said, sessionKey, gateway, end?.let { last -> last.idempotencyKey ?: last.id })?.let { post ->
+                  haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                  deliver(post)
+                }
+              }
+            },
+        )
+      }
       val command = approvals.firstOrNull()
       val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
       Arrival(waitingCard, Modifier.onPage(HomeTab.CHAT), identity = Waiting::id) { shown ->
@@ -314,7 +331,8 @@ internal fun TopFade(
   modifier: Modifier = Modifier,
 ) {
   if (!more) return
-  val sky = PinkieSkin.light.stops(isSystemInDarkTheme()).first()
+  val light = PinkieSkin.light
+  val sky = if (isSystemInDarkTheme()) light.stops(dark = true).first() else Color(light.brim)
   Box(
     modifier
       .padding(top = top)
@@ -769,6 +787,36 @@ private fun Picture(image: ImageBitmap) {
   )
 }
 
+/** The last thing the user said, if it was words alone: the only kind that is safe to send again as it is. */
+internal fun wordsToSayAgain(messages: List<ChatMessage>): String? {
+  val last = messages.lastOrNull { it.role.equals("user", ignoreCase = true) } ?: return null
+  if (last.content.any { it.type != "text" }) return null
+  val text = last.content.mapNotNull { it.text }.joinToString("\n").trim()
+  return text.takeIf { it.isNotEmpty() && automaticNote(it) == null && sentFiles(last).isEmpty() }
+}
+
+/** An answer that broke off: the letter says so where the answer would be, and offers to try again. */
+@Composable
+internal fun BrokenReply(
+  detail: String?,
+  onRetry: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier.widthIn(max = 300.dp).fillMaxWidth().letterPaper().padding(Space.L),
+    verticalArrangement = Arrangement.spacedBy(Space.M),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
+      Postmark("?", "中断")
+      Column(Modifier.weight(1f)) {
+        Text("这条没有完成", fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+      }
+    }
+    if (onRetry != null) QuietPill("重试", Modifier.fillMaxWidth(), onClick = onRetry)
+  }
+}
+
 @Composable
 internal fun ReturnedLetter(message: String) {
   Row(Modifier.widthIn(max = bubbleWidth()).letterPaper().padding(Space.S), verticalAlignment = Alignment.CenterVertically) {
@@ -992,11 +1040,7 @@ private fun OutboxRow(
   Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     MyWords(item.text)
     if (item.status == ChatOutboxStatus.Failed) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("没有发出去", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onRetry) { Text("重发") }
-        TextButton(onClick = onDelete) { Text("删除") }
-      }
+      NotSent(onRetry, onDelete)
     } else {
       Text("连上电脑后发送", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

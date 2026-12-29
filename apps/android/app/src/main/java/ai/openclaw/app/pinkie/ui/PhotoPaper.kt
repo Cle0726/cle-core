@@ -128,12 +128,15 @@ private object PaperFile {
 }
 
 @Composable
-internal fun HomePaper(modifier: Modifier) {
+internal fun HomePaper(
+  modifier: Modifier,
+  charm: Boolean = true,
+) {
   val context = LocalContext.current.applicationContext
   LaunchedEffect(context) { PaperFile.restore(context) }
   val photo = PaperFile.photo
   if (photo == null) {
-    Backdrop(modifier)
+    Backdrop(modifier, charm)
   } else {
     val dark = isSystemInDarkTheme()
     val ink = if (dark) Color(0xFF131723) else Color(0xFFFCF8F4)

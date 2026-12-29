@@ -90,6 +90,19 @@ internal class PhonePosts {
     return post
   }
 
+  /** The same words once more, after their answer broke off. The composer is left as it is. */
+  fun again(
+    words: String,
+    session: String,
+    gateway: String?,
+    after: String?,
+  ): PhonePost? {
+    if (words.isBlank()) return null
+    val post = PhonePost(session, gateway, UUID.randomUUID().toString(), words, emptyList(), System.currentTimeMillis(), after)
+    pending[post.userKey] = post
+    return post
+  }
+
   fun retry(post: PhonePost): PhonePost? {
     if (!post.failed || pending[post.userKey] != post) return null
     return post.copy(outcome = null).also { pending[it.userKey] = it }

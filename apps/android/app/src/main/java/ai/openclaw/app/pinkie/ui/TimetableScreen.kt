@@ -14,15 +14,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -72,9 +76,18 @@ import java.time.ZoneId
 
 private const val CLOCK_MS = 20_000L
 
-/** Grows with the text size chosen on the phone, so that two lines of a name still fit one section. */
-private val sectionHeight: Dp
-  @Composable get() = 66.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+/** Eight sections fit one screen when they can; more than that scroll at the same height. */
+private const val SECTIONS_A_SCREEN = 8
+
+/** Between these two, and growing with the text size, so that two lines of a name still fit one section. */
+internal fun sectionHeightFor(
+  room: Dp,
+  rows: Int,
+  fontScale: Float,
+): Dp {
+  val scale = fontScale.coerceAtLeast(1f)
+  return (room / rows.coerceIn(1, SECTIONS_A_SCREEN)).coerceIn(52.dp * scale, 66.dp * scale)
+}
 
 internal val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -174,7 +187,7 @@ private fun WeekScreen(
   BackHandler(onBack = onClose)
   if (saved.courses.isNotEmpty()) AskForReminders()
   Box(modifier = Modifier.fillMaxSize()) {
-    Backdrop(modifier = Modifier.hazeSource(behind)) {
+    Backdrop(modifier = Modifier.hazeSource(behind), charm = false) {
       Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = head)) {
         if (saved.courses.isEmpty()) {
           // Low on the page: the middle belongs to the picture.
@@ -183,10 +196,19 @@ private fun WeekScreen(
             QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) { onPanel(TimetablePanel.NewCourse) }
           }
         } else {
-          Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
-            saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { onPanel(TimetablePanel.Details(lesson)) } }
-            WeekSwitch(week = week, thisWeek = thisWeek, last = timetable.totalWeeks) { week = it }
-            WeekGrid(timetable = timetable, week = week, today = today) { onPanel(TimetablePanel.Details(it)) }
+          BoxWithConstraints(Modifier.fillMaxSize()) {
+            val viewport = maxHeight
+            var above by remember { mutableStateOf(0.dp) }
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.M)) {
+              Column(
+                modifier = Modifier.onSizeChanged { above = with(density) { it.height.toDp() } },
+                verticalArrangement = Arrangement.spacedBy(Space.M),
+              ) {
+                saved.next(now)?.let { lesson -> NextLessonCard(lesson, now) { onPanel(TimetablePanel.Details(lesson)) } }
+                WeekSwitch(week = week, thisWeek = thisWeek, last = timetable.totalWeeks) { week = it }
+              }
+              WeekGrid(timetable = timetable, week = week, today = today, room = viewport - above - Space.M) { onPanel(TimetablePanel.Details(it)) }
+            }
           }
         }
       }
@@ -291,7 +313,10 @@ private fun WeekSwitch(
   onWeek: (Int) -> Unit,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) { Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一周") }
+    val wine = MaterialTheme.colorScheme.primary
+    IconButton(onClick = { onWeek(week - 1) }, enabled = week > 1) {
+      Icon(PocketGlyph.KeyboardArrowLeft, contentDescription = "上一周", tint = wine.copy(alpha = if (week > 1) 1f else 0.32f))
+    }
     Text(
       if (week == thisWeek) "第 $week 周 · 本周" else "第 $week 周",
       style = MaterialTheme.typography.titleMedium,
@@ -305,7 +330,9 @@ private fun WeekSwitch(
           .width(148.dp)
           .padding(vertical = 8.dp),
     )
-    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) { Icon(PocketGlyph.KeyboardArrowRight, contentDescription = "下一周") }
+    IconButton(onClick = { onWeek(week + 1) }, enabled = week < last) {
+      Icon(PocketGlyph.KeyboardArrowRight, contentDescription = "下一周", tint = wine.copy(alpha = if (week < last) 1f else 0.32f))
+    }
   }
 }
 
@@ -345,6 +372,7 @@ private fun WeekGrid(
   timetable: Timetable,
   week: Int,
   today: LocalDate,
+  room: Dp,
   onOpen: (Lesson) -> Unit,
 ) {
   val dates = timetable.datesOf(week).orEmpty()
@@ -356,28 +384,32 @@ private fun WeekGrid(
   val names = timetable.courses.map { it.name }.distinct()
   val rows = maxOf(slots.maxOfOrNull { it.number } ?: 0, (lessons.values + off.values).flatten().maxOfOrNull { it.second.last } ?: 0, 1)
   val band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+  val density = LocalDensity.current
+  var heads by remember { mutableStateOf(44.dp) }
+  val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Space.L
+  // What is left for the sections once the day names and the sheet's own margins are taken off.
+  val section = sectionHeightFor(room - below - heads - Space.S * 2, rows, density.fontScale)
   val sheet =
     Modifier
       .fillMaxWidth()
-      .navigationBarsPadding()
-      .padding(bottom = 24.dp)
+      .padding(bottom = below)
       .letterPaper()
       .padding(horizontal = Space.XS, vertical = Space.S)
   Column(modifier = sheet) {
-    Row(modifier = Modifier.fillMaxWidth().padding(bottom = Space.XS)) {
+    Row(modifier = Modifier.fillMaxWidth().onSizeChanged { heads = with(density) { it.height.toDp() } }.padding(bottom = Space.XS)) {
       Box(Modifier.width(numbers))
       shown.forEach { date -> DayHead(date, date == today) }
     }
-    Row(modifier = Modifier.fillMaxWidth().height(sectionHeight * rows)) {
+    Row(modifier = Modifier.fillMaxWidth().height(section * rows)) {
       Column(modifier = Modifier.width(numbers)) {
-        (1..rows).forEach { row -> SectionHead(row, slots.firstOrNull { it.number == row }?.start) }
+        (1..rows).forEach { row -> SectionHead(row, slots.firstOrNull { it.number == row }?.start, section) }
       }
       shown.forEach { date ->
         val column = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.5.dp)
         Box(modifier = if (date == today) column.background(band, Radii.paper) else column) {
           sideBySide(lessons[date].orEmpty() + off[date].orEmpty()).forEach { group ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
+              group.forEach { (lesson, covers) -> LessonCell(lesson, covers, section, tint = names.indexOf(lesson.course.name), off = off[date].orEmpty().any { it.first == lesson }) { onOpen(lesson) } }
             }
           }
         }
@@ -406,8 +438,9 @@ private fun RowScope.DayHead(
 private fun SectionHead(
   row: Int,
   start: String?,
+  section: Dp,
 ) {
-  Column(modifier = Modifier.fillMaxWidth().height(sectionHeight), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+  Column(modifier = Modifier.fillMaxWidth().height(section), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
     Text("$row", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.ink)
     if (start != null) Text(start, fontSize = 9.sp, lineHeight = 12.sp, color = LocalGlass.current.inkSoft, maxLines = 1)
   }
@@ -424,6 +457,7 @@ private val nightTints = listOf(0xFF3E4F63, 0xFF63404A, 0xFF46603F, 0xFF4E4068, 
 private fun RowScope.LessonCell(
   lesson: Lesson,
   covers: IntRange,
+  section: Dp,
   tint: Int,
   off: Boolean,
   onClick: () -> Unit,
@@ -443,8 +477,8 @@ private fun RowScope.LessonCell(
     modifier =
       Modifier
         .weight(1f)
-        .offset(y = sectionHeight * (covers.first - 1))
-        .height(sectionHeight * (covers.last - covers.first + 1))
+        .offset(y = section * (covers.first - 1))
+        .height(section * (covers.last - covers.first + 1))
         .padding(vertical = 1.5.dp)
         .alpha(if (off) 0.45f else 1f)
         .clip(RoundedCornerShape(3.dp))

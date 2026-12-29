@@ -152,6 +152,7 @@ internal fun DirectChatPane(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
+            val broken = state.messages.lastOrNull { it.failed }?.id
             for (i in state.messages.indices.reversed()) {
               val msg = state.messages[i]
               if (msg.role == "assistant" && state.messages.getOrNull(i - 1)?.role == "user") continue
@@ -164,7 +165,7 @@ internal fun DirectChatPane(
               item(key = msg.id) {
                 val flight = flights[msg.id]
                 Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
-                  DirectMessageRow(msg, flight) {
+                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null) {
                     if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                   }
                 }
@@ -221,17 +222,28 @@ internal fun DirectChatPane(
   }
 }
 
+/** Why it broke off, when that says more than the letter's own line does. */
+internal fun brokenDetail(error: String?): String? = error?.takeIf { it.isNotBlank() && it != "暂时没有收到回复，请重试。" && it != "模型暂时没有回答。" }
+
 @Composable
 private fun DirectMessageRow(
   message: DirectChatMessage,
   flight: Flight?,
+  detail: String?,
   retry: () -> Unit,
 ) {
   val mine = message.role.equals("user", ignoreCase = true)
   if (mine) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
       SelectionContainer { MyWords(message.text, flight) }
-      if (message.failed) RetrySend(flight, retry)
+      if (message.failed) {
+        // Room is held while the bubble is still in the air: the letter must not arrive before it.
+        if (flight != null) {
+          Box(Modifier.size(48.dp))
+        } else {
+          BrokenReply(detail = detail, onRetry = retry, modifier = Modifier.align(Alignment.Start).padding(top = Space.S))
+        }
+      }
     }
   } else {
     ReplySlot(message.text, streaming = false)

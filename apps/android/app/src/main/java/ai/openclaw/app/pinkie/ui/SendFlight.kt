@@ -12,11 +12,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -280,7 +283,20 @@ internal fun RetrySend(
   if (flight != null) {
     Box(Modifier.size(48.dp))
   } else {
-    TextButton(onClick = onRetry) { Text("重发") }
+    NotSent(onRetry)
+  }
+}
+
+/** Under words that never left the phone. */
+@Composable
+internal fun NotSent(
+  onRetry: () -> Unit,
+  onDelete: (() -> Unit)? = null,
+) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text("没发出去", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+    TextButton(onClick = onRetry) { Text("重试 ›") }
+    if (onDelete != null) TextButton(onClick = onDelete) { Text("删除") }
   }
 }
 

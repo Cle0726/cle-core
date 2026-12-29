@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -155,7 +156,7 @@ internal fun TodoScreen(
   val usable = !action.busy
 
   Box(Modifier.fillMaxSize()) {
-    HomePaper(Modifier.hazeSource(behind))
+    HomePaper(Modifier.hazeSource(behind), charm = false)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
       // The bar is also the handle: pulled down, the page goes back to where it came from.
       Row(
@@ -375,17 +376,18 @@ private fun DoneHead(
   val colors = LocalGlass.current
   Row(
     Modifier
+      .fillMaxWidth()
       .padding(top = Space.S)
       .heightIn(min = 44.dp)
-      .background(colors.float.copy(alpha = 0.92f), CircleShape)
-      .clip(CircleShape)
+      .clip(Radii.paper)
       .clickable(onClickLabel = if (open) "收起" else "展开", onClick = onToggle)
-      .padding(horizontal = Space.L),
+      .padding(horizontal = Space.XS),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.XS),
   ) {
     Text("做完 $count", fontFamily = songti, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = colors.ink)
     Icon(if (open) PocketGlyph.KeyboardArrowDown else PocketGlyph.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.inkSoft)
+    Box(Modifier.weight(1f).height(1.dp).background(stationeryGold().copy(alpha = 0.5f)))
   }
 }
 
