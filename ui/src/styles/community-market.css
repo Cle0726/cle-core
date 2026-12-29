@@ -96,6 +96,6 @@
   align-items: center;
   gap: 12px;
 }
-#pinkie-community-plugins .pk-settings__card-header {
+#pinkie-community-plugins .pinkie-user-settings__card-header {
   justify-content: space-between;
 }

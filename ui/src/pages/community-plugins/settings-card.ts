@@ -15,7 +15,7 @@ export interface CommunityPluginsCardHandle {
 }
 
 const CARD_ID = "pinkie-community-plugins";
-const PREFIX = "pk-settings__";
+const PREFIX = "pinkie-user-settings__";
 export const COMMUNITY_MARKET_EVENT = "pinkie:community-market";
 let marketRequested = false;
 
@@ -32,6 +32,12 @@ export function openCommunityMarket(win: Window): void {
     | (Element & { navigate?: (route: string) => void; context?: Navigator })
     | null;
   marketRequested = true;
+  // 设置页盖在页面上面，自己要过一秒才发现换页了；先收起来，不和市场叠在一起。
+  const settings = win.document.getElementById("laolao-user-settings");
+  if (settings) {
+    settings.hidden = true;
+    win.document.body.removeAttribute("data-pinkie-user-settings");
+  }
   // 已经停在技能页时不会重新挂载，直接告诉它。
   win.dispatchEvent(new CustomEvent(COMMUNITY_MARKET_EVENT));
   const nav = [shell, shell?.context].find((item) => typeof item?.navigate === "function");

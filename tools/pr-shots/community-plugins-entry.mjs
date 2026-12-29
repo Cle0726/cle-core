@@ -112,6 +112,7 @@ for (const [name, enabled, market] of [
       }
       await page.locator(CARD).getByRole("button", { name: "插件市场", exact: true }).click();
       await page.locator("openclaw-community-market").waitFor({ state: "visible" });
+      await page.locator("#laolao-user-settings").waitFor({ state: "hidden", timeout: 500 });
       await page
         .getByText(enabled ? marketResults[0].name : "兼容插件未启用", { exact: true })
         .first()

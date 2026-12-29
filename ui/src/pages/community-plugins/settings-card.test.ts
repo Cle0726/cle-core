@@ -62,11 +62,14 @@ describe("compatible plugins settings card", () => {
 
   it("opens the market section of the skills page once", () => {
     const navigate = vi.fn();
+    const settings = Object.assign(document.createElement("div"), { id: "laolao-user-settings" });
     document.body.append(
+      settings,
       Object.assign(document.createElement("openclaw-app-shell"), { context: { navigate } }),
     );
     openCommunityMarket(window);
     expect(navigate).toHaveBeenCalledWith("skills");
+    expect(settings.hidden).toBe(true);
     expect(takeCommunityMarketRequest()).toBe(true);
     expect(takeCommunityMarketRequest()).toBe(false);
   });
