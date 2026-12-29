@@ -47,6 +47,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -263,18 +264,19 @@ private fun DirectEmptyStage(
   Column(
     modifier = modifier.fillMaxWidth(),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    verticalArrangement = Arrangement.spacedBy(Space.XL),
   ) {
     Text(
       "手机上直接聊",
       fontFamily = songti,
+      fontWeight = FontWeight.Bold,
       style = MaterialTheme.typography.titleLarge,
       color = colors.ink,
       textAlign = TextAlign.Center,
     )
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(Space.M),
     ) {
       if (hasTimetable) {
         QuickChip("今天有什么课？") { onPrompt("今天和明天有什么课？") }
@@ -295,11 +297,12 @@ private fun QuickChip(
   val colors = LocalGlass.current
   Text(
     label,
-    style = MaterialTheme.typography.bodySmall,
+    style = MaterialTheme.typography.bodyMedium,
+    fontWeight = FontWeight.Bold,
     color = colors.ink,
     modifier =
       Modifier
-        .fillMaxWidth(0.82f)
+        .fillMaxWidth(0.76f)
         .stamp(sheetPaper())
         .clickable(onClick = onClick)
         .padding(horizontal = Space.L, vertical = Space.L),
