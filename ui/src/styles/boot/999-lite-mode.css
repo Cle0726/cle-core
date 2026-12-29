@@ -3,9 +3,10 @@
    动画和过渡由「减少动效」停掉（开关会顺手打开它），这里不重复写；思考动画照常。 */
 
 /* ── 毛玻璃和文字阴影：所有模式都关 ─────────────────────────────── */
-html[data-pinkie-lite-mode] *,
-html[data-pinkie-lite-mode] *::before,
-html[data-pinkie-lite-mode] *::after {
+/* 皮肤里有带几个 :not(#…) 的 !important 毛玻璃（侧栏），这里要比它们更高才盖得住。 */
+html[data-pinkie-lite-mode] *:not(#_l1):not(#_l2):not(#_l3):not(#_l4):not(#_l5):not(#_l6),
+html[data-pinkie-lite-mode] *:not(#_l1):not(#_l2):not(#_l3):not(#_l4):not(#_l5):not(#_l6)::before,
+html[data-pinkie-lite-mode] *:not(#_l1):not(#_l2):not(#_l3):not(#_l4):not(#_l5):not(#_l6)::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   text-shadow: none !important;
