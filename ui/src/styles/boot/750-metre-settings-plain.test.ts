@@ -244,7 +244,9 @@ describe("Metre settings plain", () => {
       setTimeout(resolve, 0);
     });
     const box = document.getElementById("pinkie-connectors")!;
-    const icon = box.querySelector(":scope > .pinkie-user-settings__card-header > .pinkie-user-settings__icon")!;
+    const icon = box.querySelector(
+      ":scope > .pinkie-user-settings__card-header > .pinkie-user-settings__icon",
+    )!;
     expect(icon.querySelector("svg")).not.toBeNull();
     const hint = box.querySelector(":scope > .pinkie-user-settings__card-hint")!;
     expect(hint.textContent).toContain("密钥只存在这台电脑上");
