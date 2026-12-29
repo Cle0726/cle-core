@@ -821,7 +821,11 @@ private fun Picture(image: ImageBitmap) {
 internal fun wordsToSayAgain(messages: List<ChatMessage>): String? {
   val last = messages.lastOrNull { it.role.equals("user", ignoreCase = true) } ?: return null
   if (last.content.any { it.type != "text" }) return null
-  val text = last.content.mapNotNull { it.text }.joinToString("\n").trim()
+  val text =
+    last.content
+      .mapNotNull { it.text }
+      .joinToString("\n")
+      .trim()
   return text.takeIf { it.isNotEmpty() && automaticNote(it) == null && sentFiles(last).isEmpty() }
 }
 
@@ -833,7 +837,11 @@ internal fun BrokenReply(
   modifier: Modifier = Modifier,
 ) {
   Column(
-    modifier.widthIn(max = 300.dp).fillMaxWidth().letterPaper().padding(Space.L),
+    modifier
+      .widthIn(max = 300.dp)
+      .fillMaxWidth()
+      .letterPaper()
+      .padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(Space.M),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S)) {
