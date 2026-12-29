@@ -475,9 +475,9 @@ html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .content .pk-ca
   border-radius: var(--glass-radius-card);
 }
 
-/* 输入框下面的强度按钮：浅灰细胶囊，不比主按钮抢眼。描边要看得清（对比度 ≥3:1），所以没有整条去掉。 */
+/* 输入框下面的强度按钮：圆角胶囊。默认不画框（用户要求），悬停和展开的淡边、键盘焦点圈
+   由超级碧琪的 laolao-model-picker.css 管；这里再定 border-color 会把它盖掉。 */
 html:where(:not([data-laolao-mode="metre"])):not(#_g1):not(#_g2) .agent-chat__input .pinkie-effort-trigger {
-  border-color: #8f808a !important;
   border-radius: 999px;
 }
 
