@@ -341,7 +341,12 @@ export function startMetreBackstage(
     const r = band.getBoundingClientRect();
     const w = pop.getBoundingClientRect().width;
     pop.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, target.innerWidth - w - 8)))}px`;
-    pop.style.bottom = `${Math.round(target.innerHeight - r.top + 6)}px`;
+    // Sit on top of the whole draft frame, not on the text being typed.
+    const frame = band.closest(".agent-chat__input")?.getBoundingClientRect();
+    const floor = frame?.height ? Math.min(frame.top, r.top) : r.top;
+    pop.style.bottom = `${Math.round(target.innerHeight - floor + 6)}px`;
+    pop.style.maxHeight = `${Math.max(120, Math.round(floor - 14))}px`;
+    pop.style.overflowY = "auto";
   }
 
   function openPop(): void {

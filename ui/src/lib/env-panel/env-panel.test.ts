@@ -73,6 +73,25 @@ describe("environment panel", () => {
     );
   });
 
+  it("steps aside while something else owns the top-right corner", () => {
+    const css = readFileSync("src/styles/boot/995-env-panel.css", "utf8");
+    const selector = /(html:has\(\.pk-eng-drawer[^{]*)\{\s*visibility: hidden;/.exec(css)![1]!;
+    document.body.innerHTML = '<button class="pk-env-toggle"></button><div class="shell"></div>';
+    const away = () => document.querySelectorAll(selector.trim()).length === 1;
+    expect(away()).toBe(false);
+    for (const owner of ["pk-eng-drawer", "pk-metre-find"]) {
+      const node = document.body.appendChild(document.createElement("aside"));
+      node.className = owner;
+      expect(away()).toBe(true);
+      node.hidden = true;
+      expect(away()).toBe(false);
+      node.remove();
+    }
+    document.querySelector(".shell")!.classList.add("shell--nav-drawer-open");
+    expect(away()).toBe(true);
+    document.body.innerHTML = "";
+  });
+
   // 胶囊只能在「环境」键看得见时藏，不然在跑的任务没处看、没处停。
   it("hides the composer pill only while the panel button is visible", () => {
     const css = readFileSync("src/styles/boot/995-env-panel.css", "utf8");
