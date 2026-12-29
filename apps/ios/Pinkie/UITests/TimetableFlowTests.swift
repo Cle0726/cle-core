@@ -173,7 +173,9 @@ final class TimetableFlowTests: XCTestCase {
         self.fill("学号", "20230001")
         self.fill("密码", "pinkie-test")
         self.dismissKeyboardTip()
-        self.see("登 录").tap()
+        let submit = self.app.webViews.buttons["登 录"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 30), "没等到：登 录")
+        self.tap(submit) { self.app.webViews.textFields["学号"].waitForNonExistence(timeout: 20) }
     }
 
     /// A school with no script of its own: found and read on its own, checked by the user, and watched.
