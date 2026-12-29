@@ -9,7 +9,9 @@ import {
 
 // Serve the installed, patched product bundle, not Vite sources.
 async function startPinkieServer(root) {
-  if (!root) throw new Error("PINKIE_CONTROL_UI is required in pinkie mode");
+  if (!root) {
+    throw new Error("PINKIE_CONTROL_UI is required in pinkie mode");
+  }
   const mime = {
     ".html": "text/html",
     ".js": "text/javascript",
@@ -25,9 +27,13 @@ async function startPinkieServer(root) {
       const url = new URL(req.url, "http://localhost");
       const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
       let file = path.resolve(root, rel || "index.html");
-      if (!file.startsWith(path.resolve(root) + path.sep)) throw new Error("Invalid path");
+      if (!file.startsWith(path.resolve(root) + path.sep)) {
+        throw new Error("Invalid path");
+      }
       try {
-        if (!(await stat(file)).isFile()) throw new Error("not a file");
+        if (!(await stat(file)).isFile()) {
+          throw new Error("not a file");
+        }
       } catch {
         if (path.extname(file)) {
           res.writeHead(404).end();
@@ -84,7 +90,9 @@ export async function captureShots({
     throw new Error("Invalid screenshot name or route");
   }
   const outIndex = process.argv.indexOf("--out");
-  if (outIndex >= 0 && !process.argv[outIndex + 1]) throw new Error("Missing --out directory");
+  if (outIndex >= 0 && !process.argv[outIndex + 1]) {
+    throw new Error("Missing --out directory");
+  }
   const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
   await mkdir(output, { recursive: true });
   const pinkie = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
@@ -94,7 +102,7 @@ export async function captureShots({
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
-    for (const width of widths)
+    for (const width of widths) {
       for (const theme of themes) {
         const context = await browser.newContext({
           viewport: { width, height: 900 },
@@ -110,6 +118,9 @@ export async function captureShots({
           if (pinkie)
             await page.addInitScript(
               ({ theme, sessionKey, activeMode }) => {
+                if (window.top !== window) {
+                  return;
+                }
                 localStorage.setItem("openclaw.i18n.locale", "zh-CN");
                 localStorage.setItem("laolao:active-mode", activeMode);
                 localStorage.setItem("laolao.workspaceMode.v1", activeMode);
@@ -155,6 +166,7 @@ export async function captureShots({
           await context.close();
         }
       }
+    }
   } finally {
     await browser?.close();
     await server.close();

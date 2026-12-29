@@ -77,7 +77,7 @@ export function artifactOutputPreview(win: object): PreviewBridge | undefined {
 /** Never treat previewing a generated script as consent to execute it. */
 export function artifactCanOpen(win: object, path: string): boolean {
   const allowed =
-    /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|log|html?|png|jpe?g|gif|webp|svg|bmp|avif|mp[34]|mov|m4[av]|wav|webm)$/i.test(
+    /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|log|html?|png|jpe?g|gif|webp|svg|bmp|avif|mp[34]|mov|m4[av]|wav|webm|doc|xls|ppt|wps|dps|et|rtf|od[pts]|epub|ofd|ico|heic|heif|tiff?|psd|mkv|avi|flac|ogg|aac|zip|7z|rar|tar|gz|tgz|stl|obj|glb|dwg|ai|sketch|xmind|ttf|otf|woff2?|eml|msg|ics|vcf|srt|vtt)$/i.test(
       path,
     );
   return allowed && (artifactOutputPreview(win)?.canOpen?.(path) ?? true);

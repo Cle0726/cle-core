@@ -1663,7 +1663,7 @@ export function createOutputPreview(
   // A preview is not consent to run a delivered script. Restrict shell handoff
   // to ordinary document/media types, even in the failed-preview path.
   const canOpen = (path: string) =>
-    /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|log|html?|png|jpe?g|gif|webp|svg|bmp|avif|mp[34]|mov|m4[av]|wav|webm)$/i.test(
+    /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|log|html?|png|jpe?g|gif|webp|svg|bmp|avif|mp[34]|mov|m4[av]|wav|webm|doc|xls|ppt|wps|dps|et|rtf|od[pts]|epub|ofd|ico|heic|heif|tiff?|psd|mkv|avi|flac|ogg|aac|zip|7z|rar|tar|gz|tgz|stl|obj|glb|dwg|ai|sketch|xmind|ttf|otf|woff2?|eml|msg|ics|vcf|srt|vtt)$/i.test(
       path,
     );
   function offerDefault(body: HTMLElement, target: PreviewTarget, open: () => unknown) {

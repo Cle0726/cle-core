@@ -310,22 +310,28 @@ export function createMetreLibrary(deps: MetreLibraryDeps): MetreLibrary {
       key.dataset.path = item.path as string;
       key.title = "打开的是磁盘上的当前文件，不是作品库里的快照";
       strip.append(note, key);
-      const relabel = () => paintStrip(strip, key, actions.closest(".pinkie-art-viewer"));
+      const relabel = () =>
+        paintStrip(strip, key, actions.closest(".pinkie-art-viewer, .pinkie-art-inline"));
       relabel();
       // 工作台出来了就收起查看器（全屏遮罩会盖住工作台）；走查看器自己的「点遮罩关闭」，让它的 finish() 收掉 Esc 监听
       key.addEventListener(
         "click",
         () =>
           void openInBench(item.path as string, key).then((where) => {
-            const mask = actions.closest(".pinkie-art-viewer");
+            const mask = actions.closest(".pinkie-art-viewer, .pinkie-art-inline");
             if (where === "bench" && mask?.isConnected) {
-              mask.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+              mask.dispatchEvent(
+                mask.classList.contains("pinkie-art-inline")
+                  ? new CustomEvent("pinkie:art-exit")
+                  : new PointerEvent("pointerdown", { bubbles: true }),
+              );
             }
           }),
       );
-      head.after(strip);
+      // 标签模式没有头部，条放在工具栏下面。
+      (view.querySelector(".pinkie-work-bar") ?? head).after(strip);
       // 换版本（‹ ›、左右键、恢复）后说明和键跟着改
-      const viewer = actions.closest(".pinkie-art-viewer");
+      const viewer = actions.closest(".pinkie-art-viewer, .pinkie-art-inline");
       if (viewer) {
         const onViewerActivity = () => deps.requestAnimationFrame(relabel);
         viewer.addEventListener("click", onViewerActivity);

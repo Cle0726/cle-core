@@ -1,0 +1,684 @@
+/* Artifact tab sub-toolbar (Row 2), fullscreen toggle, and floating quick-chat overlay. */
+
+/* ── Row 2: Artifact sub-toolbar (only inside artifact tab panel) ─ */
+
+.pinkie-work-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  background: var(--pa-bg);
+  border-bottom: 1px solid var(--pa-line);
+  color: var(--pa-text);
+  z-index: 4;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-work-bar {
+  background: #1f1824;
+  border-bottom-color: rgba(255, 235, 245, 0.1);
+  color: #f3e9ef;
+}
+
+html[data-laolao-mode="metre"] .pinkie-work-bar {
+  background: var(--metre-bg);
+  border-bottom-color: color-mix(in srgb, var(--metre-text) 14%, transparent);
+  color: var(--metre-text);
+}
+
+.pinkie-work-bar__left,
+.pinkie-work-bar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.pinkie-work-bar__center {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.pinkie-work-nav {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pa-text) 12%, transparent);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.pinkie-work-nav__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.pinkie-work-nav__btn:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.pinkie-work-nav__btn:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.pinkie-work-nav__div {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.pinkie-work-bar .pinkie-work-annotate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--pa-text) 14%, transparent);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--pa-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.pinkie-work-bar .pinkie-work-annotate:hover:not(:disabled) {
+  background: #fff;
+  border-color: color-mix(in srgb, var(--accent, #e94f91) 30%, rgba(60, 25, 45, 0.14));
+}
+
+.pinkie-work-bar .pinkie-art-pick[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent, #e94f91) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #e94f91) 14%, #fff);
+  color: var(--accent, #d5427f);
+}
+
+.pinkie-work-addr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(540px, 100%);
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 0 13px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pa-text) 12%, transparent);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.pinkie-work-addr__text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--pa-text) 76%, transparent);
+}
+
+.pinkie-work-addr__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: color-mix(in srgb, var(--pa-text) 74%, transparent);
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.pinkie-work-addr__open:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--pa-text);
+}
+
+.pinkie-work-addr__open:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.pinkie-work-addr__open[hidden] {
+  display: none;
+}
+
+.pinkie-work-bar .pinkie-work-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--pa-text) 12%, transparent);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--pa-text);
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.pinkie-work-bar .pinkie-work-menu:hover {
+  background: #fff;
+}
+
+.pinkie-work-bar button:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: -1px;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"])
+  :is(
+    .pinkie-work-nav,
+    .pinkie-work-addr,
+    .pinkie-work-bar .pinkie-work-annotate,
+    .pinkie-work-bar .pinkie-work-menu
+  ) {
+  border-color: rgba(255, 235, 245, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3e9ef;
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"])
+  :is(.pinkie-work-bar .pinkie-work-annotate, .pinkie-work-bar .pinkie-work-menu):hover:not(
+    :disabled
+  ) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"])
+  .pinkie-work-bar
+  .pinkie-art-pick[aria-pressed="true"] {
+  border-color: rgba(242, 138, 184, 0.52);
+  background: rgba(242, 138, 184, 0.18);
+  color: #ffd4e7;
+}
+
+html[data-laolao-mode="metre"]
+  :is(
+    .pinkie-work-nav,
+    .pinkie-work-addr,
+    .pinkie-work-bar .pinkie-work-annotate,
+    .pinkie-work-bar .pinkie-work-menu
+  ) {
+  border-color: color-mix(in srgb, var(--metre-text) 16%, transparent);
+  background: color-mix(in srgb, var(--metre-text) 5%, transparent);
+  color: var(--metre-text);
+}
+
+/* ── Bottom-right floating quick-chat bubble & overlay popup ──── */
+
+.pinkie-work-chat-fab {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 45;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(213, 92, 149, 0.3);
+  background: linear-gradient(180deg, #fffdfd 0%, #fff0f7 100%);
+  color: #c83e7c;
+  box-shadow:
+    0 8px 24px rgba(132, 46, 89, 0.18),
+    0 2px 6px rgba(132, 46, 89, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.pinkie-work-chat-fab .pinkie-work-ic svg {
+  width: 19px;
+  height: 19px;
+}
+
+.pinkie-work-chat-fab:hover {
+  transform: translateY(-1px);
+  background: #fff;
+  border-color: rgba(213, 92, 149, 0.48);
+  box-shadow:
+    0 10px 28px rgba(132, 46, 89, 0.24),
+    0 2px 8px rgba(132, 46, 89, 0.1);
+}
+
+.pinkie-work-chat-fab:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+
+.pinkie-work-chat-fab.has-reply::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent, #e94f91);
+  box-shadow: 0 0 0 2px var(--pa-card);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-work-chat-fab {
+  border-color: rgba(242, 138, 184, 0.28);
+  background: linear-gradient(180deg, #34263d 0%, #261b2d 100%);
+  color: #f8b4d3;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.54),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-work-chat-fab:hover {
+  background: #3d2d47;
+  border-color: rgba(242, 138, 184, 0.46);
+  color: #ffd7ea;
+}
+
+html[data-laolao-mode="metre"] .pinkie-work-chat-fab {
+  border-color: color-mix(in srgb, var(--metre-text) 24%, transparent);
+  background: var(--metre-bg);
+  color: var(--metre-text);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
+html[data-work-chat-overlay="open"] .pinkie-work-chat-fab {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.88);
+}
+
+/* Host the REAL live active chat thread + composer as a bottom-centered overlay card. */
+html[data-work-active][data-work-chat-overlay="open"]
+  .shell--chat
+  > main.content:has(> .pinkie-tab-panel)
+  > openclaw-router-outlet {
+  visibility: hidden;
+  pointer-events: none;
+  position: relative;
+  z-index: 42;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-workbench
+  > .chat-workspace-rail,
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  :is(canvas.pinkie-ambient, .chat-sidebar, resizable-divider) {
+  display: none;
+}
+
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main {
+  visibility: visible;
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(616px, calc(100% - 32px));
+  max-width: min(616px, calc(100% - 32px));
+  height: min(68%, 580px);
+  min-height: 280px;
+  max-height: calc(100% - 62px);
+  padding-top: 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid rgba(213, 92, 149, 0.24);
+  background: rgba(255, 250, 253, 0.96);
+  box-shadow:
+    0 24px 60px rgba(88, 34, 62, 0.2),
+    0 4px 16px rgba(88, 34, 62, 0.08);
+  backdrop-filter: blur(22px) saturate(120%);
+  -webkit-backdrop-filter: blur(22px) saturate(120%);
+  overflow: visible;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
+  body
+  .shell--chat
+  .chat-main {
+  border-color: rgba(255, 224, 240, 0.14);
+  background: rgba(34, 26, 39, 0.96);
+  box-shadow:
+    0 26px 68px rgba(0, 0, 0, 0.58),
+    0 4px 18px rgba(0, 0, 0, 0.34);
+}
+
+/* 节拍的谱纸背景把 .chat-main 这层的 --metre-bg 换成了透明，浮窗要用实底。 */
+html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]:not(#_w1):not(
+    #_w2
+  ):not(#_w3)
+  body
+  .shell--chat
+  .chat-main {
+  border-color: color-mix(in srgb, var(--metre-text) 18%, transparent);
+  background: var(--pk-metre-backdrop-solid-bg, var(--metre-bg)) !important;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.18);
+}
+
+.pinkie-work-chat-head {
+  display: none;
+}
+
+html[data-work-active][data-work-chat-overlay="open"] .pinkie-work-chat-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 10px 0 16px;
+  box-sizing: border-box;
+  border-radius: 18px 18px 0 0;
+  border-bottom: 1px solid rgba(213, 92, 149, 0.14);
+  background: rgba(255, 252, 254, 0.72);
+  color: var(--pa-text);
+  z-index: 4;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]:is(
+    [data-pinkie-night],
+    [data-theme-mode="dark"]
+  )
+  .pinkie-work-chat-head {
+  border-bottom-color: rgba(255, 235, 245, 0.1);
+  background: rgba(42, 32, 48, 0.72);
+  color: #f3e9ef;
+}
+
+html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]
+  .pinkie-work-chat-head {
+  border-bottom-color: color-mix(in srgb, var(--metre-text) 14%, transparent);
+  background: transparent;
+  color: var(--metre-text);
+}
+
+.pinkie-work-chat-head__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 44px);
+  min-width: 0;
+  padding: 4px 8px 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pinkie-work-chat-head__title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinkie-work-chat-head__jump {
+  opacity: 0.52;
+}
+
+.pinkie-work-chat-head__title:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.pinkie-work-chat-head__title:hover .pinkie-work-chat-head__jump {
+  opacity: 0.9;
+}
+
+.pinkie-work-chat-head__min {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.pinkie-work-chat-head__min:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.pinkie-work-chat-head button:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: -1px;
+}
+
+html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main > .chat-thread {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 8px;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-thread-inner {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding: 2px 0 8px;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-thread-inner
+  > .chat-group.user:first-child:not(#_w1):not(#_w2):not(#_w3):not(#_w4) {
+  margin-top: 0 !important;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-group.user {
+  margin: 0 0 12px 0;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-group.user
+  > .chat-group-messages {
+  max-width: 88%;
+}
+
+/* Keep assistant avatar cleanly on the left beside its bubble inside the 616px overlay
+   (beats skin-ui-subtraction @container pinkiechat <=680px column flip). */
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-group.assistant:not(.chat-group--forwarded) {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0 0 12px 0;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-group.assistant:not(.chat-group--forwarded)
+  > .chat-avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  align-self: flex-end;
+  margin-bottom: 24px;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .chat-group.assistant:not(.chat-group--forwarded)
+  > .chat-group-messages {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: calc(100% - 36px);
+  margin-inline: 0;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .pinkie-file-cards {
+  max-width: 100%;
+  margin-inline: 0;
+  padding-left: 36px;
+  box-sizing: border-box;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .agent-chat__composer-shell {
+  width: calc(100% - 24px);
+  max-width: none;
+  margin: 4px 12px 0;
+  /* 底部那一排下面留的空和聊天页一样。 */
+  padding: 0 0 14px;
+}
+
+html[data-work-active][data-work-chat-overlay="open"]
+  body
+  .shell--chat
+  .chat-main
+  .agent-chat__input
+  .chat-composer-model-control {
+  width: max-content;
+  max-width: none;
+}
+
+/* 节拍：作品菜单和「+」菜单用节拍的实底和线色，菜单项不带框。 */
+html[data-laolao-mode="metre"] :is(.pinkie-work-more, .pinkie-work-rename, .pinkie-tab-menu) {
+  border-color: var(--metre-line-strong);
+  background: var(--metre-surface);
+  color: var(--metre-text);
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
+  .pinkie-work-more
+  .pinkie-art-btn {
+  border-color: transparent !important;
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
+  .pinkie-work-more
+  .pinkie-art-btn:not(:disabled) {
+  color: var(--metre-text) !important;
+}
+
+@media (max-width: 650px) {
+  .pinkie-work-bar {
+    gap: 6px;
+    padding: 0 8px;
+    height: 38px;
+  }
+  .pinkie-work-bar__left,
+  .pinkie-work-bar__right {
+    gap: 5px;
+  }
+  .pinkie-work-nav__btn {
+    width: 22px;
+  }
+  .pinkie-work-bar .pinkie-work-annotate {
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .pinkie-work-addr {
+    padding: 0 3px 0 9px;
+  }
+  .pinkie-work-chat-fab {
+    right: 14px;
+    bottom: 14px;
+    width: 42px;
+    height: 42px;
+  }
+  html[data-work-active][data-work-chat-overlay="open"] body .shell--chat .chat-main {
+    width: calc(100% - 16px);
+    max-width: calc(100% - 16px);
+    bottom: 10px;
+    height: min(72%, 560px);
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pinkie-work-chat-fab {
+    transition: none;
+  }
+}
