@@ -216,7 +216,12 @@ export function buildCommandsListResult(params: {
   const nameSurface: CommandNameSurface = scopeFilter === "text" ? "text" : "native";
   const provider = normalizeOptionalLowercaseString(params.provider);
 
-  const skillCommands = listSkillCommandsForAgents({ cfg: params.cfg, agentIds: [params.agentId] });
+  const skillCommands = listSkillCommandsForAgents({
+    cfg: params.cfg,
+    agentIds: [params.agentId],
+    // chat.metadata asks for this list on every chat switch; the scan is synchronous.
+    reuseRecentScan: true,
+  });
   const chatCommands = listChatCommandsForConfig(params.cfg, { skillCommands });
   const skillKeys = new Set(skillCommands.map((sc) => `skill:${sc.skillName}`));
 

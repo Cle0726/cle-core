@@ -155,12 +155,37 @@ describe("market preview lifecycle and status", () => {
     const request = fixture(false);
     const element = setup(request);
     await settled(element);
-    expect(element.textContent).toContain("社区插件未启用");
+    expect(element.textContent).toContain("兼容插件未启用");
     expect(request).toHaveBeenCalledWith("communityPlugins.status", {});
     expect(request).not.toHaveBeenCalledWith("communityPlugins.preview", expect.anything());
     button(element, "已安装").click();
     await settled(element);
     expect(element.textContent).toContain("sample.search");
+  });
+
+  it("turns the system on from the market only after the user presses the button", async () => {
+    let enabled = false;
+    const base = fixture(false);
+    const request = vi.fn(async (method: string, params?: object): Promise<unknown> => {
+      if (method === "communityPlugins.status") {
+        return { enabled };
+      }
+      if (method === "config.get") {
+        return { config: {}, hash: "h1" };
+      }
+      if (method === "config.apply") {
+        enabled = JSON.parse((params as { raw: string }).raw).communityPlugins.enabled;
+        return { ok: true };
+      }
+      return base(method, params);
+    });
+    const element = setup(request);
+    await settled(element);
+    expect(request).not.toHaveBeenCalledWith("config.apply", expect.anything());
+    button(element, "启用").click();
+    await vi.waitFor(() => expect(element.textContent).toContain("Sample Tool"));
+    expect(enabled).toBe(true);
+    expect(element.textContent).not.toContain("兼容插件未启用");
   });
 
   it.each(["back", "tab", "client", "detach"])("cancels the token once on %s", async (action) => {

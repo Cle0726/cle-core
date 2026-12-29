@@ -2,7 +2,7 @@
 // Behavioural: the real CSS is loaded into the document and checked against a
 // DOM that mirrors the settings builders (laolao-settings-user.js row()/card(),
 // game-fx, the engine note, the feedback and installed-apps cards) plus a real
-// mounted metre-allow card and a real connector panel (`pk-settings__` prefix).
+// mounted metre-allow card and a real connector panel (`pinkie-user-settings__` prefix).
 // Re-widening the rule to whole classes, or dropping the connector entries, turns
 // this red.
 import { readFileSync } from "node:fs";
@@ -244,17 +244,19 @@ describe("Metre settings plain", () => {
       setTimeout(resolve, 0);
     });
     const box = document.getElementById("pinkie-connectors")!;
-    const icon = box.querySelector(":scope > .pk-settings__card-header > .pk-settings__icon")!;
-    expect(icon.textContent).toBe("🔌");
-    const hint = box.querySelector(":scope > .pk-settings__card-hint")!;
+    const icon = box.querySelector(
+      ":scope > .pinkie-user-settings__card-header > .pinkie-user-settings__icon",
+    )!;
+    expect(icon.querySelector("svg")).not.toBeNull();
+    const hint = box.querySelector(":scope > .pinkie-user-settings__card-hint")!;
     expect(hint.textContent).toContain("密钥只存在这台电脑上");
     const subtitles = [...box.querySelectorAll(".pk-cap__recipe-copy > small")];
     expect(subtitles.map((n) => n.textContent)).toEqual(RECIPES.map((r) => r.text));
     const labels = [
-      box.querySelector(".pk-settings__card-title")!,
+      box.querySelector(".pinkie-user-settings__card-title")!,
       ...box.querySelectorAll(".pk-cap__recipe-copy > b"),
     ];
-    const status = box.querySelector(".pk-settings__status.pk-cap__status")!;
+    const status = box.querySelector(".pinkie-user-settings__status.pk-cap__status")!;
     status.textContent = "没有完成，再试一次。";
 
     document.documentElement.setAttribute("data-laolao-mode", "metre");

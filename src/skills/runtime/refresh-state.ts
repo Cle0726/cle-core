@@ -10,6 +10,7 @@ const workspaceVersions = new Map<string, number>();
 const INITIAL_SKILLS_SNAPSHOT_VERSION = Date.now();
 let globalVersion = INITIAL_SKILLS_SNAPSHOT_VERSION;
 let listenerErrorHandler: ((err: unknown) => void) | undefined;
+let changeCount = 0;
 
 function bumpVersion(current: number): number {
   const now = Date.now();
@@ -17,6 +18,7 @@ function bumpVersion(current: number): number {
 }
 
 function emit(event: SkillsChangeEvent) {
+  changeCount += 1;
   for (const listener of listeners) {
     try {
       listener(event);
@@ -54,6 +56,11 @@ export function bumpSkillsSnapshotVersion(params?: {
   globalVersion = bumpVersion(globalVersion);
   emit({ reason, changedPath });
   return globalVersion;
+}
+
+/** Counts skill change notifications for any workspace, so shared scan results can be dropped. */
+export function getSkillsChangeCount(): number {
+  return changeCount;
 }
 
 export function getSkillsSnapshotVersion(workspaceDir?: string): number {
