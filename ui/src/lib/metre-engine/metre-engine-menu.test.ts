@@ -345,3 +345,23 @@ it("caps both menu layers outside a four-line draft in a short 820px viewport", 
     vi.restoreAllMocks();
   }
 });
+
+it("closes when another composer chip is pressed, and leaves its own chip as the toggle", async () => {
+  const f = chooserFixture();
+  const other = document.body.appendChild(document.createElement("button"));
+  other.className = "pk-eng-chip pk-perm-chip";
+  try {
+    f.anchor.className = "pk-eng-chip";
+    await f.menu.open(f.anchor);
+    // The outside listener is attached on the next tick.
+    await new Promise((done) => setTimeout(done, 0));
+    f.anchor.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(f.menu.isOpen()).toBe(true);
+    other.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(f.menu.isOpen()).toBe(false);
+    expect(document.querySelector(".pk-eng-menu")).toBeNull();
+  } finally {
+    other.remove();
+    f.cleanup();
+  }
+});
