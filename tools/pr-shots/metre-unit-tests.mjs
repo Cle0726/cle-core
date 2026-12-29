@@ -9,6 +9,7 @@ const files = [
   "ui/src/lib/metre-perm/metre-perm-complete.test.ts",
   "ui/src/styles/boot/736-metre-stash.test.ts",
   "ui/src/styles/boot/997-metre-header-rail.test.ts",
+  "ui/src/styles/boot/998-drawer-over-settings.test.ts",
   "ui/src/styles/skin-base-parity.test.ts",
   "ui/src/styles/has-invalidation.test.ts",
   "ui/src/styles/session-tools-css.test.ts",
