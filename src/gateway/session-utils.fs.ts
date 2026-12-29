@@ -19,8 +19,8 @@ import {
 } from "../config/sessions/transcript-tree.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { hasInterSessionUserProvenance } from "../sessions/input-provenance.js";
-import { extractAssistantVisibleText } from "../shared/chat-message-content.js";
 import { stripMentionRefs } from "../shared/chat-mention-refs.js";
+import { extractAssistantVisibleText } from "../shared/chat-message-content.js";
 import { estimateStringChars, estimateTokensFromChars } from "../utils/cjk-chars.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { extractToolCallNames, hasToolCall } from "../utils/transcript-tools.js";

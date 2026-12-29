@@ -112,8 +112,8 @@ import {
 } from "./context-compaction-controller.ts";
 import type { CompactionEventPayload } from "./context-compaction.ts";
 import { exportChatMarkdown } from "./export.ts";
-import { draftFromSentText } from "./mention-draft.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
+import { draftFromSentText } from "./mention-draft.ts";
 import {
   createMessageActionsBridge,
   type MessageActionsBridgeTarget,

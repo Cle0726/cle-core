@@ -1,6 +1,7 @@
 // Scenario: a sent @ conversation mention shows as a small chip, never as the excerpt
 // block, while the model still gets the block on send and on edit-resend. Prints what the
 // page painted so the result can be read from the job log.
+/* oxlint-disable unicorn/prefer-dom-node-text-content -- the checks are about what is visible */
 import { captureShots } from "./lib.mjs";
 
 const now = Date.now();
@@ -157,11 +158,12 @@ await captureShots({
     // Edit and resend: the box holds only what was typed; the wire carries the block again.
     const bubble = page.locator(".chat-group.user .chat-bubble").first();
     await bubble.hover();
-    await bubble.locator(".chat-edit-btn").click();
-    const edit = page.locator(".chat-edit-box__input");
+    // In Pinkie the legacy message row replaces the native one, with its own edit box.
+    await bubble.locator('.chat-edit-btn, .pinkie-msg-row--user button[aria-label="编辑"]').click();
+    const edit = page.locator(".chat-edit-box__input, .pinkie-msg-edit__input");
     const prefill = await edit.inputValue();
     await edit.fill(`${first}，再看看天气`);
-    await page.locator(".chat-edit-box__send").click();
+    await page.locator(".chat-edit-box__send, .pinkie-msg-edit__send").click();
     const edited = (await gateway.waitForRequest("pinkie.chat.edit")).params.text;
     log("edit", {
       prefill,
@@ -200,9 +202,9 @@ await captureShots({
 
     const chip = page.locator(".chat-group.user button.pinkie-mention-ref").first();
     await page.evaluate(() => {
-      window.__mentionOpened = [];
+      window.mentionOpened = [];
       window.addEventListener("pinkie:open-session-in-mode", (event) =>
-        window.__mentionOpened.push(event.detail.sessionKey),
+        window.mentionOpened.push(event.detail.sessionKey),
       );
     });
     await chip.scrollIntoViewIfNeeded();
@@ -212,7 +214,7 @@ await captureShots({
     await page.screenshot({ path: `${out}/mention-chip-${width}-${theme}.png` });
     await chip.click();
     await page.waitForTimeout(800);
-    const opened = await page.evaluate(() => window.__mentionOpened);
+    const opened = await page.evaluate(() => window.mentionOpened);
     log("open", { opened, url: page.url().replace(/^https?:\/\/[^/]+/, "") });
     check("chip opens the conversation", opened[0] === tripKey);
 
