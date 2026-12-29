@@ -636,4 +636,24 @@ describe("Pinkie shell", () => {
     expect(native).toContain("prefers-reduced-motion: reduce");
     expect(native).not.toMatch(/!important|light-dark\(/);
   });
+
+  it("renders a dedicated 官方模型 tab and separates official models from third-party brand tabs", () => {
+    const mixedCatalog: ModelCatalogEntry[] = [
+      ...CATALOG,
+      { id: "hy4-flash", name: "HY4FLASH Free", provider: "official", contextWindow: 960_000 },
+      { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", provider: "official" },
+    ];
+    const extra = { modelCatalog: mixedCatalog, onRequestUpdate: () => paint(extra) };
+    paint(extra);
+    const officialTab = tab("official");
+    expect(officialTab).toBeTruthy();
+    expect(officialTab.textContent?.trim()).toBe("官方模型");
+    expect(officialTab.hasAttribute("data-pinkie-brand")).toBe(false);
+
+    officialTab.click();
+    expect(visible()).toEqual(["official/hy4-flash", "official/deepseek-v4.1-flash"]);
+
+    tab("deepseek").click();
+    expect(visible()).toEqual(["deepseek/deepseek-chat"]);
+  });
 });

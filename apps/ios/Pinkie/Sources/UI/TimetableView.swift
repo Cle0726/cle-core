@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -28,7 +29,11 @@ struct TimetableView: View {
     @Environment(SchoolWatch.self) private var watch
     @State private var panel: Panel?
     @State private var importing = false
+    @State private var reviewing: Review?
     @State private var week: Int?
+    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @Environment(\.colorScheme) private var scheme
+    @MainActor private static var papers: [String: UIImage] = [:]
 
     private var updated: String? {
         if self.watch.checking { return "正在更新…" }
@@ -46,7 +51,9 @@ struct TimetableView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("课表").font(.title2.weight(.semibold))
                     if self.watch.lostSignIn {
-                        Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.inkSoft)
+                        Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
+                    } else if self.watch.changed {
+                        Button("课表有变动，点这里核对") { self.review() }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
                     } else if let line = self.updated {
                         Text(line).font(.caption).foregroundStyle(Glass.inkSoft)
                     }
@@ -75,7 +82,79 @@ struct TimetableView: View {
                 }
             })
         }
+        .fullScreenCover(item: self.$reviewing) { review in
+            ZStack {
+                Backdrop()
+                SchoolSiteView(store: self.store, watch: self.watch, school: review.school, adapter: review.adapter, onBack: { self.reviewing = nil }, onDone: { _ in self.reviewing = nil })
+            }
+            .foregroundStyle(Glass.ink)
+            .tint(Glass.accent)
+        }
+        .task { Self.darkForTest() }
         .task(id: self.store.timetable.courses.isEmpty) { if !self.store.timetable.courses.isEmpty { await PinkieReminders.ask() } }
+    }
+
+    /// The simulator does not always take the appearance a UI test asks for.
+    private static func darkForTest() {
+        #if DEBUG
+            guard ProcessInfo.processInfo.arguments.contains("--dark") else { return }
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.windows.forEach { $0.overrideUserInterfaceStyle = .dark }
+            }
+        #endif
+    }
+
+    /// Behind the section numbers the picture fades into its own paper colour, so that they stay readable.
+    private var quietMargin: some View {
+        // The same two layers as the backdrop, so that no edge shows where the wash ends.
+        ZStack {
+            LinearGradient(colors: self.light.sky, startPoint: .top, endPoint: .bottom)
+            if let paper = Self.paper(self.light.artwork) {
+                Image(uiImage: paper).resizable().interpolation(.high).opacity(self.scheme == .dark ? 0.105 : 1)
+            }
+        }
+        .mask {
+            LinearGradient(
+                stops: [.init(color: .black.opacity(0.94), location: 0), .init(color: .black.opacity(0.82), location: 0.6), .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing)
+        }
+        .frame(width: 84)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The colour of the paper at each height, taken from a stretch of the picture where nothing is painted.
+    private static func paper(_ name: String) -> UIImage? {
+        if let known = self.papers[name] { return known }
+        guard let art = UIImage(named: name)?.cgImage,
+              let column = art.cropping(to: CGRect(x: art.width * 55 / 100, y: 0, width: max(1, art.width / 32), height: art.height)),
+              let small = CGContext(
+                  data: nil, width: 1, height: 64, bitsPerComponent: 8, bytesPerRow: 4,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        small.interpolationQuality = .high
+        small.draw(column, in: CGRect(x: 0, y: 0, width: 1, height: 64))
+        let paper = small.makeImage().map { UIImage(cgImage: $0) }
+        self.papers[name] = paper
+        return paper
+    }
+
+    private struct Review: Identifiable {
+        var school: School
+        var adapter: SchoolAdapter
+        var id: String { self.school.id + self.adapter.script }
+    }
+
+    /// Straight to the school the change came from.
+    private func review() {
+        let last = self.watch.memory.last
+        if let school = (try? SchoolScripts.schools())?.first(where: { $0.id == last?.id }), let adapter = school.adapters.first(where: { $0.script == last?.script }) {
+            self.reviewing = Review(school: school, adapter: adapter)
+        } else {
+            self.importing = true
+        }
     }
 
     @ViewBuilder
@@ -90,8 +169,10 @@ struct TimetableView: View {
                 Button { self.importing = true } label: { Text("从学校导入").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
                 Button { self.panel = .new } label: { Text("手动加课").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
             }
+            // Low on the page: the middle belongs to the picture.
             .padding(.horizontal, 28)
-            .frame(maxWidth: 480, maxHeight: .infinity)
+            .padding(.bottom, 56)
+            .frame(maxWidth: 480, maxHeight: .infinity, alignment: .bottom)
             .frame(maxWidth: .infinity)
         } else {
             ScrollView {
@@ -110,6 +191,7 @@ struct TimetableView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 24)
             }
+            .background { self.quietMargin }
         }
     }
 

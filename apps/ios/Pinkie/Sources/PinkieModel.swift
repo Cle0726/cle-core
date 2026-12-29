@@ -27,6 +27,13 @@ final class PinkieModel {
     let memory: PinkieMemory
     let live: PinkieLive
     let workbench: PocketWorkClient
+    let directChat: PinkieDirectChat
+    let todos = PhoneTodos()
+    let memories = LocalMemory()
+    let briefing = PhoneBriefing()
+    @ObservationIgnored private let localRequest: PinkieRequest
+    @ObservationIgnored private var localSync: Task<Void, Never>?
+    @ObservationIgnored private var directory: URL?
 
     @ObservationIgnored private let api: PinkieAccountAPI
     /// Making an account and asking for a new password need no sign-in.
@@ -57,14 +64,58 @@ final class PinkieModel {
                 throw PinkieProblem(text: "电脑没有连上，请稍后再试。")
             }
         }
+        self.localRequest = request
         self.cards = PinkieCards(request: request)
         self.chats = PinkieChats(request: request)
         self.memory = PinkieMemory(request: request)
         self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
+        self.directChat = PinkieDirectChat()
         self.session = vault.load()
         self.computerId = self.session == nil ? nil : defaults.string(forKey: Self.computerKey)
+        self.directChat.setTransport { [weak self] turns, onDelta in
+            guard let self else { throw PinkieProblem.signInFirst }
+            return try await self.chatStream(turns, onDelta: onDelta)
+        }
+        self.cards.todos = self.todos
+        self.directChat.todos = self.todos
+        self.directChat.memories = self.memories
+        self.briefing.todos = self.todos
+        self.cards.localBriefing = self.briefing
+        self.briefing.onChange = { [weak self] in self?.cards.localStatus($0) }
+        self.todos.onChange = { [weak self] in
+            TodoNotifications.schedule($0)
+            self?.briefing.schedule()
+        }
+        self.bindLocal()
         if let session, let computerId { self.keepConnected(session, computerId) }
+    }
+
+    private func bindLocal() {
+        let next = self.session.map { PhoneLocal.directory($0.username, self.computerId, defaults: self.defaults) }
+        let old = self.directory
+        self.directory = next
+        self.todos.bind(next)
+        self.memories.bind(next)
+        self.briefing.bind(next)
+        if old != next { TodoNotifications.schedule(self.todos.items, switched: old != nil) }
+        if let username = self.session?.username, let next {
+            self.directChat.bind(username: next.lastPathComponent == "local" ? username : username + "|" + next.lastPathComponent)
+        } else { self.directChat.clear() }
+    }
+
+    private func startLocalSync() {
+        self.localSync?.cancel()
+        guard self.connection == .on, let computer = self.computerId else { return }
+        self.localSync = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.connection == .on, self.computerId == computer else { return }
+                try? await self.briefing.sync(self.localRequest)
+                await self.todos.sync(self.localRequest)
+                try? await self.memories.sync(self.localRequest)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 
     // MARK: Account
@@ -76,6 +127,7 @@ final class PinkieModel {
         self.membership = nil
         self.uninvited = nil
         self.session = next
+        self.bindLocal()
     }
 
     func signOut() async {
@@ -109,6 +161,21 @@ final class PinkieModel {
     /// One question to the model that comes with the account, without the computer.
     func ask(_ system: String, _ user: String) async throws -> String { try await self.signedIn { try await self.api.ask($0, system: system, user: user) } }
 
+    /// Multi-turn streaming chat with the official phone model, without requiring a computer.
+    func chatStream(_ messages: [DirectChatTurn], onDelta: @Sendable (String) async -> Void) async throws -> String {
+        try await self.signedIn { try await self.api.chatStream($0, messages: messages, onDelta: onDelta) }
+    }
+
+    /// Quietly connects when exactly one computer is already online after sign-in, without blocking phone use.
+    func autoConnectIfSingleOnline() async {
+        guard self.session != nil, self.computerId == nil else { return }
+        try? await self.refreshComputers()
+        let online = (self.computers ?? []).filter { $0.online == true }
+        if online.count == 1 {
+            try? await self.connect(online[0])
+        }
+    }
+
     func refreshComputers() async throws { self.computers = try await self.signedIn { try await self.api.computers($0) } }
 
     /// Reminders not seen on this phone yet. The first call after signing in only sets the starting point.
@@ -116,7 +183,9 @@ final class PinkieModel {
         let stored = self.defaults.object(forKey: Self.cursorKey) as? Int
         let events = try await self.signedIn { try await self.api.events($0, after: Int64(stored ?? 0)) }
         self.defaults.set(events.last.map { Int($0.seq) } ?? stored ?? 0, forKey: Self.cursorKey)
-        return stored == nil ? [] : events
+        let delivered = await TodoNotifications.delivered()
+        let unseen = events.filter { self.briefing.accept($0, computer: self.computerId, delivered: delivered) }
+        return stored == nil ? [] : unseen
     }
 
     /// What happens while the app is on screen is in the conversations already, so it needs no reminder.
@@ -139,6 +208,7 @@ final class PinkieModel {
         self.link?.cancel()
         self.link = nil
         if let computerId { self.vault.saveHostPin(computerId, idPk: nil) }
+        _ = ShareInbox()?.take()
         self.vault.save(nil)
         self.defaults.removeObject(forKey: Self.computerKey)
         self.defaults.removeObject(forKey: Self.cursorKey)
@@ -148,6 +218,7 @@ final class PinkieModel {
         self.uninvited = nil
         self.computers = nil
         self.computerId = nil
+        self.bindLocal()
         self.lost(.off)
         self.chat = nil
         await self.gateway.disconnect()
@@ -184,12 +255,16 @@ final class PinkieModel {
             throw (error as? PinkieProblem) ?? PinkieProblem.offline
         }
         self.computerId = computer.id
+        self.bindLocal()
+        self.startLocalSync()
         self.defaults.set(computer.id, forKey: Self.computerKey)
         self.keepConnected(session, computer.id)
     }
 
     /// iOS drops sockets while the app sleeps; coming back should not wait for a timeout to notice.
     func wake() {
+        self.briefing.schedule()
+        TodoNotifications.schedule(self.todos.items)
         guard let session, let computerId, self.connection != .connecting else { return }
         self.keepConnected(session, computerId)
         self.chat?.resumeFromForeground()
@@ -264,7 +339,10 @@ final class PinkieModel {
             onDisconnected: { [weak self] _ in await self?.dropped(computer) },
             onInvoke: { BridgeInvokeResponse(id: $0.id, ok: false, error: OpenClawNodeError(code: .invalidRequest, message: "not supported")) })
         try Task.checkCancellation()
-        if self.connection != .on { await self.arrived() }
+        if self.connection != .on {
+            await self.arrived()
+            if self.computerId == computer { self.startLocalSync() }
+        }
     }
 
     private func arrived() async {
@@ -273,6 +351,7 @@ final class PinkieModel {
         }
         guard !Task.isCancelled else { return }
         self.connection = .on
+        self.briefing.connection(true)
         if let chat {
             chat.refresh()
         } else {
@@ -288,6 +367,8 @@ final class PinkieModel {
     }
 
     private func lost(_ next: Connection) {
+        self.localSync?.cancel()
+        self.briefing.connection(false)
         self.connection = next
         self.cards.clear()
         self.memory.clear()

@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+@testable import Pinkie
+
+@Suite(.serialized)
+struct DirectChatTests {
+    private let session = PinkieSession(username: "studio", deviceId: "phone", linkToken: "link", modelKey: "key")
+
+    @Test func chatStreamDeliversDeltasAndHandlesUnauthorized() async throws {
+        let pieces = ["你好，", "碧琪在手机上！"].map { "data: {\"choices\":[{\"delta\":{\"content\":\"\($0)\"}}]}\n\n" }.joined()
+        let api = FakeWeb.api(["POST /v1/chat/completions": (200, pieces + "data: [DONE]\n\n")])
+        actor Collector {
+            var chunks: [String] = []
+            func add(_ s: String) { self.chunks.append(s) }
+        }
+        let collector = Collector()
+        let full = try await api.chatStream(
+            self.session,
+            messages: [
+                DirectChatTurn(role: "system", content: "sys"),
+                DirectChatTurn(role: "user", content: "hi"),
+            ],
+            onDelta: { chunk in await collector.add(chunk) })
+        #expect(full == "你好，碧琪在手机上！")
+        #expect(await collector.chunks == ["你好，", "碧琪在手机上！"])
+        #expect(FakeWeb.calls.first?.headers["Authorization"] == "Bearer key")
+
+        let piece = #"data: {"choices":[{"delta":{"content":"<remember>测试</remember>"}}]}"#
+        let interrupted = FakeWeb.api(["POST /v1/chat/completions": (200, piece + "\n\n")])
+        let incomplete = await #expect(throws: PinkieProblem.self) {
+            try await interrupted.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "记住测试")], onDelta: { _ in })
+        }
+        #expect(incomplete?.text == "回复中断，没记上。")
+
+        let unauthApi = FakeWeb.api(["POST /v1/chat/completions": (401, #"{"error":{"code":"UNAUTHORIZED","message":"登录已失效"}}"#)])
+        let err = await #expect(throws: PinkieProblem.self) {
+            try await unauthApi.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "hi")], onDelta: { _ in })
+        }
+        #expect(err?.signedOut == true)
+        #expect(err?.text == "登录已失效")
+    }
+
+    @MainActor @Test func directChatPersistsPerAccountAndResetsCleanly() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "direct-chat-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "direct-chat.json")
+
+        let chat = PinkieDirectChat(
+            file: file,
+            transport: { _, onDelta in
+                await onDelta("碧琪")
+                await onDelta("收到啦")
+                return "碧琪收到啦"
+            })
+        chat.bind(username: "alice")
+        #expect(chat.send("早上好", timetable: Timetable()))
+        await chat.waitForIdle()
+
+        #expect(!chat.sending)
+        #expect(chat.streamingText == nil)
+        #expect(chat.lastEnding?.state == "final")
+        #expect(chat.messages.map(\.text) == ["早上好", "碧琪收到啦"])
+
+        let reopened = PinkieDirectChat(file: file)
+        reopened.bind(username: "alice")
+        #expect(reopened.messages.count == 2)
+        reopened.bind(username: "bob")
+        #expect(reopened.messages.isEmpty)
+
+        chat.reset()
+        #expect(chat.messages.isEmpty)
+    }
+
+    @Test func systemPromptIncludesTodayAndTomorrowTimetable() throws {
+        let timetable = Timetable(
+            semesterStart: "2026-09-07",
+            slots: [
+                TimeSlot(number: 1, start: "08:00", end: "08:45"),
+                TimeSlot(number: 2, start: "08:55", end: "09:40"),
+                TimeSlot(number: 3, start: "10:00", end: "10:45"),
+            ],
+            courses: [
+                Course(id: "c1", name: "高等数学", teacher: "王老师", room: "一教101", day: 1, from: 1, to: 2, weeks: [1]),
+                Course(id: "c2", name: "大学英语", teacher: "李老师", room: "外语楼203", day: 2, from: 3, to: 3, weeks: [1]),
+            ],
+            remindBefore: 15)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 9, day: 7, hour: 7, minute: 40)))
+        let prompt = buildDirectSystemPrompt(timetable: timetable, now: now, calendar: cal)
+        #expect(prompt.contains("第1周"))
+        #expect(prompt.contains("课前 15 分钟本地提醒"))
+        #expect(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
+        #expect(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
+    }
+}

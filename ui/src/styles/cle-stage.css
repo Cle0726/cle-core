@@ -106,8 +106,33 @@
   )
   .pinkie-process:not([data-live="1"]):not([data-cle-run]):not(:has(.pinkie-process__rows > *)):not(
     :has(.pinkie-thinking)
-  ):not([data-pinkie-has-thinking="1"]) {
+  ):not([data-pinkie-rows]):not([data-pinkie-has-thinking="1"]) {
   display: none;
+}
+
+/* 做完收起的过程留一行，要看得出点得开 */
+:where(
+    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+  )
+  .pinkie-process:not([open]):not([data-live="1"])
+  > .pinkie-process__summary {
+  cursor: pointer;
+}
+
+:where(
+    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+  )
+  .pinkie-process:not([open]):not([data-live="1"])
+  > .pinkie-process__summary::after {
+  content: "";
+  display: block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 0;
+  border-right: 1.6px solid var(--cle-mute);
+  border-bottom: 1.6px solid var(--cle-mute);
+  transform: rotate(-45deg);
 }
 
 :where(

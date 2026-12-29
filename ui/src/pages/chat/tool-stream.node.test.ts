@@ -320,6 +320,34 @@ describe("app-tool-stream fallback lifecycle handling", () => {
     vi.useRealTimers();
   });
 
+  it("marks a failed file change while the run is still live", () => {
+    useToolStreamFakeTimers();
+    const host = createHost({ chatRunId: "run-1" });
+    for (const [seq, toolCallId, name] of [
+      [1, "call_edit", "edit"],
+      [3, "call_exec", "exec"],
+    ] as const) {
+      handleAgentEvent(
+        host,
+        agentEvent("run-1", seq, "tool", { phase: "start", name, toolCallId }),
+      );
+      handleAgentEvent(
+        host,
+        agentEvent("run-1", seq + 1, "tool", {
+          phase: "result",
+          name,
+          toolCallId,
+          result: { content: [{ type: "text", text: "nope" }] },
+          isError: true,
+        }),
+      );
+    }
+
+    expect(host.toolStreamById.get("call_edit")?.isError).toBe(true);
+    expect(host.toolStreamById.get("call_exec")?.isError).toBeUndefined();
+    vi.useRealTimers();
+  });
+
   it("asks the host to re-render after a tool stream sync lands", () => {
     useToolStreamFakeTimers();
     const requestUpdate = vi.fn();

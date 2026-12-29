@@ -1,6 +1,8 @@
 // Control UI message-actions helpers: pure rules shared by the chat action layer.
 // Extracted from the Pinkie message-actions injection; no DOM, no CSS, no globals.
 
+import { historyCandidates } from "../../lib/chat/history-dom-index.ts";
+
 export type MessageActionRating = "up" | "down";
 
 export type MessageActionHistoryItem = {
@@ -56,19 +58,7 @@ export function matchHistoryItem(
   if (!domId.startsWith("msg:") || !Array.isArray(history)) {
     return null;
   }
-  const candidates = (history as MessageActionHistoryItem[]).filter((item) => {
-    const direct = [item?.id, item?.messageId].filter(
-      (value): value is string => typeof value === "string" && Boolean(value),
-    );
-    if (direct.length) {
-      return direct.some((value) => domId === "msg:" + value);
-    }
-    if (typeof item?.timestamp !== "number") {
-      return false;
-    }
-    const prefix = `msg:${String(item.role || "unknown")}:${item.timestamp}:`;
-    return domId.startsWith(prefix) && /^\d+$/.test(domId.slice(prefix.length));
-  });
+  const candidates = historyCandidates(history as MessageActionHistoryItem[], domId);
   if (candidates.length === 1) {
     return candidates[0] ?? null;
   }

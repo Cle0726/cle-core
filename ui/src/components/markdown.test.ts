@@ -681,6 +681,44 @@ PY
       expect(links[0]?.dataset.fileLine).toBe("42");
     });
 
+    it("shortens absolute path labels to the file name only when asked", () => {
+      const text = "已保存到 /Users/cle/文档/月度总结.pdf，另见 C:\\Users\\Cle\\桌面\\周报.docx。";
+      const short = htmlFragment(
+        toSanitizedMarkdownHtml(text, { fileLinks: true, shortFileLinks: true }),
+      );
+      const links = [...short.querySelectorAll<HTMLButtonElement>("button.markdown-file-link")];
+      expect(links.map((link) => [link.textContent, link.dataset.filePath, link.title])).toEqual([
+        ["月度总结.pdf", "/Users/cle/文档/月度总结.pdf", "/Users/cle/文档/月度总结.pdf"],
+        ["周报.docx", "C:\\Users\\Cle\\桌面\\周报.docx", "C:\\Users\\Cle\\桌面\\周报.docx"],
+      ]);
+      expect(links.every((link) => link.dataset.fileShort === "1")).toBe(true);
+
+      const hidden = htmlFragment(
+        toSanitizedMarkdownHtml("见 C:\\Users\\Cle\\.openclaw\\记录_1_.txt 吧", {
+          fileLinks: true,
+          shortFileLinks: true,
+        }),
+      );
+      expect(
+        hidden.querySelector<HTMLButtonElement>("button.markdown-file-link")?.dataset.filePath,
+      ).toBe("C:\\Users\\Cle\\.openclaw\\记录_1_.txt");
+
+      const full = htmlFragment(toSanitizedMarkdownHtml(text, { fileLinks: true }));
+      expect(full.querySelector("button.markdown-file-link")?.textContent).toBe(
+        "/Users/cle/文档/月度总结.pdf",
+      );
+    });
+
+    it("marks long bare URLs so chat can show them on one short line", () => {
+      const url = "https://github.com/example/repository/pull/1234567/files#diff-0123456789";
+      const fragment = htmlFragment(toSanitizedMarkdownHtml(`见 ${url} 和 [改动](${url})`));
+      const [bare, named] = [...fragment.querySelectorAll("a")];
+      expect(bare?.classList.contains("markdown-bare-url")).toBe(true);
+      expect(bare?.textContent).toBe(url);
+      expect(bare?.title).toBe(url);
+      expect(named?.classList.contains("markdown-bare-url")).toBe(false);
+    });
+
     it("links inline-code paths and conservative bare filenames", () => {
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("`src/lib/foo.ts` `navigation.ts` `foo.bar()` `notes.xyz123`", {

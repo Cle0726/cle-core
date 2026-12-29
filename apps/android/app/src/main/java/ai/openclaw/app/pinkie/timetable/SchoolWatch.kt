@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 data class SchoolStatus(
@@ -41,6 +42,8 @@ data class SchoolStatus(
   val checkedAt: Long = 0L,
   val checking: Boolean = false,
   val lostSignIn: Boolean = false,
+  /** The school's page reads differently now and waits for the user to look. */
+  val changed: Boolean = false,
 )
 
 /**
@@ -57,50 +60,83 @@ class SchoolWatch(
     const val CHANNEL_ID = "pinkie.school"
     const val TAG = "school"
     const val VISIT_MS = 90_000L
+
+    /** A page the model reads takes longer. */
+    const val MODEL_VISIT_MS = 150_000L
     const val FRESH_MS = 5 * 60_000L
     const val MANY = 4
+
+    /** After the model did not answer, a look by itself leaves it alone this long. */
+    const val REST_MS = 6 * 60 * 60_000L
+    const val STALE_MS = 30 * 60_000L
   }
 
-  private enum class Visit { Read, SignIn, Nothing }
+  private enum class Visit { Read, Same, SignIn, Nothing }
 
   private val busy = Mutex()
-  private val _status = MutableStateFlow(SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn))
+  private val _status = MutableStateFlow(SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn, changed = memory.changed))
   val status: StateFlow<SchoolStatus> = _status.asStateFlow()
 
   /** After an import by hand: everything there is known to the user, and watching begins. */
   fun begin(
     school: LastSchool,
     notices: List<String>,
+    table: String? = null,
   ) {
     memory.last = school
     memory.untold(notices)
+    table?.let(memory::read)
+    app.getSystemService(NotificationManager::class.java).cancel(TAG, "changed".hashCode())
     settle(read = true)
     SchoolWatchJob.keep(app)
   }
 
+  /** The user looked at the change and kept the old classes. */
+  fun dismissChange() {
+    memory.forgetChange()
+    settle(read = false)
+  }
+
+  /** Opening the app looks at once when the last look is old. */
+  fun catchUp() {
+    if (memory.last != null && System.currentTimeMillis() - memory.checkedAt > STALE_MS) SchoolWatchJob.now(app)
+  }
+
+  /** When this week's classes are over: what next week brings, once a week. */
+  fun weekAhead(now: LocalDateTime = LocalDateTime.now()) {
+    val ahead = store.state.value.weekAhead(now.toLocalDate(), memory.moves, memory.exams) ?: return
+    if (!ahead.due(now, memory.weekSent)) return
+    if (show("week".hashCode(), ahead.title, ahead.text)) memory.told(ahead.week)
+  }
+
   suspend fun check(now: Boolean = false) {
-    val last = memory.last ?: return
+    val last = memory.last ?: return weekAhead()
     if (!busy.tryLock()) return
     try {
-      if (!now && System.currentTimeMillis() - memory.checkedAt < FRESH_MS) return
+      if (!now && System.currentTimeMillis() - memory.checkedAt < FRESH_MS) return weekAhead()
       _status.value = _status.value.copy(checking = true)
       val old = store.state.value
       val answers = last.answers.toMutableMap()
       var notices = emptyList<String>()
-      val visit = withContext(Dispatchers.Main) { withTimeoutOrNull(VISIT_MS) { visit(last, old.school, answers) { notices = it } } } ?: Visit.Nothing
+      val visit = withContext(Dispatchers.Main) { withTimeoutOrNull(if (last.script == "PINKIE-any.js") MODEL_VISIT_MS else VISIT_MS) { visit(last, old.school, answers) { notices = it } } } ?: Visit.Nothing
       when (visit) {
         Visit.Read -> {
           val changes = changesBetween(old, store.state.value, LocalDate.now())
+          remember(changes)
           settle(read = true)
           tell(changes, memory.untold(notices))
         }
+        Visit.Same -> {
+          settle(read = true)
+          tell(emptyList(), memory.untold(notices))
+        }
         Visit.SignIn -> {
-          if (!memory.lostSignIn) show("signin".hashCode(), "教务系统要重新登录", "登录后课表继续自动更新")
-          memory.signInLost()
+          if (memory.signInLost()) show("signin".hashCode(), "教务系统要重新登录", "登录后课表继续自动更新")
           settle(read = false)
         }
         Visit.Nothing -> settle(read = false)
       }
+      weekAhead()
     } finally {
       _status.value = _status.value.copy(checking = false)
       busy.unlock()
@@ -109,7 +145,34 @@ class SchoolWatch(
 
   private fun settle(read: Boolean) {
     if (read) memory.checked(System.currentTimeMillis())
-    _status.value = SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn)
+    _status.value = SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn, changed = memory.changed)
+  }
+
+  private fun remember(changes: List<LessonChange>) =
+    memory.moved(
+      changes.mapNotNull { change -> (change.after ?: change.before)?.let { Move(it.date.toString(), "${change.title} ${change.text}") } },
+      LocalDate.now().toString(),
+    )
+
+  /** The model read a page that changed; the saved classes stay until the user has looked. */
+  private fun consider(
+    old: Timetable,
+    print: String,
+    proposed: Timetable,
+  ) {
+    fun classes(table: Timetable): Set<List<Any?>> {
+      val school = table.courses.filterNot { it.mine }
+      return school
+        .map { listOf(it.name, it.day, it.from, it.to, it.start, it.weeks, it.room) }
+        .toSet()
+    }
+    if (classes(old) == classes(proposed)) return memory.read(print)
+    val changes = changesBetween(old, proposed, LocalDate.now())
+    remember(changes)
+    if (memory.differs(print)) {
+      val what = changes.take(MANY).joinToString("\n") { "${it.title} ${it.text}" }
+      show("changed".hashCode(), "课表有变动，打开核对", what.ifBlank { "学校的课表和手机里的不一样了" })
+    }
   }
 
   private suspend fun visit(
@@ -122,10 +185,34 @@ class SchoolWatch(
     val adapter = scripts.schools().firstNotNullOfOrNull { one -> one.adapters.firstOrNull { it.script == last.script } } ?: return Visit.Nothing
     val page = SchoolPage(app)
     val signIn = SchoolVisit(memory)
-    val importing = TimetableImport(school, store, answers) { page.view.evaluateJavascript(it, null) }
     val ended = CompletableDeferred<Visit>()
-    // The script for any page of the system need not be at the page the user was on.
-    var there = last.page.isBlank() || adapter.readsAnywhere
+    val reading = MainScope()
+    val old = store.state.value
+    val watch =
+      object : TableWatch {
+        override fun skip(table: String): Boolean {
+          if (memory.knows(table)) return ended.complete(Visit.Same).let { true }
+          if (System.currentTimeMillis() - memory.failedAt < REST_MS) return ended.complete(Visit.Nothing).let { true }
+          return false
+        }
+
+        override fun failed() {
+          memory.failed(System.currentTimeMillis())
+          ended.complete(Visit.Nothing)
+        }
+
+        override fun proposed(
+          table: String,
+          timetable: Timetable,
+        ) {
+          consider(old, table, timetable)
+          ended.complete(Visit.Same)
+        }
+      }
+    val model = if (adapter.readsByModel) TableReading.model(app, reading) else null
+    val importing = TimetableImport(school, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
+    // The script for any page of the system need not be at the page the user was on; a page read by the model does.
+    var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
@@ -137,6 +224,7 @@ class SchoolWatch(
         signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
         when (pageSays(message)) {
           "form" -> if (signIn.stuck) ended.complete(Visit.SignIn)
+          "qr" -> ended.complete(Visit.SignIn)
           "clear" ->
             if (there) {
               importing.begin(TimetableImport.Asking.Nothing)
@@ -151,6 +239,7 @@ class SchoolWatch(
       page.go(last.address)
       return withWatch(importing, ended)
     } finally {
+      reading.cancel()
       onNotices(importing.notices)
       page.trust(false)
       page.view.stopLoading()
@@ -196,8 +285,8 @@ class SchoolWatch(
     id: Int,
     title: String,
     text: String,
-  ) {
-    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+  ): Boolean {
+    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
     val manager = app.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "调课和学校通知", NotificationManager.IMPORTANCE_HIGH))
     manager.notify(
@@ -215,6 +304,7 @@ class SchoolWatch(
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .build(),
     )
+    return true
   }
 }
 

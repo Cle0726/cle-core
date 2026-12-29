@@ -148,5 +148,7 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     agentRuntime?: GatewayAgentRuntime;
     thinkingLevel?: string;
     thinkingLevels?: GatewayThinkingLevelOption[];
+    /** Set while the session is busy: where a patched thinking level starts. */
+    liveThinking?: "next-step" | "next-turn";
   };
 };

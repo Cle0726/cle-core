@@ -306,7 +306,10 @@ describe("createNodesTool screen_record duration guardrails", () => {
       "ZmFrZQ==",
     );
     expect(result).toEqual({
-      content: [{ type: "text", text: "FILE:/tmp/screen-snapshot.png" }],
+      content: [
+        { type: "text", text: "FILE:/tmp/screen-snapshot.png" },
+        { type: "text", text: expect.stringContaining("Not sent to the chat") },
+      ],
       details: {
         path: "/tmp/screen-snapshot.png",
         format: "png",
@@ -314,6 +317,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
         width: 1920,
         height: 1080,
         media: {
+          outbound: false,
           mediaUrl: "/tmp/screen-snapshot.png",
         },
       },
@@ -370,6 +374,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
         },
       ],
       media: {
+        outbound: false,
         mediaUrls: ["/tmp/camera-front.jpg"],
       },
     });
@@ -425,6 +430,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
         },
       ],
       media: {
+        outbound: false,
         mediaUrls: ["/tmp/photo-1.jpg", "/tmp/photo-2.jpg"],
       },
     });

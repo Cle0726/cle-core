@@ -75,6 +75,7 @@ import {
   resolveCollapsedToolDetail,
   shouldToggleSelectableDisclosure,
 } from "./chat-tool-cards.ts";
+import { renderToolDiffStat, toolCardDiff } from "./chat-tool-diff.ts";
 import { checkpointHitFor, renderCheckpointButton } from "./checkpoint-view.ts";
 import { renderNativeAssistantActions } from "./message-actions-view.ts";
 
@@ -109,6 +110,11 @@ type ChatTimestampDisplay = {
   dateTime: string;
 };
 
+// Every repaint formats the time under every message, and toLocaleString builds a
+// formatter per call. The text only depends on these three, so keep it.
+const chatTimestampCache = new Map<string, ChatTimestampDisplay>();
+const CHAT_TIMESTAMP_CACHE_LIMIT = 2_000;
+
 export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampDisplay {
   const date = new Date(timestamp);
   if (!Number.isFinite(date.getTime())) {
@@ -120,7 +126,15 @@ export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampD
   }
 
   const hourCycle = resolveUiHourCycleOptions();
-  return {
+  const key = `${timestamp}|${date.getTimezoneOffset()}|${JSON.stringify(hourCycle)}`;
+  const cached = chatTimestampCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  if (chatTimestampCache.size >= CHAT_TIMESTAMP_CACHE_LIMIT) {
+    chatTimestampCache.clear();
+  }
+  const display = {
     label: date.toLocaleString([], {
       ...hourCycle,
       month: "short",
@@ -142,6 +156,8 @@ export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampD
     }),
     dateTime: date.toISOString(),
   };
+  chatTimestampCache.set(key, display);
+  return display;
 }
 
 function renderChatTimestamp(timestamp: number, interactive = false) {
@@ -2072,7 +2088,10 @@ function renderAssistantAttachments(
           });
         }
         return html`
-          <div class="chat-assistant-attachment-card" data-pk-attachment-path=${attachment.url}>
+          <div
+            class="chat-assistant-attachment-card pinkie-link-file"
+            data-pk-attachment-path=${attachment.url}
+          >
             <span class="chat-assistant-attachment-card__icon">${icons.paperclip}</span>
             <a
               class="chat-assistant-attachment-card__link"
@@ -2578,6 +2597,7 @@ export function renderGroupedMessage(
   const markdownRenderOptions: MarkdownRenderOptions = {
     codeBlockChrome: role === "user" ? "none" : "copy",
     fileLinks: true,
+    shortFileLinks: role !== "user",
   };
 
   // Detect pure-JSON messages and render as collapsible block
@@ -2715,6 +2735,9 @@ export function renderGroupedMessage(
                   : toolPreview
                     ? html`<span class="chat-tool-msg-summary__preview">${toolPreview}</span>`
                     : nothing}
+                ${renderToolDiffStat(
+                  singleToolCard && !toolMessageHasError ? toolCardDiff(singleToolCard) : null,
+                )}
               </button>
               ${toolMessageExpanded
                 ? html`

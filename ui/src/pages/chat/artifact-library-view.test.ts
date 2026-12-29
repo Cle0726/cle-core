@@ -35,6 +35,14 @@ function pressEscape(target: HTMLElement, isComposing = false) {
   return event;
 }
 
+it("does not promise that every edited file will appear in the delivery library", async () => {
+  const { page } = openLibrary();
+  await vi.waitFor(() => {
+    expect(page.querySelector(".pinkie-art-empty")?.textContent).toBe("还没有作品");
+  });
+  expect(page.querySelector(".pinkie-art-note")).toBeNull();
+});
+
 describe("artifact library Escape handling", () => {
   it("lets the search input handle Escape during IME composition", () => {
     const { api, page, search } = openLibrary();

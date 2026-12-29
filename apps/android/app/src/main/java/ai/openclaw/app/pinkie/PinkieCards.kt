@@ -92,13 +92,21 @@ class PinkieCards(
   // Answered from this phone. A list that was already on its way must not bring one back.
   private val answered = ConcurrentHashMap.newKeySet<String>()
 
+  internal var filterNotice: (PinkieCard) -> PinkieCard? = { it }
+
   suspend fun refresh() {
-    _waiting.value = json.decodeFromString<Listed>(call("pinkie.cards.list", "{}")).cards.filter { it.isWaiting && it.id !in answered }
+    _waiting.value =
+      json
+        .decodeFromString<Listed>(call("pinkie.cards.list", "{}"))
+        .cards
+        .filter { it.isWaiting && it.id !in answered }
+        .mapNotNull { if (it.isNotice) filterNotice(it) else it }
   }
 
   // Forget the display, not the setting on the host. An old response must not cross devices.
   @Synchronized
   fun invalidateTrust() {
+    _waiting.value = emptyList()
     trustEpoch++
     _fullTrust.value = null
   }
@@ -131,11 +139,34 @@ class PinkieCards(
     }
   }
 
+  @Volatile private var localBriefing: PhoneBriefing? = null
+
+  internal fun bindBriefing(local: PhoneBriefing) {
+    localBriefing = local
+    _briefing.value = local.enabled
+  }
+
+  internal fun localStatus(
+    local: PhoneBriefing,
+    on: Boolean,
+  ) {
+    if (localBriefing === local) _briefing.value = on
+  }
+
   suspend fun refreshBriefing() {
+    localBriefing?.let {
+      localStatus(it, it.enabled)
+      return
+    }
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.status", "{}")).enabled
   }
 
   suspend fun setBriefing(on: Boolean) {
+    localBriefing?.let {
+      it.set(on)
+      localStatus(it, on)
+      return
+    }
     _briefing.value = json.decodeFromString<Briefing>(call("pinkie.briefing.set", buildJsonObject { put("enabled", on) }.toString())).enabled
   }
 

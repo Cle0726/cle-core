@@ -47,6 +47,20 @@ struct ShareInbox: Sendable {
         }
     }
 
+    /// One text-only share per model call. Never join links from separate shares.
+    func takeText() -> String? {
+        let files = FileManager.default
+        let waiting = (try? files.contentsOfDirectory(atPath: self.folder.path)) ?? []
+        for name in waiting.filter({ !$0.hasPrefix(".") }).sorted() {
+            let share = self.folder.appending(path: name)
+            guard !files.fileExists(atPath: share.appending(path: "0.jpg").path),
+                  let text = try? String(contentsOf: share.appending(path: "text"), encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            do { try files.removeItem(at: share); return text } catch { continue }
+        }
+        return nil
+    }
+
     /// Everything waiting, oldest first, as one draft. What is taken is gone from the folder.
     func take() -> Draft {
         let files = FileManager.default

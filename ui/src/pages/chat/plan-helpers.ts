@@ -104,6 +104,8 @@ type PlanGatewayEvent = {
   stream?: string;
   name?: string;
   toolName?: string;
+  /** Gateway agent events carry the tool name here, not on the payload. */
+  data?: { name?: unknown; toolName?: unknown } | null;
 };
 
 /** True for gateway events that should trigger a plan refresh. */
@@ -111,7 +113,10 @@ export function isPlanGatewayEvent(payload: PlanGatewayEvent): boolean {
   if (payload.event === "chat" && ["final", "error", "aborted"].includes(payload.state ?? "")) {
     return true;
   }
-  return (
-    payload.stream === "tool" && /plan_update/.test(String(payload.name ?? payload.toolName ?? ""))
-  );
+  if (payload.stream !== "tool") {
+    return false;
+  }
+  const tool =
+    payload.data?.name ?? payload.data?.toolName ?? payload.name ?? payload.toolName ?? "";
+  return /plan_update/.test(String(tool));
 }

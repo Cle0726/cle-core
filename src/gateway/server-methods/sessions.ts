@@ -144,6 +144,7 @@ import {
   resolveVisibleActiveSessionRunState,
 } from "./session-active-runs.js";
 import { emitSessionsChanged } from "./session-change-event.js";
+import { applyPatchedThinkingToActiveRun } from "./sessions-live-thinking.js";
 import type {
   GatewayClient,
   GatewayRequestContext,
@@ -2165,6 +2166,25 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       entry: applied.entry,
       modelCatalog: patchModelCatalog,
     });
+    const liveThinking =
+      "thinkingLevel" in p
+        ? applyPatchedThinkingToActiveRun({
+            sessionKey: target.canonicalKey ?? key,
+            sessionId: applied.entry.sessionId,
+            level: thinkingProjection.effectiveThinkingLevel,
+            selection: resolved,
+            modelPatched: "model" in p,
+            hasRun:
+              replyRunRegistry.isActive(canonicalKey) ||
+              hasVisibleActiveSessionRun({
+                context,
+                requestedKey: key,
+                canonicalKey,
+                sessionId: applied.entry.sessionId,
+                defaultAgentId: resolveDefaultAgentId(cfg),
+              }),
+          })
+        : undefined;
     const resolvedThinkingMetadata =
       patchModelCatalog === undefined
         ? {}
@@ -2182,6 +2202,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         model: resolvedDisplayModel.model,
         agentRuntime: thinkingProjection.agentRuntime,
         ...resolvedThinkingMetadata,
+        ...(liveThinking ? { liveThinking } : {}),
       },
     };
     respond(true, result, undefined);

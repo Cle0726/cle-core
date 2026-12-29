@@ -28,6 +28,7 @@ struct PinkieCard: Codable, Equatable, Identifiable, Sendable {
     var multiSelect: Bool?
     var state: String?
     var session: String?
+    var at: Int64? = nil
 
     var what: Kind {
         switch self.kind {
@@ -60,6 +61,7 @@ final class PinkieCards {
     @ObservationIgnored private var trustEpoch = 0
     /// The daily morning and evening report. Nil until the computer has said.
     private(set) var briefing: Bool?
+    @ObservationIgnored weak var todos: PhoneTodos?
     private let request: PinkieRequest
     @ObservationIgnored private var pushedTimetable: Timetable?
     @ObservationIgnored private var hadClasses = false
@@ -70,8 +72,11 @@ final class PinkieCards {
 
     func refresh() async throws {
         struct Listed: Decodable { var cards: [PinkieCard] }
+        let epoch = self.trustEpoch
         let data = try await self.request("pinkie.cards.list", "{}", 20)
-        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.filter { ($0.state ?? "waiting") == "waiting" && !self.answered.contains($0.id) }
+        let delivered = self.todos == nil ? Set<String>() : await TodoNotifications.delivered()
+        guard epoch == self.trustEpoch else { return }
+        let cards = try JSONDecoder().decode(Listed.self, from: data).cards.compactMap { TodoNotifications.filter($0, items: self.todos?.items ?? [], delivered: delivered) }.filter { ($0.state ?? "waiting") == "waiting" && !self.answered.contains($0.id) }
         if cards != self.waiting { self.waiting = cards }
         try await self.refreshCommands()
     }
@@ -101,9 +106,19 @@ final class PinkieCards {
         if let wanted, current != wanted { throw PinkieProblem(text: "电脑没有应用这次更改，请重试。") }
     }
 
-    func refreshBriefing() async throws { self.briefing = try await self.briefing("status", "{}") }
+    @ObservationIgnored weak var localBriefing: PhoneBriefing?
 
-    func setBriefing(_ on: Bool) async throws { self.briefing = try await self.briefing("set", jsonText(["enabled": on])) }
+    func localStatus(_ on: Bool) { self.briefing = on }
+
+    func refreshBriefing() async throws {
+        if let localBriefing { self.briefing = localBriefing.enabled; return }
+        self.briefing = try await self.briefing("status", "{}")
+    }
+
+    func setBriefing(_ on: Bool) async throws {
+        if let localBriefing { try localBriefing.set(on); return }
+        self.briefing = try await self.briefing("set", jsonText(["enabled": on]))
+    }
 
     private func briefing(_ method: String, _ params: String) async throws -> Bool {
         struct Reply: Decodable { var enabled: Bool }
@@ -120,7 +135,7 @@ final class PinkieCards {
         self.commands = []
         self.trustEpoch += 1
         self.fullTrust = nil
-        self.briefing = nil
+        self.briefing = self.localBriefing?.enabled
         self.pushedTimetable = nil
     }
 

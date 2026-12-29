@@ -47,6 +47,18 @@ describe("read tool", () => {
     decodeWindowsTextFileBufferMock.mockReset();
   });
 
+  it("describes a binary file instead of decoding it into mojibake", async () => {
+    const dir = tempDirs.make("openclaw-read-binary-");
+    const file = path.join(dir, "report.docx");
+    await fs.writeFile(file, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x9c, 0xed]));
+    const tool = createReadToolDefinition(dir);
+
+    const result = await tool.execute("call-1", { path: file }, undefined, undefined, {} as never);
+
+    expect(textContent(result)).toContain("Binary file");
+    expect(decodeWindowsTextFileBufferMock).not.toHaveBeenCalled();
+  });
+
   it("reads managed inbound media refs as image files", async () => {
     const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-read-media-"));
     const mediaId = `read-tool-${Date.now()}-${Math.random().toString(36).slice(2)}.png`;

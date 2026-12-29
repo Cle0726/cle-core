@@ -1,6 +1,6 @@
 import Foundation
 
-/// What signin.js tells about the page: "form", "clear" or "signin".
+/// What signin.js tells about the page: "form", "qr", "clear" or "signin".
 func pageSays(_ message: String) -> String? { ((try? JSONSerialization.jsonObject(with: Data(message.utf8))) as? [String: Any])?["action"] as? String }
 
 /// What the user signed in to a school's site with. `works` is false from an attempt until the school lets them in.
@@ -34,6 +34,16 @@ final class SchoolMemory {
         var told: [String] = []
         var checkedAt: Date?
         var lostSignIn = false
+        /// Fingerprints of timetable pages already read.
+        var tables: [String]?
+        /// A page that reads differently from the saved classes and waits for the user.
+        var changed: String?
+        var failedAt: Date?
+        /// The last week the user was told about, and the one the system holds a reminder for.
+        var weekSent: String?
+        var weekPlanned: String?
+        var moves: [Move]?
+        var exams: [String]?
     }
 
     private let write: (Data) -> Void
@@ -78,8 +88,68 @@ final class SchoolMemory {
     func untold(_ texts: [String]) -> [String] {
         var seen = Set(self.kept.told)
         let new = texts.filter { seen.insert($0).inserted }
-        if !new.isEmpty { self.kept.told = (self.kept.told + new).suffix(100) }
+        if !new.isEmpty {
+            var next = self.kept
+            next.told = (next.told + new).suffix(100)
+            next.exams = ((next.exams ?? []) + new.filter { $0.contains("考试") }).suffix(10)
+            self.kept = next
+        }
         return new
+    }
+
+    /// True the first time since the school last let us in: the one time to tell the user.
+    func signInLost() -> Bool {
+        let first = !self.lostSignIn
+        self.lostSignIn = true
+        return first
+    }
+
+    #if DEBUG
+    func forget() { self.kept = Remembered() }
+    #endif
+
+    var changed: Bool { self.kept.changed != nil }
+
+    func knows(_ table: String) -> Bool { self.kept.tables?.contains(table) == true || table == self.kept.changed }
+
+    /// The user saw or saved this page, or it says what is saved already.
+    func read(_ table: String) {
+        var next = self.kept
+        next.tables = ((next.tables ?? []).filter { $0 != table } + [table]).suffix(6)
+        next.changed = nil
+        self.kept = next
+    }
+
+    func forgetChange() { if let changed = self.kept.changed { self.read(changed) } }
+
+    /// True the first time for this page: the one time to tell the user.
+    func differs(_ table: String) -> Bool {
+        let first = self.kept.changed == nil
+        self.kept.changed = table
+        return first
+    }
+
+    var failedAt: Date? {
+        get { self.kept.failedAt }
+        set { self.kept.failedAt = newValue }
+    }
+
+    var weekSent: String {
+        get { self.kept.weekSent ?? "" }
+        set { self.kept.weekSent = newValue }
+    }
+
+    var weekPlanned: String? {
+        get { self.kept.weekPlanned }
+        set { if self.kept.weekPlanned != newValue { self.kept.weekPlanned = newValue } }
+    }
+
+    var moves: [Move] { self.kept.moves ?? [] }
+    var exams: [String] { self.kept.exams ?? [] }
+
+    func moved(_ moves: [Move], today: String) {
+        var seen = Set<Move>()
+        self.kept.moves = (self.moves + moves).filter { $0.date >= today && seen.insert($0).inserted }.suffix(40)
     }
 
     subscript(origin: String) -> SchoolSignIn? {

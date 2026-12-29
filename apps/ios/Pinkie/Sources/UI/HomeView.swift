@@ -24,10 +24,12 @@ struct HomeView: View {
     @State private var expandedSince: Int64 = 0
     @State private var takeOnOpen = false
     @State private var arrived = false
+    @State private var preferPhoneChat = false
     @Environment(TimetableStore.self) private var timetable
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var connected: Bool { self.model.connection == .on }
+    private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
     private var watching: Bool { self.phase == .active && !self.full && !self.plans && self.sheet == nil && self.card == nil }
 
     var body: some View {
@@ -72,6 +74,9 @@ struct HomeView: View {
             .animation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87), value: activeDesk)
             .sensoryFeedback(.selection, trigger: self.expandedSince)
         }
+        .onChange(of: self.connected) { _, isConnected in
+            if isConnected { self.preferPhoneChat = false }
+        }
         .onChange(of: self.model.live.state.since) { _, now in
             if now == 0 {
                 self.hiddenSince = 0
@@ -92,16 +97,32 @@ struct HomeView: View {
             }
         }) { sheet in
             switch sheet {
-            case .chats: ChatsSheet(model: self.model) { self.sheet = nil }.presentationDetents([.medium, .large])
+            case .chats:
+                ChatsSheet(model: self.model, directMode: self.directMode, onComputers: {
+                    self.sheet = nil
+                    self.onComputers()
+                }) { self.sheet = nil }.presentationDetents([.medium, .large])
             case .memory: MemorySheet(model: self.model) { self.sheet = nil }.presentationDetents([.fraction(0.76), .large])
             case .tasks, .works:
-                if let chat = self.model.chat {
+                if self.connected, let chat = self.model.chat {
                     PocketDesk(model: self.model, chat: chat, start: sheet == .tasks ? 0 : 1, onPick: self.pick, onTake: {
                         self.takeAfterSheet = true
                         self.sheet = nil
                     }, onReturn: { self.sheet = nil })
                     .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
                     .presentationDetents([.fraction(0.76), .large])
+                } else {
+                    PaneSheet(title: "工作台") {
+                        Text("连接电脑后，这里会显示电脑上的任务进度与生成的作品；现在可以直接在手机上和碧琪聊天或使用课表。")
+                            .font(.subheadline)
+                            .foregroundStyle(Glass.inkSoft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            self.sheet = nil
+                            self.onComputers()
+                        } label: { Text("连接电脑").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+                    }
+                    .presentationDetents([.medium])
                 }
             case .menu:
                 MenuSheet(model: self.model, onMemory: {
@@ -133,7 +154,7 @@ struct HomeView: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        .onChange(of: self.phase == .active && self.model.chat != nil, initial: true) { _, ready in if ready { self.takeShares() } }
+        .onChange(of: self.phase == .active && !self.model.directChat.sending, initial: true) { _, ready in if ready { self.takeShares() } }
         .task {
             await PinkieReminders.ask()
         }
@@ -148,13 +169,23 @@ struct HomeView: View {
 
     /// What other apps shared goes into the message being written, with whatever covered it out of the way.
     private func takeShares() {
-        guard let chat = self.model.chat, let draft = ShareInbox()?.take(), !draft.isEmpty else { return }
+        guard let inbox = ShareInbox(), !self.model.directChat.sending else { return }
+        let text = inbox.takeText()
+        let draft = text == nil && self.model.chat != nil ? inbox.take() : ShareInbox.Draft()
+        guard text != nil || !draft.isEmpty else { return }
         self.full = false
         self.takeOnOpen = false
         self.plans = false
         self.plansAfterMenu = false
         self.sheet = nil
         self.card = nil
+        if let text {
+            self.preferPhoneChat = true
+            self.model.directChat.send(text, timetable: self.timetable.timetable, shared: true)
+            return
+        }
+        guard let chat = self.model.chat else { return }
+        self.preferPhoneChat = false
         chat.input = joinLines(chat.input, draft.text)
         for (index, picture) in draft.pictures.enumerated() {
             chat.addImageAttachment(data: picture, fileName: "shared-\(index + 1).jpg", mimeType: "image/jpeg")
@@ -189,14 +220,64 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var conversation: some View {
-        if let chat = self.model.chat {
+        if self.directMode {
+            DirectChatPane(
+                direct: self.model.directChat,
+                timetable: self.timetable.timetable,
+                member: self.model.membership,
+                onPlans: { self.plans = true },
+                onTasks: { self.sheet = .tasks },
+                onWorks: { self.sheet = .works },
+                onMemory: { self.sheet = .memory },
+                onSchedule: { self.timetable.shown = true },
+                onComputers: { self.preferPhoneChat = false; self.onComputers() })
+        } else if let chat = self.model.chat {
             ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onTasks: { self.sheet = .tasks }, onWorks: { self.sheet = .works }, onChats: { self.sheet = .chats }, onMemory: { self.sheet = .memory }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+                .overlay(alignment: .top) {
+                    if !self.connected {
+                        Button {
+                            self.preferPhoneChat = true
+                        } label: {
+                            Text("电脑未在线 · 点此先用手机直连聊天")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Glass.ink)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .glass(.capsule)
+                        }
+                        .buttonStyle(Jelly())
+                        .padding(.top, 8)
+                    }
+                }
         } else {
-            ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
+            VStack(spacing: 14) {
+                ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                Button {
+                    self.preferPhoneChat = true
+                } label: {
+                    Text("先在手机上直接聊天")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Glass.ink)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glass(.capsule)
+                }
+                .buttonStyle(Jelly())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private var inkState: InkState {
+        if self.directMode {
+            let direct = self.model.directChat
+            return .choose(
+                pending: direct.sending,
+                operating: false,
+                controlled: false,
+                connected: true,
+                replying: direct.streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+        }
         let live = self.model.live.state
         let chat = self.model.chat
         let key = chat?.sessionKey ?? phoneMain(self.model.mainKey)
@@ -214,21 +295,27 @@ struct HomeView: View {
         HStack {
             RoundButton(icon: "line.3.horizontal", label: "菜单") { self.sheet = .menu }
             Spacer(minLength: 8)
-            let key = self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey)
+            let key = self.directMode ? "direct-phone" : (self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey))
+            let scope = self.directMode ? "手机直连" : chatScope(key)
+            let statusWord = self.connected ? "，电脑在线" : (self.directMode ? "，手机直连" : "，正在连接电脑")
             Button { self.sheet = .chats } label: {
                 SessionRibbon(
-                    cue: key, state: self.inkState, tool: self.model.chat?.pendingToolCalls.last?.name,
-                    event: self.model.chat?.lastRunEnding)
+                    cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
+                    event: self.directMode ? nil : self.model.chat?.lastRunEnding,
+                    directEnding: self.directMode ? self.model.directChat.lastEnding : nil,
+                    scope: scope)
                     .id(key)
                     .contentShape(.rect)
             }
-            .accessibilityLabel("Pinkie，" + chatScope(key) + (self.connected ? "，电脑在线" : "，正在连接电脑"))
+            .accessibilityLabel("Pinkie，" + scope + statusWord)
             .buttonStyle(Jelly(down: 0.96))
             .modifier(Landing(letter: self.letter))
-            .accessibilityValue(sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+            .accessibilityValue(self.directMode ? "手机直连对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
             .accessibilityHint("对话列表")
             Spacer(minLength: 8)
-            RoundButton(icon: "desktopcomputer", label: "看电脑") { self.full = true }.disabled(!self.connected).opacity(self.connected ? 1 : 0.5)
+            RoundButton(icon: "desktopcomputer", label: self.connected ? "看电脑" : "连电脑") {
+                if self.connected { self.full = true } else { self.onComputers() }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -240,15 +327,21 @@ private struct SessionRibbon: View {
     let state: InkState
     let tool: String?
     let event: OpenClawChatViewModel.RunEnding?
+    var directEnding: DirectRunEnding? = nil
+    var scope: String? = nil
     @State private var ending: InkState?
 
     var body: some View {
         RibbonTitle(
             cue: self.cue, state: self.state == .name ? self.ending ?? self.state : self.state,
-            scope: chatScope(self.cue), tool: self.tool)
+            scope: self.scope ?? chatScope(self.cue), tool: self.tool)
             .onChange(of: self.event) {
                 guard let event, event.session == self.cue, self.state == .name else { return }
                 self.ending = InkState.ending(event.state)
+            }
+            .onChange(of: self.directEnding) {
+                guard let directEnding, self.state == .name else { return }
+                self.ending = InkState.ending(directEnding.state)
             }
             .onChange(of: self.state) {
                 if self.state != .name { self.ending = nil }
@@ -291,6 +384,8 @@ private struct ChatsSheet: View {
     }
 
     let model: PinkieModel
+    var directMode = false
+    var onComputers: () -> Void = {}
     let onClose: () -> Void
     /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
     @State private var known: [OpenClawChatSessionEntry] = []
@@ -306,13 +401,21 @@ private struct ChatsSheet: View {
 
     var body: some View {
         PaneSheet(title: self.edit.map { String($0.title.prefix(24)) } ?? "对话") {
-            if let edit = self.edit { self.editor(edit) } else { self.list }
+            if self.directMode {
+                self.directList
+            } else if let edit = self.edit {
+                self.editor(edit)
+            } else {
+                self.list
+            }
         }
         .onAppear {
+            guard !self.directMode else { return }
             self.known = self.model.chat?.sessions ?? []
             self.model.chat?.refresh()
         }
         .task(id: self.words) {
+            guard !self.directMode else { return }
             self.found = []
             self.searching = false
             guard !self.words.isEmpty, let chat = self.model.chat else { return }
@@ -326,6 +429,25 @@ private struct ChatsSheet: View {
                 self.searching = false
             }
         }
+    }
+
+    @ViewBuilder private var directList: some View {
+        Row(title: "手机直连对话 · 无需电脑", selected: true) { self.onClose() }
+        Text("当前在手机上直接和碧琪聊天；连接电脑后可同步查看电脑上的历史对话。")
+            .font(.footnote)
+            .foregroundStyle(Glass.inkSoft)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        Button {
+            self.model.directChat.reset()
+            self.onClose()
+        } label: { Text("开始新对话").frame(maxWidth: .infinity) }
+            .buttonStyle(MainPill())
+            .disabled(self.model.directChat.sending)
+        Button {
+            self.onClose()
+            self.onComputers()
+        } label: { Text("连接电脑").frame(maxWidth: .infinity) }
+            .buttonStyle(QuietPill())
     }
 
     @ViewBuilder private var list: some View {

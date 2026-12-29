@@ -100,16 +100,22 @@ internal fun ComputersScreen(
           ComputerRow(computer = computer, label = if (current) "已连接" else "连接", enabled = !action.busy) { if (current) onConnected() else connect(computer) }
         }
         if (computers?.isEmpty() == true) {
-          Text("在电脑的 Pinkie 里登录同一个账号", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+          Text(
+            "在电脑的 Pinkie 里登录同一个账号后就能联动电脑；不连电脑也可以直接回主页聊天和使用课表。",
+            color = LocalGlass.current.inkSoft,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+          )
         }
         if (computers == null || action.busy) {
-          Text("正在连接电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+          Text("正在查找在线电脑…", color = LocalGlass.current.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
       }
       Problem(action.problem, modifier = Modifier.fillMaxWidth())
     }
     // At the bottom of the screen, where computers arriving in the list cannot push it.
-    if (onBack == null) {
+    if (onBack != null && !connection.isConnected) {
+      TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("先在手机上直接用") }
+    } else if (onBack == null) {
       TextButton(onClick = { action.run { app.pinkie.signOut() } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("退出登录") }
     }
   }

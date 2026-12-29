@@ -14,6 +14,8 @@ struct PinkieApp: App {
         // UI tests need not wait until the last look is old.
         if ProcessInfo.processInfo.arguments.contains("--look-now") { memory.checkedAt = nil }
         #endif
+        model.briefing.table = timetable
+        model.briefing.schedule()
         self._model = State(initialValue: model)
         self._watch = State(initialValue: SchoolWatch(store: timetable, memory: memory, reader: NoticeReader { try await model.ask($0, $1) }))
         self._timetable = State(initialValue: timetable)
@@ -28,6 +30,7 @@ struct PinkieApp: App {
             RootView(model: self.model)
                 .environment(self.timetable)
                 .environment(self.watch)
+                .onChange(of: self.timetable.timetable) { self.model.briefing.schedule() }
                 .onChange(of: self.phase) { _, phase in
                     switch phase {
                     case .active:
@@ -47,9 +50,12 @@ struct PinkieApp: App {
             await ClassReminders.schedule(timetable.timetable)
             await ClassReminders.finished()
             await PinkieReminders.look(model)
+            await model.briefing.schedule()
+            await TodoNotifications.schedule(model.todos.items)
             // The system gives about half a minute.
             await watch.check(within: 20)
             await ClassReminders.finished()
+            await PhoneUpdates.shared.notifyIfNew()
         }
     }
 }
@@ -64,7 +70,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if !self.timetable.shown, self.model.session != nil, !self.choosing, self.model.computerId != nil {
+            if !self.timetable.shown, self.model.session != nil, !self.choosing {
                 HomePaper()
             } else if self.model.session == nil, !self.timetable.shown {
                 AirMail()
@@ -79,15 +85,20 @@ struct RootView: View {
                 } else {
                     FirstLetter(returning: false) { self.read = true }
                 }
-            } else if self.choosing || self.model.computerId == nil {
-                ComputersView(model: self.model, letter: self.letter, onClose: self.model.computerId == nil ? nil : { self.choosing = false })
+            } else if self.choosing {
+                ComputersView(model: self.model, letter: self.letter, onClose: { self.choosing = false })
             } else {
                 HomeView(model: self.model, letter: self.letter) { self.choosing = true }
             }
         }
+        .modifier(UpdateReminder(allowed: self.model.session != nil))
         .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
+        .task(id: self.model.session?.deviceId) {
+            guard self.model.session != nil, self.model.computerId == nil else { return }
+            await self.model.autoConnectIfSingleOnline()
+        }
         .task(id: self.model.connection == .on ? self.timetable.timetable : nil) {
             guard self.model.connection == .on else { return }
             try? await self.model.cards.syncTimetable(self.timetable.timetable)
