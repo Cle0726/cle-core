@@ -103,8 +103,8 @@ describe("metre-backstage-boot", () => {
     try {
       vi.spyOn(band()!, "getBoundingClientRect").mockReturnValue(new DOMRect(860, 660, 28, 28));
       band()?.click();
-      const pop = document.querySelector<HTMLElement>(".pk-bs__pop")!;
-      expect(pop.style.bottom).toBe(`${window.innerHeight - 600 + 6}px`);
+      const details = pop()!;
+      expect(details.style.bottom).toBe(`${window.innerHeight - 600 + 6}px`);
     } finally {
       boot?.dispose();
     }

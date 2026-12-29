@@ -68,7 +68,9 @@ describe("K6 736-metre-stash boot stylesheet", () => {
   });
 
   it("keeps typed text clear of the Rest key, and the key clear of a second send key", () => {
-    const key = css.match(/> \.pk-stash \{[^}]*?right: var\(--pk-stash-right, (\d+)px\);[^}]*?width: (\d+)px;/);
+    const key = css.match(
+      /> \.pk-stash \{[^}]*?right: var\(--pk-stash-right, (\d+)px\);[^}]*?width: (\d+)px;/,
+    );
     const right = Number(key?.[1]);
     const clear = Number(key?.[2]) + 4;
     const inset = `var(--pk-stash-right, ${right}px) - ${clear}px)`;
