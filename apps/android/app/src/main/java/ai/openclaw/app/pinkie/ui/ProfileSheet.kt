@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DesktopProfile
 import ai.openclaw.app.pinkie.PhoneUsage
+import ai.openclaw.app.pinkie.caption
 import ai.openclaw.app.pinkie.formatTokenUsage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -324,6 +325,16 @@ private fun ProfileEditor(
 internal fun UsageCell(usage: PhoneUsage) {
   GlassGroup {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      usage.taskUsage?.let { task ->
+        Text("最近发起的手机任务", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft)
+        Text(task.caption(), style = MaterialTheme.typography.titleLarge)
+        if (task.parts.size > 1) {
+          task.parts.forEach { Text(it.caption(), style = MaterialTheme.typography.bodySmall) }
+        }
+        usage.today?.let { Text("今天 · " + it.caption(), style = MaterialTheme.typography.bodyMedium) }
+        usage.last7Days?.let { Text("近 7 天 · " + it.caption(), style = MaterialTheme.typography.bodyMedium) }
+        GroupLine()
+      }
       Text("手机对话 · 上一轮", style = MaterialTheme.typography.labelLarge, color = LocalGlass.current.inkSoft)
       Text("模型 ${usage.calls} 次  ·  工具 ${usage.tools} 次", style = MaterialTheme.typography.titleLarge)
       formatTokenUsage(usage)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -338,7 +349,7 @@ internal fun UsageCell(usage: PhoneUsage) {
         Text("近 ${r.turns} 轮共 ${r.calls} 次模型调用", style = MaterialTheme.typography.titleMedium)
         if (r.computerTurns > 0) Text("含电脑操作的 ${r.computerTurns} 轮共调用模型 ${r.computerCalls} 次")
       }
-      Text("仅统计手机独立对话，不含画面刷新。调用次数不是账单。", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
+      Text("不代表账号实际扣额", style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkSoft)
     }
   }
 }

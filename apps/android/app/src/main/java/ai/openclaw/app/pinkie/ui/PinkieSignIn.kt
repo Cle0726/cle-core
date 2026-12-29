@@ -257,7 +257,13 @@ internal fun SignInScreen(app: NodeApp) {
           }
         }
         Row(
-          modifier = Modifier.fillMaxWidth().offset(y = (-22).dp).heightIn(min = 48.dp),
+          // The sentence under the register key goes on its own slip: with the keyboard up it lies over the flowers.
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .offset(y = (-22).dp)
+              .heightIn(min = 48.dp)
+              .then(if (step == Step.Code) Modifier.background(sheetPaper(), Radii.paper).padding(start = Space.L, end = Space.S) else Modifier),
           horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically,
         ) {

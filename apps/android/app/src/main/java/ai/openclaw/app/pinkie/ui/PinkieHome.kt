@@ -260,22 +260,23 @@ internal fun HomeScreen(
               openCard = card
             },
             openedCard = openCard?.id,
+            // One line above the composer: the way to chat from the phone while the computer is away,
+            // otherwise where the week stands.
             notice = {
-              Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!connection.isConnected) {
-                  Text(
-                    "手机直连 ›",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LocalGlass.current.ink,
-                    modifier =
-                      Modifier
-                        .onPage(HomeTab.CHAT)
-                        .lift(CircleShape)
-                        .background(sheetPaper(), CircleShape)
-                        .clickable { preferPhoneChat = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                  )
-                }
+              if (!connection.isConnected) {
+                Text(
+                  "手机直连 ›",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = LocalGlass.current.ink,
+                  modifier =
+                    Modifier
+                      .onPage(HomeTab.CHAT)
+                      .lift(CircleShape)
+                      .background(sheetPaper(), CircleShape)
+                      .clickable { preferPhoneChat = true }
+                      .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+              } else {
                 member?.let { UsageNotice(it, behind) { from -> plans = from } }
               }
             },

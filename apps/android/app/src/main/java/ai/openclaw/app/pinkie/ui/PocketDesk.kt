@@ -10,6 +10,7 @@ import ai.openclaw.app.pinkie.PhoneTaskStatus
 import ai.openclaw.app.pinkie.PocketFile
 import ai.openclaw.app.pinkie.PocketShelf
 import ai.openclaw.app.pinkie.PocketWorkClient
+import ai.openclaw.app.pinkie.caption
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
@@ -66,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -384,6 +386,9 @@ internal fun PocketDeskContent(
               val activity = active?.stage?.takeIf { live.control == null && it.isNotBlank() } ?: title
               Text(deskCardTitle(waiting, waitingTitle, activity), fontFamily = songti, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.ink)
               if (active != null) Text(taskTime(active.since) + " 开始 · " + stepSummary(active.steps, active.failed, true), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+              active?.taskUsage?.let { usage ->
+                Text("本次任务用量 · " + usage.caption(), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
+              }
               val wine = colors.primary
               val sewn = remember { Animatable(0f) }
               LaunchedEffect(Unit) { sewn.animateTo(1f, tween(700)) }
@@ -425,7 +430,9 @@ internal fun PocketDeskContent(
                   Text(taskTime(turn.since), color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text(stepSummary(turn.steps, turn.failed, turn.state == "running"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (turn.failed > 0) MaterialTheme.colorScheme.error else colors.inkSoft)
+                  // After the computer restarts, the step counts of older work are no longer known.
+                  val steps = if (turn.restored) "" else stepSummary(turn.steps, turn.failed, turn.state == "running")
+                  Text(steps, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (turn.failed > 0) MaterialTheme.colorScheme.error else colors.inkSoft)
                   if (count > 0) {
                     TextButton(onClick = {
                       query = ""
@@ -433,6 +440,9 @@ internal fun PocketDeskContent(
                       tab = 1
                     }) { Text("$count 件作品 ›") }
                   }
+                }
+                turn.taskUsage?.let { usage ->
+                  Text("本次任务用量 · " + usage.caption(), style = MaterialTheme.typography.bodySmall, color = colors.inkSoft)
                 }
               }
             }
@@ -457,7 +467,7 @@ internal fun PocketDeskContent(
           }
         }
       }
-      items(results, key = { it.id }) { file ->
+      items(results, key = { it.versionKey }) { file ->
         val press = remember { MutableInteractionSource() }
         Row(
           Modifier
@@ -470,9 +480,10 @@ internal fun PocketDeskContent(
           horizontalArrangement = Arrangement.spacedBy(Space.S),
         ) {
           Column(Modifier.weight(1f)) {
-            Text(file.title, fontFamily = songti, fontWeight = FontWeight.Bold, color = if (file.ready) colors.ink else colors.inkSoft)
-            val size = Formatter.formatShortFileSize(context, file.size.toLong())
-            Text(if (file.ready) "$size · 版本 " + file.v else "无可用副本 · 请在电脑查看", color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
+            Text(file.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, color = if (file.ready) colors.ink else colors.inkSoft)
+            val size = Formatter.formatShortFileSize(context, file.size)
+            val label = if (file.ready) size else file.unavailable
+            Text("$label · 版本 " + file.v, color = colors.inkSoft, style = MaterialTheme.typography.bodySmall)
           }
           if (connected && foreground && file.canPreviewImage()) WorkPrint(client, file, session)
         }
@@ -576,7 +587,7 @@ internal fun Modifier.parcelTag(): Modifier {
   }
 }
 
-internal fun PocketFile.canPreviewImage(): Boolean = ready && size in 1..(20 * 1024 * 1024) && safeName.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+internal fun PocketFile.canPreviewImage(): Boolean = ready && size in 1L..(20L * 1024 * 1024) && safeName.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
 @Composable
 private fun WorkPrint(
