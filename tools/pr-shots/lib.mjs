@@ -1,6 +1,8 @@
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, readdir, readFile, rename, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import {
   installMockGateway,
@@ -36,7 +38,9 @@ async function startPinkieServer(root) {
         file = path.join(root, "index.html");
       }
       res.setHeader("Content-Type", mime[path.extname(file)] || "application/octet-stream");
-      res.end(await readFile(file));
+      let body = await readFile(file);
+      if (AUDIT && path.basename(file) === "index.html") body = await addAuditTags(String(body));
+      res.end(body);
     } catch {
       res.writeHead(404).end();
     }
@@ -46,6 +50,340 @@ async function startPinkieServer(root) {
     baseUrl: `http://127.0.0.1:${server.address().port}/`,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
+}
+
+// ---- Layout audit (PINKIE_LAYOUT_AUDIT=1, driven by metre-audit-*.mjs) --------
+// Prints one `AUDIT {json}` line per layout defect it can measure in the real page:
+// controls covered by another layer, controls on top of each other, cut-off or
+// off-screen text and controls, text drawn over text, and horizontal page scroll.
+const AUDIT = process.env.PINKIE_LAYOUT_AUDIT === "1";
+
+// Most Metre scenarios block a retired injection and fail unless the page asked
+// for it. Put those tags back so the scenario still reaches its Metre surface.
+async function addAuditTags(html) {
+  const source = await readFile(process.argv[1], "utf8").catch(() => "");
+  const names = new Set();
+  for (const match of source.replaceAll("\\.", ".").matchAll(/laolao-metre-[a-z-]*[a-z](\.\(js\|css\)|\.js|\.css)/g)) {
+    const [file, suffix] = match;
+    const stem = file.slice(0, -suffix.length);
+    if (suffix.startsWith(".(")) names.add(`${stem}.js`).add(`${stem}.css`);
+    else names.add(file);
+  }
+  const tags = [...names]
+    .filter((name) => !html.includes(`/${name}`))
+    .map((name) =>
+      name.endsWith(".css")
+        ? `<link rel="stylesheet" href="/${name}">`
+        : `<script src="/${name}"></script>`,
+    )
+    .join("");
+  return tags ? html.replace("</head>", `${tags}</head>`) : html;
+}
+
+function collectLayoutIssues() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const INTERACTIVE =
+    'button,a[href],input:not([type="hidden"]),textarea,select,summary,[role="button"],[role="menuitem"],' +
+    '[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"],[role="tab"],[role="switch"],' +
+    '[role="checkbox"],[role="radio"],[role="slider"],[tabindex]:not([tabindex="-1"])';
+  const styles = new Map();
+  const cs = (el) => {
+    let style = styles.get(el);
+    if (!style) styles.set(el, (style = getComputedStyle(el)));
+    return style;
+  };
+  const up = (el) => el.parentElement || el.getRootNode()?.host || null;
+  const holds = (a, b) => {
+    for (let x = b; x; x = up(x)) if (x === a) return true;
+    return false;
+  };
+  const all = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      all.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document.body);
+  const describe = (el) => {
+    if (!el) return "(nothing)";
+    const cls = [...el.classList].slice(0, 2).join(".");
+    const label = (
+      el.getAttribute("aria-label") ||
+      el.getAttribute("title") ||
+      (el.childElementCount < 4 ? el.textContent : "") ||
+      ""
+    )
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 18);
+    let host = "";
+    for (let x = up(el), i = 0; x && i < 8; x = up(x), i += 1) {
+      const name = x.id || [...x.classList].find((c) => /^(pk-|metre|chat-|agent-chat|sidebar|shell)/.test(c));
+      if (name) {
+        host = ` <${name}>`;
+        break;
+      }
+    }
+    return `${el.localName}${el.id ? `#${el.id}` : ""}${cls ? `.${cls}` : ""}${label ? `[${label}]` : ""}${host}`;
+  };
+  const shown = (el) => {
+    const style = cs(el);
+    if (style.visibility !== "visible" || style.display === "none") return false;
+    let opacity = 1;
+    for (let x = el; x; x = up(x)) {
+      const s = cs(x);
+      if (s.display === "none") return false;
+      opacity *= Number(s.opacity);
+      if (opacity < 0.1) return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  };
+  // Intersection of the viewport and every clipping ancestor; `scroll` marks axes
+  // the user can still reach by scrolling, which are not defects.
+  const clipOf = (el) => {
+    let box = { l: 0, t: 0, r: vw, b: vh };
+    let scrollX = false;
+    let scrollY = false;
+    let clipper = null;
+    for (let x = el, first = true; x; x = up(x), first = false) {
+      const s = cs(x);
+      if (!first && x !== document.body && x !== document.documentElement) {
+        const ox = s.overflowX !== "visible";
+        const oy = s.overflowY !== "visible";
+        if (ox || oy) {
+          const r = x.getBoundingClientRect();
+          if (ox) {
+            if (/auto|scroll/.test(s.overflowX) && x.scrollWidth > x.clientWidth + 1) scrollX = true;
+            if (r.left > box.l || r.right < box.r) clipper ||= x;
+            box.l = Math.max(box.l, r.left);
+            box.r = Math.min(box.r, r.right);
+          }
+          if (oy) {
+            if (/auto|scroll/.test(s.overflowY) && x.scrollHeight > x.clientHeight + 1) scrollY = true;
+            box.t = Math.max(box.t, r.top);
+            box.b = Math.min(box.b, r.bottom);
+          }
+        }
+      }
+      if (s.position === "fixed") break;
+    }
+    return { ...box, scrollX, scrollY, clipper };
+  };
+  const hit = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  };
+  const box = (r) => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+  const issues = [];
+  const add = (k, a, b, r) => issues.push({ k, a, b, r: r ? box(r) : undefined });
+
+  if (document.documentElement.scrollWidth > vw + 1)
+    add("page-hscroll", `scrollWidth ${document.documentElement.scrollWidth} > ${vw}`);
+
+  const controls = all.filter((el) => el.matches(INTERACTIVE) && shown(el) && cs(el).pointerEvents !== "none");
+  const reachable = [];
+  for (const el of controls) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const c = clipOf(el);
+    const l = Math.max(r.left, c.l);
+    const rr = Math.min(r.right, c.r);
+    const t = Math.max(r.top, c.t);
+    const b = Math.min(r.bottom, c.b);
+    const cutX = r.width - Math.max(0, rr - l);
+    const cutY = r.height - Math.max(0, b - t);
+    if (cutX > 3 && !c.scrollX && r.right > 0 && r.left < vw) add("control-cut-x", describe(el), describe(c.clipper), r);
+    if (cutY > 3 && !c.scrollY && b > t) add("control-cut-y", describe(el), undefined, r);
+    if ((r.left >= vw || r.right <= 0) && !c.scrollX && cs(el).position !== "absolute")
+      add("control-offscreen", describe(el), undefined, r);
+    if (rr - l < 4 || b - t < 4) continue;
+    const points = [
+      [0.5, 0.5],
+      [0.2, 0.25],
+      [0.8, 0.25],
+      [0.2, 0.75],
+      [0.8, 0.75],
+    ].map(([px, py]) => [l + (rr - l) * px, t + (b - t) * py]);
+    let blocked = 0;
+    let by = null;
+    for (const [x, y] of points) {
+      const top = hit(x, y);
+      if (!top || holds(el, top)) continue;
+      const label = top.closest?.("label");
+      if (label && (label.control === el || holds(label, el))) continue;
+      blocked += 1;
+      by = top;
+    }
+    if (blocked >= 2) {
+      let layer = by;
+      while (layer && up(layer) && !holds(up(layer), el)) layer = up(layer);
+      add(blocked === 5 ? "covered" : "partly-covered", describe(el), `${describe(by)} in ${describe(layer)} z=${cs(layer || by).zIndex}`, r);
+    }
+    if (blocked < 5) reachable.push({ el, r });
+  }
+  for (let i = 0; i < reachable.length; i += 1) {
+    for (let j = i + 1; j < reachable.length; j += 1) {
+      const a = reachable[i];
+      const b = reachable[j];
+      if (holds(a.el, b.el) || holds(b.el, a.el)) continue;
+      const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (w > 3 && h > 3) add("controls-overlap", describe(a.el), describe(b.el), a.r);
+    }
+  }
+
+  const texts = [];
+  for (const el of all) {
+    if (el.localName === "script" || el.localName === "style" || el.localName === "option") continue;
+    const nodes = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
+    if (!nodes.length || !shown(el)) continue;
+    const c = clipOf(el);
+    const own = el.getBoundingClientRect();
+    if (own.width <= 2 || own.height <= 2 || cs(el).clip !== "auto" || cs(el).clipPath !== "none") continue;
+    let ellipsis = false;
+    let clamp = false;
+    for (let x = el, i = 0; x && i < 4; x = up(x), i += 1) {
+      if (cs(x).textOverflow === "ellipsis") ellipsis = true;
+      if (cs(x).webkitLineClamp !== "none") clamp = true;
+      if (/(hidden|clip)/.test(cs(x).overflowX + cs(x).overflowY)) break;
+    }
+    for (const node of nodes) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width < 3 || r.height < 6) continue;
+        const l = Math.max(r.left, c.l);
+        const rr = Math.min(r.right, c.r);
+        const t = Math.max(r.top, c.t);
+        const b = Math.min(r.bottom, c.b);
+        const inside = rr - l > 2 && b - t > 2;
+        if (inside && !c.scrollX && !ellipsis && !clamp && r.width - (rr - l) > 4)
+          add("text-cut-x", describe(el), describe(c.clipper), r);
+        if (inside && !c.scrollY && !clamp && r.height - (b - t) > 4) add("text-cut-y", describe(el), undefined, r);
+        if (inside) texts.push({ el, l, t, r: rr, b });
+      }
+    }
+    if (!ellipsis && !clamp && /(hidden|clip)/.test(cs(el).overflowX) && el.scrollWidth > el.clientWidth + 3)
+      add("text-cut-x", describe(el), "itself", own);
+  }
+  const opaqueBetween = (top, other) => {
+    for (let x = top; x && !holds(x, other); x = up(x)) {
+      const m = cs(x).backgroundColor.match(/[\d.]+/g);
+      if (m && (m.length < 4 || Number(m[3]) > 0.9)) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < texts.length; i += 1) {
+    for (let j = i + 1; j < texts.length; j += 1) {
+      const a = texts[i];
+      const b = texts[j];
+      if (a.el === b.el || holds(a.el, b.el) || holds(b.el, a.el)) continue;
+      const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+      const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+      if (w < 4 || h < 5) continue;
+      const area = Math.min((a.r - a.l) * (a.b - a.t), (b.r - b.l) * (b.b - b.t));
+      if (w * h < area * 0.2) continue;
+      const top = hit(Math.max(a.l, b.l) + w / 2, Math.max(a.t, b.t) + h / 2);
+      if (!top) continue;
+      const aTop = holds(a.el, top) || holds(top, a.el);
+      const bTop = holds(b.el, top) || holds(top, b.el);
+      if (aTop === bTop) continue;
+      if (opaqueBetween(aTop ? a.el : b.el, aTop ? b.el : a.el)) continue;
+      add("text-overlap", describe(a.el), describe(b.el), new DOMRect(a.l, a.t, a.r - a.l, a.b - a.t));
+    }
+  }
+  for (const el of all) {
+    const style = cs(el);
+    const floating = style.position === "fixed" || style.position === "absolute";
+    const role = el.getAttribute("role");
+    if (!floating || !(role === "dialog" || role === "menu" || role === "listbox" || Number(style.zIndex) > 0)) continue;
+    if (!shown(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 60 || r.height < 30 || r.right <= 0 || r.left >= vw) continue;
+    const c = clipOf(el);
+    if (r.right - c.r > 3 && !c.scrollX) add("layer-spills-right", describe(el), describe(c.clipper), r);
+    if (c.l - r.left > 3 && !c.scrollX) add("layer-spills-left", describe(el), describe(c.clipper), r);
+    if (r.bottom - c.b > 3 && !c.scrollY) add("layer-spills-bottom", describe(el), undefined, r);
+    if (c.t - r.top > 3 && !c.scrollY) add("layer-spills-top", describe(el), undefined, r);
+  }
+  return issues;
+}
+
+async function runAudit(page, { name, width, theme, broken = false }) {
+  const seen = new Set();
+  const report = async (state, size) => {
+    const issues = await page.evaluate(collectLayoutIssues);
+    for (const issue of issues) {
+      const id = `${issue.k}|${issue.a}|${issue.b ?? ""}`;
+      // Extra states and sizes only report what the first pass did not show.
+      const key = `${state.startsWith("size") ? state : ""}|${id}`;
+      if (seen.has(key) || (state !== "base" && seen.has(`|${id}`))) continue;
+      seen.add(key);
+      console.log(`AUDIT ${JSON.stringify({ s: name, size, theme, state, broken, ...issue })}`);
+    }
+  };
+  const size = () => `${page.viewportSize().width}x${page.viewportSize().height}`;
+  await report("base", size());
+  if (theme !== "light" || broken) return;
+  // Open each popup trigger once and measure what it opens.
+  const triggers = await page.evaluate(() => {
+    const found = [];
+    const names = new Set();
+    for (const el of document.querySelectorAll(
+      '[aria-haspopup]:not([aria-haspopup="false"]), summary, button[aria-expanded="false"], .pk-eng-chip, .chat-controls__inline-select-trigger',
+    )) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || el.disabled) continue;
+      const label = `${el.localName}.${[...el.classList].slice(0, 2).join(".")}[${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 14)}]`;
+      if (names.has(label)) continue;
+      names.add(label);
+      el.setAttribute("data-audit-trigger", String(found.length));
+      found.push(label);
+      if (found.length >= 24) break;
+    }
+    return found;
+  });
+  for (let i = 0; i < triggers.length; i += 1) {
+    const opened = await page
+      .evaluate((index) => {
+        const el = document.querySelector(`[data-audit-trigger="${index}"]`);
+        if (!el) return false;
+        el.click();
+        return true;
+      }, i)
+      .catch(() => false);
+    if (!opened) continue;
+    await page.waitForTimeout(350);
+    await report(`open:${triggers[i]}`, size()).catch(() => {});
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForTimeout(150);
+    await page
+      .evaluate((index) => {
+        const el = document.querySelector(`[data-audit-trigger="${index}"]`);
+        if (el && (el.getAttribute("aria-expanded") === "true" || el.closest("details[open]"))) el.click();
+      }, i)
+      .catch(() => {});
+    await page.waitForTimeout(100);
+  }
+  if (width !== 1440) return;
+  for (const next of [
+    [1100, 900],
+    [900, 700],
+    [760, 500],
+    [1440, 520],
+  ]) {
+    await page.setViewportSize({ width: next[0], height: next[1] });
+    await page.waitForTimeout(450);
+    await report(`size:${next.join("x")}`, size()).catch(() => {});
+  }
 }
 
 // The native study-desk host stays inert while the HTML still carries a
@@ -87,15 +425,21 @@ export async function captureShots({
   if (outIndex >= 0 && !process.argv[outIndex + 1]) throw new Error("Missing --out directory");
   const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
   await mkdir(output, { recursive: true });
+  if (AUDIT) {
+    widths = [1440, 820];
+    themes = ["light", "dark"];
+  }
   const pinkie = (process.env.SHOTS_MODE || "pinkie") === "pinkie";
   const server = pinkie
     ? await startPinkieServer(process.env.PINKIE_CONTROL_UI)
     : await startControlUiE2eServer();
   let browser;
+  const pages = new Map();
   try {
     browser = await chromium.launch({ headless: true });
     for (const width of widths)
       for (const theme of themes) {
+        if (AUDIT && width !== 1440 && theme === "dark") continue;
         const context = await browser.newContext({
           viewport: { width, height: 900 },
           colorScheme: theme,
@@ -105,6 +449,7 @@ export async function captureShots({
         });
         try {
           const page = await context.newPage();
+          pages.set(context, page);
           const gateway = await installMockGateway(page, scenario);
           await prepare?.({ page, gateway, width, theme, pinkie });
           if (pinkie)
@@ -151,6 +496,14 @@ export async function captureShots({
             path: path.join(output, `${name}${pinkie ? "-pinkie" : ""}-${width}-${theme}.png`),
             animations: "disabled",
           });
+          if (AUDIT) await runAudit(page, { name, width, theme });
+        } catch (error) {
+          if (!AUDIT) throw error;
+          console.log(
+            `AUDIT-ERR ${JSON.stringify({ name, width, theme, error: String(error?.message || error).split("\n")[0].slice(0, 240) })}`,
+          );
+          const cell = pages.get(context);
+          if (cell) await runAudit(cell, { name, width, theme, broken: true }).catch(() => {});
         } finally {
           await context.close();
         }
@@ -200,5 +553,70 @@ export async function assertNoPinkieModeLabel(page) {
         throw new Error(`Pinkie mode label "${label}" is visible in Metre mode`);
       }
     }
+  }
+}
+
+// Run every Metre scenario in one job with the layout audit on. Each shard is its
+// own `metre-audit-N.mjs` so the workflow gives it its own runner and time limit.
+export async function runMetreAudit(shard, shards) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const outIndex = process.argv.indexOf("--out");
+  const output = path.resolve(outIndex >= 0 ? process.argv[outIndex + 1] : "pr-shots");
+  await mkdir(output, { recursive: true });
+  const scripts = [];
+  for (const file of (await readdir(here)).toSorted()) {
+    if (!/metre.*\.mjs$/.test(file) || /^metre-audit-|\.test\.mjs$/.test(file)) continue;
+    if ((await readFile(path.join(here, file), "utf8")).includes("captureShots(")) scripts.push(file);
+  }
+  const queue = scripts.filter((_, index) => index % shards === shard);
+  const found = new Map();
+  const errors = [];
+  const run = (file) =>
+    new Promise((resolve) => {
+      const child = spawn(
+        process.execPath,
+        ["--import", "tsx", path.join(here, file), "--out", path.join(output, "cells", file)],
+        { env: { ...process.env, PINKIE_LAYOUT_AUDIT: "1" }, stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (data) => (out += data));
+      child.stderr.on("data", (data) => (err += data));
+      const timer = setTimeout(() => child.kill("SIGKILL"), 8 * 60_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        for (const line of out.split("\n")) {
+          if (line.startsWith("AUDIT-ERR ")) errors.push(line);
+          else if (line.startsWith("AUDIT ")) {
+            const issue = JSON.parse(line.slice(6));
+            const key = JSON.stringify([issue.s, issue.k, issue.a, issue.b ?? "", issue.state.replace(/^size:.*/, "base")]);
+            const entry = found.get(key) || { ...issue, where: new Set() };
+            entry.where.add(`${issue.size}${issue.theme === "dark" ? "d" : ""}${issue.broken ? "!" : ""}`);
+            found.set(key, entry);
+          }
+        }
+        if (code !== 0)
+          errors.push(`AUDIT-ERR ${JSON.stringify({ name: file, exit: code, error: err.trim().split("\n").slice(-3).join(" | ").slice(0, 300) })}`);
+        console.log(`AUDIT-DONE ${file} exit=${code}`);
+        resolve();
+      });
+    });
+  const workers = Array.from({ length: 3 }, async () => {
+    while (queue.length) await run(queue.shift());
+  });
+  await Promise.all(workers);
+  console.log("===== AUDIT SUMMARY =====");
+  for (const entry of [...found.values()].toSorted((a, b) => `${a.s}|${a.k}|${a.a}`.localeCompare(`${b.s}|${b.k}|${b.a}`))) {
+    const where = [...entry.where].join(",");
+    console.log(
+      `SUM ${entry.s.replace(/^k6-metre-/, "")} ${entry.state.startsWith("open:") ? `{${entry.state.slice(5)}} ` : ""}${entry.k} :: ${entry.a}${entry.b ? ` <= ${entry.b}` : ""} @${where} ${entry.r ? JSON.stringify(entry.r) : ""}`,
+    );
+  }
+  for (const line of errors) console.log(line);
+  console.log(`===== ${found.size} findings, ${errors.length} errors =====`);
+  // The upload step needs at least one picture.
+  for (const file of scripts.filter((_, index) => index % shards === shard)) {
+    const dir = path.join(output, "cells", file);
+    for (const png of await readdir(dir).catch(() => [])) await rename(path.join(dir, png), path.join(output, png));
   }
 }
