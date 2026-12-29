@@ -354,7 +354,9 @@ it("closes when another composer chip is pressed, and leaves its own chip as the
     f.anchor.className = "pk-eng-chip";
     await f.menu.open(f.anchor);
     // The outside listener is attached on the next tick.
-    await new Promise((done) => setTimeout(done, 0));
+    await new Promise((done) => {
+      setTimeout(done, 0);
+    });
     f.anchor.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(f.menu.isOpen()).toBe(true);
     other.dispatchEvent(new Event("pointerdown", { bubbles: true }));
