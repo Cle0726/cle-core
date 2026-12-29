@@ -67,6 +67,17 @@ describe("K6 736-metre-stash boot stylesheet", () => {
     expect(getComputedStyle(menu).position).not.toBe("fixed");
   });
 
+  it("keeps typed text clear of the Rest key", () => {
+    const key = css.match(/> \.pk-stash \{[^}]*?right: (\d+)px;[^}]*?width: (\d+)px;/);
+    const clear = Number(key?.[1]) + Number(key?.[2]) + 4;
+    // Chat page: the box pads --metre-composer-text-end (52px) on the right.
+    expect(css).toContain(
+      `width: calc(100% + var(--metre-composer-text-end, 52px) - ${clear}px)`,
+    );
+    // Home page: the box pads 8px.
+    expect(css).toContain(`width: calc(100% - ${clear - 8}px)`);
+  });
+
   it("disables menu entrance animation when data-pinkie-reduce-motion is set", () => {
     const menu = document.createElement("div");
     menu.className = "pk-stash-menu";
