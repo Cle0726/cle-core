@@ -2,7 +2,7 @@ import Network
 import XCTest
 
 /// The timetable on its own: sign in to a stand-in school site (apps/shared/PinkieTimetable/fake_school.py on
-/// port 8765), import, come back later, get reminded.
+/// port 28765), import, come back later, get reminded.
 @MainActor
 final class TimetableFlowTests: XCTestCase {
     private let app = XCUIApplication()
@@ -65,7 +65,7 @@ final class TimetableFlowTests: XCTestCase {
         if tip.exists, tip.isHittable { tip.tap() }
     }
 
-    private func openSchool(at url: String = "http://127.0.0.1:8765/jwglxt/xtgl/index_initMenu.html") {
+    private func openSchool(at url: String = "http://127.0.0.1:28765/jwglxt/xtgl/index_initMenu.html") {
         let search = self.app.textFields["搜学校"]
         self.tap(self.app.buttons["从学校导入"]) { search.waitForExistence(timeout: 20) }
         XCTAssertTrue(search.waitForExistence(timeout: 120))
@@ -82,7 +82,7 @@ final class TimetableFlowTests: XCTestCase {
     /// Tells the stand-in school to do something, past the app.
     private func school(_ path: String) {
         let sent = self.expectation(description: path)
-        let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
+        let line = NWConnection(host: "127.0.0.1", port: 28765, using: .tcp)
         line.start(queue: .global())
         line.send(content: Data("GET \(path) HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
         line.receive(minimumIncompleteLength: 12, maximumLength: 4096) { _, _, _, _ in sent.fulfill() }
@@ -151,7 +151,7 @@ final class TimetableFlowTests: XCTestCase {
 
     private func askedOnce() -> Int {
         let sent = self.expectation(description: "count")
-        let line = NWConnection(host: "127.0.0.1", port: 8765, using: .tcp)
+        let line = NWConnection(host: "127.0.0.1", port: 28765, using: .tcp)
         line.start(queue: .global())
         line.send(content: Data("GET /model/count HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { _ in })
         nonisolated(unsafe) var heard = Data()
@@ -190,7 +190,7 @@ final class TimetableFlowTests: XCTestCase {
         self.focus(address)
         self.school("/model/slow")
         self.school("/model/refuse")
-        address.typeText("http://127.0.0.1:8765/other/\n")
+        address.typeText("http://127.0.0.1:28765/other/\n")
         self.signInAtOtherSchool()
         _ = self.see("找到课表")
         self.shot("a1-reading")
