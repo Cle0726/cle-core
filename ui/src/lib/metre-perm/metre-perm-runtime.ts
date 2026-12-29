@@ -262,16 +262,26 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
     menu = pop;
     doc.body.append(pop);
     btn.setAttribute("aria-expanded", "true");
-    const a = btn.getBoundingClientRect(),
-      room = Math.max(a.top, win.innerHeight - a.bottom) - 16;
-    pop.style.maxHeight = Math.round(Math.max(120, Math.min(520, room))) + "px";
+    const a = btn.getBoundingClientRect();
+    // Like the engine menu: open clear of the whole draft frame, so the list
+    // never sits on the text being typed.
+    const frame = (
+      btn.closest(".pk-eng-dock")?.querySelector(":scope > .pk-eng-input") ??
+      btn.closest(".agent-chat__input")
+    )?.getBoundingClientRect();
+    const upper = frame?.height ? Math.min(frame.top, a.top) : a.top;
+    const lower = frame?.height ? Math.max(frame.bottom, a.bottom) : a.bottom;
+    const above = upper - 16,
+      below = win.innerHeight - lower - 16;
+    const up = above >= pop.getBoundingClientRect().height || above >= below;
+    pop.style.maxHeight = Math.round(Math.max(120, Math.min(520, up ? above : below))) + "px";
     const r = pop.getBoundingClientRect();
     pop.style.left = Math.round(Math.max(8, Math.min(a.left, win.innerWidth - r.width - 8))) + "px";
     pop.style.top =
       Math.round(
-        a.top - r.height - 8 >= 8
-          ? a.top - r.height - 8
-          : Math.max(8, Math.min(a.bottom + 8, win.innerHeight - r.height - 8)),
+        up
+          ? Math.max(8, upper - r.height - 8)
+          : Math.max(8, Math.min(lower + 8, win.innerHeight - r.height - 8)),
       ) + "px";
   }
   function popup(kind: string, label: string, role: string) {

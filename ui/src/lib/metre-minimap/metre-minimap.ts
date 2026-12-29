@@ -249,7 +249,12 @@ export function createMetreMinimap(deps: MetreMinimapDeps): MetreMinimap {
       return;
     }
 
-    const top0 = box.top + thread.clientTop + 12;
+    let top0 = box.top + thread.clientTop + 12;
+    // 右上角的「环境」键浮在对话区上面：从它下面起，别让头几根小节线压在它底下
+    const env = deps.document.querySelector(".pk-env-toggle")?.getBoundingClientRect();
+    if (env?.height && env.left < right - 4 && env.right > right - 4 - W) {
+      top0 = Math.max(top0, env.bottom + 6);
+    }
     let bottom = box.top + thread.clientTop + thread.clientHeight - 12;
     const input =
       p?.querySelector(".agent-chat__input") ||

@@ -442,6 +442,18 @@ describe("paint", () => {
     expect(rail!.style.height).toBe("376px");
   });
 
+  it("starts under the floating 环境 key when the two would overlap", () => {
+    resetDom();
+    setMode("metre");
+    const h = makeHarness({ count: 3 });
+    const key = document.body.appendChild(document.createElement("button"));
+    key.className = "pk-env-toggle";
+    vi.spyOn(key, "getBoundingClientRect").mockReturnValue(new DOMRect(660, 52, 50, 28));
+    h.mm.paint();
+    expect(railOf()!.style.top).toBe("86px");
+    key.remove();
+  });
+
   it("marks the current tick and labels every tick", () => {
     resetDom();
     setMode("metre");

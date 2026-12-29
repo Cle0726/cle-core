@@ -23,7 +23,11 @@ function scenarioFor(sessionKey, activeMode) {
     activeMode,
     models: [MODEL],
     historyMessages: [
-      { role: "user", content: [{ type: "text", text: "帮我整理一下笔记。" }], timestamp: now - 60_000 },
+      {
+        role: "user",
+        content: [{ type: "text", text: "帮我整理一下笔记。" }],
+        timestamp: now - 60_000,
+      },
     ],
     methodResponses: {
       "pinkie.guard.metreStatus": { locked: false, required: false, unlocked: true },
@@ -82,6 +86,8 @@ async function measure(page) {
       deepThink: ".laolao-deep-think-btn",
       context: ".laolao-context-viewer > summary, .context-usage",
       text: ".agent-chat__composer-combobox textarea",
+      // Metre's draft stash key sits inside the input box.
+      stash: ".pk-stash__btn",
     };
     const found = {};
     for (const [name, selector] of Object.entries(picks)) {
@@ -133,7 +139,9 @@ function record(tag, result, hasToggle) {
     failures.push(`${tag}: no follow-up toggle`);
   }
   if (result.overlaps.length || result.blocked.length) {
-    failures.push(`${tag}: overlap ${result.overlaps.join(" ")} blocked ${result.blocked.join(" ")}`);
+    failures.push(
+      `${tag}: overlap ${result.overlaps.join(" ")} blocked ${result.blocked.join(" ")}`,
+    );
   }
 }
 
@@ -189,7 +197,9 @@ async function changeEffort(page, gateway, tag, idleUsable) {
     .slice(before)
     .map((request) => request.params);
   const said = await page.evaluate(() => ({
-    toast: [...document.querySelectorAll(".laolao-toast")].map((node) => node.textContent).join(" "),
+    toast: [...document.querySelectorAll(".laolao-toast")]
+      .map((node) => node.textContent)
+      .join(" "),
     note: document.querySelector(".chat-controls__live-note")?.textContent?.trim() ?? null,
   }));
   console.log(`COMPOSER_EFFORT ${tag} ${JSON.stringify({ usable, patches, ...said })}`);

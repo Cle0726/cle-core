@@ -2,6 +2,18 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.12
+
+### Changes
+
+- **Release identity:** advance the C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.12.
+- **Gateway:** stop blocking for tens of seconds while switching chats; the menu reuses the latest skill scan (#1794).
+- **Model connections:** keep provider HTTP connections open between calls (#1799).
+- **Plugins:** add a switch and a marketplace entry for compatible plugins in settings (#1797).
+- **Chat and workbench:** inline file diffs, point-and-edit on web artifacts, permission modes, live effort changes, plan card, and faster long sessions (#1778).
+- **Official models:** give official models their own picker tab (#1763).
+- **Reduced motion:** keep the thinking animation playing (#1800).
+
 ## 2027.1.11
 
 ### Changes

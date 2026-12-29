@@ -172,6 +172,7 @@ import "./components/side-by-side-panel.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
+import { SessionViewKeeper } from "./session-view-memory.ts";
 import {
   interceptSideBySideComposerSend,
   isSideBySidePaneBusy,
@@ -292,6 +293,11 @@ class ChatPane extends LitElement {
     requestUpdate: () => this.requestUpdate(),
   });
   private readonly unreadPatchGuard = new SessionUnreadPatchGuard();
+  private readonly viewKeeper = new SessionViewKeeper(
+    this,
+    () => this.paneId,
+    () => this.state,
+  );
 
   private markSessionRead(row: GatewaySessionRow | undefined) {
     const state = this.state;
@@ -351,7 +357,9 @@ class ChatPane extends LitElement {
     const nextSessionRow = state.sessionsResult?.sessions.find((row) => row.key === nextSessionKey);
     const nextSessionLabel = resolveSessionDisplayName(nextSessionKey, nextSessionRow);
     this.attachmentSessionGeneration++;
+    this.viewKeeper.leave();
     resetChatStateForRouteSession(state, nextSessionKey);
+    this.viewKeeper.enter();
     this.askUserController?.handleSessionChange();
     const askHistoryGeneration = this.attachmentSessionGeneration;
     void this.runStatusRuntime?.selectSession(nextSessionKey);
@@ -1142,6 +1150,8 @@ class ChatPane extends LitElement {
     if (this.sessionKey) {
       this.setPaneSessionKey(this.sessionKey);
     }
+    this.viewKeeper.connect();
+    this.viewKeeper.enter();
     chatState.restoreComposer({ preserveCurrent: true });
     if (this.draft !== undefined) {
       this.state.handleChatDraftChange(this.draft);
@@ -1292,6 +1302,7 @@ class ChatPane extends LitElement {
     // K6 laolao-perf: rows/anchors resync after each render (no observer, no polling).
     // First, so a throw in the hooks below cannot leave the thread unregistered.
     getChatViewport()?.sync(this);
+    this.viewKeeper.rendered();
     // K6 live-voice: render-driven reply tracking (free unless a dictated turn is pending).
     this.liveVoice?.notifyRendered(this);
     const bar = this.querySelector<HTMLElement>(".pinkie-run-native");
@@ -1431,6 +1442,7 @@ class ChatPane extends LitElement {
   }
 
   override disconnectedCallback() {
+    this.viewKeeper.disconnect();
     getChatViewport()?.release(this);
     this.nativeDraftCleanup?.();
     this.nativeDraftCleanup = null;

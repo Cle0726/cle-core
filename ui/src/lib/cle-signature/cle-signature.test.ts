@@ -1690,23 +1690,41 @@ describe("stage-controller", () => {
     },
   );
 
-  it("respects reducedMotion and avoids WebGL activation or global leaks", () => {
+  it("keeps the thinking animation under reducedMotion, without the dimming or global leaks", () => {
     const beforeGlobals = Object.keys(window).filter((k) => k.startsWith("__"));
     const { details } = buildProcessCardDom({ live: true, withStopButton: true });
-    const spaceLoader = vi.fn<() => CleSpaceInstance | null>(() => null);
+    const dispose = vi.fn();
+    const spaceLoader = vi.fn((host: HTMLElement) => {
+      host.append(document.createElement("canvas"));
+      return { set: vi.fn(), dispose } as unknown as CleSpaceInstance;
+    });
+    let reduce = true;
+    const setReduce = (value: boolean) => {
+      reduce = value;
+      window.dispatchEvent(new CustomEvent("pinkie:motion-change", { detail: { reduce } }));
+    };
+    const spotlit = () => document.documentElement.hasAttribute("data-cle-live");
 
     const controller = createCleStageController({
-      reducedMotion: true,
+      reducedMotion: () => reduce,
       webglSupported: () => true,
       pendingImagePollMs: 0,
       spaceLoader,
     });
 
     controller.start();
-    expect(controller.canAnimate()).toBe(false);
-    expect(spaceLoader).not.toHaveBeenCalled();
-    expect(details.querySelector(".cle-glyph--static")).not.toBeNull();
-    expect(document.documentElement.hasAttribute("data-cle-live")).toBe(false);
+    expect(controller.canAnimate()).toBe(true);
+    expect(details.querySelector(".cle-glyph--live canvas")).not.toBeNull();
+    expect(spotlit()).toBe(false);
+
+    // Switched while it is thinking: the same animation stays, only the dimming follows.
+    setReduce(false);
+    expect(spotlit()).toBe(true);
+    setReduce(true);
+    expect(spotlit()).toBe(false);
+    expect(spaceLoader).toHaveBeenCalledOnce();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(details.querySelector(".cle-glyph--live canvas")).not.toBeNull();
 
     controller.dispose();
     const afterGlobals = Object.keys(window).filter((k) => k.startsWith("__"));
