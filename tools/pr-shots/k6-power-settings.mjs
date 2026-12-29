@@ -96,6 +96,8 @@ async function setup({ page }) {
         isOpen: window[powerKey].isOpen === true,
         levels: root ? root.querySelectorAll(".pinkie-power__level").length : 0,
         cards: root ? root.querySelectorAll(".pinkie-power__card").length : 0,
+        switches: root ? root.querySelectorAll('[role="switch"]').length : 0,
+        moreHidden: root?.querySelector("#pinkie-power-more")?.hidden === true,
         hasPanelRule: selectors.some((s) => /#pinkie-power(?![-\w])/.test(s)),
         hasEntryRule: selectors.some((s) => /#pinkie-power-entry(?![-\w])/.test(s)),
       };
@@ -112,8 +114,11 @@ async function setup({ page }) {
   if (state.levels !== 3) {
     throw new Error(`expected 3 .pinkie-power__level buttons, got ${state.levels}`);
   }
-  if (state.cards !== 5) {
-    throw new Error(`expected 5 .pinkie-power__card elements, got ${state.cards}`);
+  if (state.cards !== 4) {
+    throw new Error(`expected 4 .pinkie-power__card elements, got ${state.cards}`);
+  }
+  if (state.switches !== 1 || !state.moreHidden) {
+    throw new Error("expected the 轻量模式 switch and 「更多设置」 folded");
   }
   if (!state.hasPanelRule) {
     throw new Error("cle-core stylesheet is missing #pinkie-power rules");

@@ -1115,13 +1115,28 @@ describe("K6-20 companion-controller", () => {
     expect(controller.isSuspended()).toBe(false);
     expect(rigFactory).toHaveBeenCalledTimes(2);
 
+    // 轻量模式 releases the rig and the ambient canvas, and neither comes back until it is off.
+    controller.setPref("ambient", true);
+    expect(controller.ambient.isRunning()).toBe(true);
+    document.documentElement.setAttribute("data-pinkie-lite", "");
+    window.dispatchEvent(new Event("pinkie:lite-change"));
+    expect(mockRigDestroy).toHaveBeenCalledTimes(2);
+    expect(controller.getRig()).toBeNull();
+    controller.beat();
+    expect(rigFactory).toHaveBeenCalledTimes(2);
+    expect(controller.ambient.isRunning()).toBe(false);
+    document.documentElement.removeAttribute("data-pinkie-lite");
+    window.dispatchEvent(new Event("pinkie:lite-change"));
+    expect(rigFactory).toHaveBeenCalledTimes(3);
+    expect(controller.ambient.isRunning()).toBe(true);
+
     // Destroy removes all created DOM, attributes, observers, rig, and listeners
     controller.destroy();
     expect(shell.querySelector(".pinkie-buddy")).toBeNull();
     expect(shell.querySelector(".pinkie-focus-track")).toBeNull();
     expect(card.querySelector(".pinkie-ambient")).toBeNull();
     expect(document.documentElement.hasAttribute("data-pinkie-running")).toBe(false);
-    expect(mockRigDestroy).toHaveBeenCalledTimes(2);
+    expect(mockRigDestroy).toHaveBeenCalledTimes(3);
 
     // No leaked listeners after destroy
     const pauseCallsBefore = mockRigPause.mock.calls.length;

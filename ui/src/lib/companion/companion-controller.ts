@@ -1370,8 +1370,21 @@ export function createCompanionController(
     );
   };
 
+  /** 轻量模式 (lib/lite-mode.ts): no WebGL rig and no ambient canvas while it is on. */
+  const isLite = (): boolean => doc.documentElement.hasAttribute("data-pinkie-lite");
+
+  const dropRig = (): void => {
+    if (rig) {
+      const old = rig;
+      rig = null;
+      old.destroy();
+    }
+    buddy?.classList.remove("is-rig");
+    rigTried = false;
+  };
+
   const ensureRig = (): void => {
-    if (rig || rigTried || !figure || !buddy) {
+    if (rig || rigTried || !figure || !buddy || isLite()) {
       return;
     }
     if (firstMountAt === null) {
@@ -1933,6 +1946,7 @@ export function createCompanionController(
         !ambientTransitionPending &&
         prefs.ambient &&
         !isReducedMotion() &&
+        !isLite() &&
         !doc.hidden &&
         card &&
         rawMode() !== "metre" &&
@@ -3715,6 +3729,14 @@ export function createCompanionController(
       ambient.sync();
     });
     addListener(win, "pinkie:rest-change", () => {
+      ambient.sync();
+    });
+    addListener(win, "pinkie:lite-change", () => {
+      if (isLite()) {
+        dropRig();
+      } else if (!suspended) {
+        ensureRig();
+      }
       ambient.sync();
     });
     addListener(win, "laolao:modechange", () => {

@@ -64,6 +64,7 @@ describe("boot registry", () => {
       "080-tuning-config.ts",
       "090-quiet.ts",
       "100-rest.ts",
+      "105-lite-mode.ts",
       "110-power-settings.ts",
       "120-page-warmup.ts",
       "130-motion.ts",

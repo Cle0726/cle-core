@@ -1,9 +1,11 @@
 // Native boot for 进阶调节, ported from super-pinkie's ui/injections/laolao-power-settings.js
-// (K6 settings family). The level / group / row descriptions and the summary
+// (K6 settings family). The 轻量模式 switch and the everyday rows are up front,
+// the rest folds under 「更多设置」. The level / group / row descriptions and the summary
 // helpers live in ./power-settings-model.ts; this module only owns the DOM wiring.
 // Reads and writes only through window.PinkieTuning, the existing motion switch
-// (window.__pinkieMotion) and the 小碧琪 氛围 preference, so nothing here can
-// disagree with another switch. Nothing looks at the hardware.
+// (window.__pinkieMotion), the 轻量模式 switch (window.__pinkieLite) and the
+// 小碧琪 氛围 preference, so nothing here can disagree with another switch.
+// Nothing looks at the hardware.
 //
 // Coexistence with the legacy injection (cle-core#540 / #552):
 // - `__pinkiePowerNative` is defined synchronously so a guarded legacy script steps aside.
@@ -12,6 +14,7 @@
 import { putPageIcon } from "../../lib/icons-page-tools.ts";
 import {
   customLine,
+  POWER_BASIC_GROUP,
   POWER_GROUPS,
   POWER_LEVELS,
   powerSummary,
@@ -25,6 +28,7 @@ const NATIVE_FLAG = "__pinkiePowerNative";
 const POWER_KEY = "__pinkiePower";
 const MOTION_KEY = "__pinkieMotion";
 const BUDDY_KEY = "__pinkieBuddy";
+const LITE_KEY = "__pinkieLite";
 
 const BUDDY_PREF_KEY = "pinkie-buddy-prefs-v1";
 const RAIL_POLL_MS = 1500;
@@ -62,6 +66,11 @@ export interface PinkieBuddyLike {
   ambient?: { sync?: () => void } | null;
 }
 
+export interface PinkieLiteSwitchLike {
+  readonly on: boolean;
+  set: (on: boolean) => void;
+}
+
 export interface DomWatchPollLike {
   poll?: (callback: () => void, intervalMs: number) => unknown;
 }
@@ -88,6 +97,7 @@ export interface PowerSettingsBootRoot {
   [POWER_KEY]?: PinkiePowerApi;
   [MOTION_KEY]?: PinkieMotionSwitchLike | null;
   [BUDDY_KEY]?: PinkieBuddyLike | null;
+  [LITE_KEY]?: PinkieLiteSwitchLike | null;
 }
 
 export interface PowerSettingsBootHandle {
@@ -101,10 +111,15 @@ interface PollStopLike {
   dispose?: () => void;
 }
 
-type SegmentEntry<V> = readonly [value: V, label: string, tag?: string];
+type SegmentEntry<V> = readonly [value: V, label: string];
 type SegmentPair<V> = readonly [value: V, node: HTMLButtonElement];
 
-const TUNING_EVENTS = ["pinkie:tuning-change", "pinkie:motion-change", "pinkie:ease-change"];
+const TUNING_EVENTS = [
+  "pinkie:tuning-change",
+  "pinkie:motion-change",
+  "pinkie:ease-change",
+  "pinkie:lite-change",
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -204,7 +219,10 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     rows: Array<(tuning: PinkieTuningLike) => void>;
     status: HTMLParagraphElement | null;
     custom: HTMLParagraphElement | null;
-  } = { levels: new Map(), rows: [], status: null, custom: null };
+    levelNote: HTMLParagraphElement | null;
+  } = { levels: new Map(), rows: [], status: null, custom: null, levelNote: null };
+
+  const liteOn = (): boolean => Boolean(root[LITE_KEY]?.on);
 
   function segment<V>(
     parent: HTMLElement,
@@ -213,14 +231,11 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
   ): Array<SegmentPair<V>> {
     const group = el("div", "pinkie-power__seg", parent);
     group.setAttribute("role", "radiogroup");
-    return entries.map(([value, label, tag]) => {
+    return entries.map(([value, label]) => {
       const b = el("button", "pinkie-power__opt", group);
       b.type = "button";
       b.setAttribute("role", "radio");
       el("span", "pinkie-power__opt-label", b, label);
-      if (tag) {
-        el("span", "pinkie-power__opt-tag", b, tag);
-      }
       b.addEventListener("click", () => onPick(value));
       return [value, b] as const;
     });
@@ -231,6 +246,152 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
       const on = value === current;
       node.classList.toggle("is-on", on);
       node.setAttribute("aria-checked", String(on));
+    }
+  }
+
+  function buildLite(parent: HTMLElement): void {
+    if (!root[LITE_KEY]) {
+      return;
+    }
+    const box = el("div", "pinkie-power__lite", parent);
+    const copy = el("div", "pinkie-power__row-copy", box);
+    el("span", "pinkie-power__row-title", copy, "轻量模式").id = "pinkie-power-lite-title";
+    el(
+      "span",
+      "pinkie-power__row-hint",
+      copy,
+      "电脑卡时打开：关掉壁纸、毛玻璃、装饰和动效，像普通编程软件。思考动画照常。",
+    );
+    const toggle = el("button", "pinkie-power__switch", box);
+    toggle.type = "button";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-labelledby", "pinkie-power-lite-title");
+    toggle.addEventListener("click", () => {
+      const next = !liteOn();
+      root[LITE_KEY]?.set(next);
+      say(next ? "轻量模式已打开" : "轻量模式已关掉");
+      sync();
+    });
+    refs.rows.push(() => {
+      toggle.setAttribute("aria-checked", String(liteOn()));
+    });
+  }
+
+  function buildCard(group: PowerGroup, parent: HTMLElement, tuning: PinkieTuningLike): void {
+    const card = el("section", `pinkie-power__card pinkie-power__card--${group.id}`, parent);
+    const head = el("header", "pinkie-power__card-head", card);
+    const icon = el("span", "pinkie-power__card-icon", head);
+    putPageIcon(icon, group.id);
+    icon.setAttribute("aria-hidden", "true");
+    el("h3", "pinkie-power__card-title", head, group.title);
+    for (const spec of group.rows) {
+      const row = el("div", "pinkie-power__row", card);
+      if (spec.kind === "key") {
+        row.dataset.key = spec.key;
+      }
+      const copy = el("div", "pinkie-power__row-copy", row);
+      const titleLine = el("span", "pinkie-power__row-title", copy, spec.title);
+      const dot = el("span", "pinkie-power__changed", titleLine, "已改");
+      const hint = el("span", "pinkie-power__row-hint", copy, spec.hint);
+      const control = el("div", "pinkie-power__row-control", row);
+      switch (spec.kind) {
+        case "auto": {
+          const pairs = segment<boolean>(
+            control,
+            [
+              [true, "开"],
+              [false, "关"],
+            ],
+            (value) => {
+              T()?.setAuto(value);
+              say(value ? "卡顿时会自动降低画质" : "不再自动调整");
+              sync();
+            },
+          );
+          const live = el("span", "pinkie-power__row-hint pinkie-power__auto-live", copy, "");
+          refs.rows.push((t) => {
+            press(pairs, t.auto === true);
+            dot.hidden = t.auto === true;
+            const easing = t.auto === true && Object.keys(t.easing ?? {}).length > 0;
+            live.textContent = easing ? "现在掉帧了，正在降低画质，缓过来就恢复。" : "";
+            live.hidden = !easing;
+          });
+          break;
+        }
+        case "motion": {
+          const pairs = segment<boolean>(
+            control,
+            [
+              [false, "完整特效"],
+              [true, "减少动效"],
+            ],
+            (value) => {
+              root[MOTION_KEY]?.set?.(value);
+              say(value ? "已减少动效" : "已恢复完整特效");
+              sync();
+            },
+          );
+          refs.rows.push(() => {
+            const reduce = Boolean(root[MOTION_KEY]?.reduce);
+            press(pairs, reduce);
+            dot.hidden = !reduce;
+          });
+          break;
+        }
+        case "ambient": {
+          const pairs = segment<boolean>(
+            control,
+            [
+              [true, "开"],
+              [false, "关"],
+            ],
+            (value) => {
+              setAmbient(value);
+              say(value ? "背景氛围已打开" : "背景氛围已关掉");
+              sync();
+            },
+          );
+          refs.rows.push(() => {
+            // 轻量模式 stops the canvas without touching the saved preference.
+            const lite = liteOn();
+            const on = ambientOn();
+            press(pairs, on && !lite);
+            for (const [, node] of pairs) {
+              node.disabled = lite;
+            }
+            hint.textContent = lite ? "轻量模式开着，背景氛围先停了。" : spec.hint;
+            dot.hidden = on;
+          });
+          break;
+        }
+        case "key": {
+          const keyRow = spec;
+          const def = tuning.DEFAULTS[keyRow.key];
+          const pairs = segment<unknown>(
+            control,
+            (tuning.OPTIONS[keyRow.key] ?? []).map((value): SegmentEntry<unknown> => [
+              value,
+              keyRow.label(value),
+            ]),
+            (value) => {
+              T()?.set(keyRow.key, value);
+              say(`${keyRow.title}：${keyRow.label(value)}`);
+              sync();
+            },
+          );
+          for (const [value, node] of pairs) {
+            if (value === def) {
+              node.dataset.default = "";
+              node.title = "默认";
+            }
+          }
+          refs.rows.push((t) => {
+            press(pairs, t.get(keyRow.key));
+            dot.hidden = !Object.hasOwn(t.overrides, keyRow.key);
+          });
+          break;
+        }
+      }
     }
   }
 
@@ -252,25 +413,16 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     dialog = sheetDialog;
 
     const hero = el("header", "pinkie-power__hero", sheetDialog);
-    const heroArt = el("img", "pinkie-power__hero-art", hero);
-    heroArt.src = art("buddy-chat-happy");
-    heroArt.alt = "";
-    heroArt.decoding = "async";
     const heroCopy = el("div", "pinkie-power__hero-copy", hero);
-    el("p", "pinkie-power__eyebrow", heroCopy, "碧琪 · 进阶调节");
-    el("h2", "pinkie-power__title", heroCopy, "电脑够快，就别省着啦").id = "pinkie-power-title";
-    el(
-      "p",
-      "pinkie-power__lede",
-      heroCopy,
-      "特效、聊天记录、长回复、渲染……平时为了省电省内存设了上限，这里都能自己调。改动马上保存。",
-    );
+    el("h2", "pinkie-power__title", heroCopy, "进阶调节").id = "pinkie-power-title";
     const closeBtn = el("button", "pinkie-power__close", hero, "×");
     closeBtn.type = "button";
     closeBtn.setAttribute("aria-label", "关闭进阶调节");
     closeBtn.addEventListener("click", close);
 
     const body = el("div", "pinkie-power__body", sheetDialog);
+    buildLite(body);
+
     const levelWrap = el("div", "pinkie-power__levels", body);
     levelWrap.setAttribute("role", "radiogroup");
     levelWrap.setAttribute("aria-label", "总档位");
@@ -279,17 +431,10 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
       b.type = "button";
       b.setAttribute("role", "radio");
       b.dataset.level = level.id;
-      const levelArt = el("img", "pinkie-power__level-art", b);
-      levelArt.src = art(level.art);
-      levelArt.alt = "";
-      levelArt.decoding = "async";
-      const copy = el("span", "pinkie-power__level-copy", b);
-      const head = el("span", "pinkie-power__level-head", copy);
-      el("span", "pinkie-power__level-title", head, level.title);
+      el("span", "pinkie-power__level-title", b, level.title);
       if (level.badge) {
-        el("span", "pinkie-power__badge", head, level.badge);
+        el("span", "pinkie-power__badge", b, level.badge);
       }
-      el("span", "pinkie-power__level-line", copy, level.line);
       b.addEventListener("click", () => {
         T()?.setLevel(level.id);
         say(`已切到「${level.title}」`);
@@ -297,123 +442,34 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
       });
       refs.levels.set(level.id, b);
     }
+    refs.levelNote = el("p", "pinkie-power__level-line", body, "");
     refs.custom = el("p", "pinkie-power__custom", body, "");
 
+    const more = el("button", "pinkie-power__more", null);
+    more.type = "button";
+    more.setAttribute("aria-expanded", "false");
+    more.setAttribute("aria-controls", "pinkie-power-more");
+    el("span", "pinkie-power__more-title", more, "更多设置");
+    el("span", "pinkie-power__more-hint", more, "画面、聊天记录、预加载");
+    const moreBody = el("div", "pinkie-power__more-body", null);
+    moreBody.id = "pinkie-power-more";
+    moreBody.hidden = true;
+    more.addEventListener("click", () => {
+      moreBody.hidden = !moreBody.hidden;
+      more.setAttribute("aria-expanded", String(!moreBody.hidden));
+    });
+
     for (const group of POWER_GROUPS) {
-      const card = el("section", `pinkie-power__card pinkie-power__card--${group.id}`, body);
-      const head = el("header", "pinkie-power__card-head", card);
-      const icon = el("span", "pinkie-power__card-icon", head);
-      putPageIcon(icon, group.id);
-      icon.setAttribute("aria-hidden", "true");
-      const hc = el("div", "", head);
-      el("h3", "pinkie-power__card-title", hc, group.title);
-      el("p", "pinkie-power__card-hint", hc, group.hint);
-      for (const spec of group.rows) {
-        const row = el("div", "pinkie-power__row", card);
-        if (spec.kind === "key") {
-          row.dataset.key = spec.key;
-        }
-        const copy = el("div", "pinkie-power__row-copy", row);
-        const titleLine = el("span", "pinkie-power__row-title", copy, spec.title);
-        const dot = el("span", "pinkie-power__changed", titleLine, "已改");
-        el("span", "pinkie-power__row-hint", copy, spec.hint);
-        el("span", "pinkie-power__cost", copy, `代价：${spec.cost}`);
-        const control = el("div", "pinkie-power__row-control", row);
-        switch (spec.kind) {
-          case "auto": {
-            const pairs = segment<boolean>(
-              control,
-              [
-                [true, "开"],
-                [false, "关"],
-              ],
-              (value) => {
-                T()?.setAuto(value);
-                say(value ? "卡的时候碧琪会自己省一点" : "不再自动调，完全按你选的来");
-                sync();
-              },
-            );
-            const live = el("span", "pinkie-power__row-hint pinkie-power__auto-live", copy, "");
-            refs.rows.push((t) => {
-              press(pairs, t.auto === true);
-              dot.hidden = t.auto === true;
-              const easing = t.auto === true && Object.keys(t.easing ?? {}).length > 0;
-              live.textContent = easing ? "现在：电脑有点吃力，碧琪正在省着画，缓过来就恢复。" : "";
-              live.hidden = !easing;
-            });
-            break;
-          }
-          case "motion": {
-            const pairs = segment<boolean>(
-              control,
-              [
-                [false, "完整特效"],
-                [true, "减少动效"],
-              ],
-              (value) => {
-                root[MOTION_KEY]?.set?.(value);
-                say(value ? "已减少动效" : "已恢复完整特效");
-                sync();
-              },
-            );
-            refs.rows.push(() => {
-              const reduce = Boolean(root[MOTION_KEY]?.reduce);
-              press(pairs, reduce);
-              dot.hidden = !reduce;
-            });
-            break;
-          }
-          case "ambient": {
-            const pairs = segment<boolean>(
-              control,
-              [
-                [true, "开"],
-                [false, "关"],
-              ],
-              (value) => {
-                setAmbient(value);
-                say(value ? "背景氛围已打开" : "背景氛围已关掉");
-                sync();
-              },
-            );
-            refs.rows.push(() => {
-              const on = ambientOn();
-              press(pairs, on);
-              dot.hidden = on;
-            });
-            break;
-          }
-          case "key": {
-            const keyRow = spec;
-            const def = tuning.DEFAULTS[keyRow.key];
-            const entries = (tuning.OPTIONS[keyRow.key] ?? []).map(
-              (value): SegmentEntry<unknown> => [
-                value,
-                keyRow.label(value),
-                value === def ? "默认" : "",
-              ],
-            );
-            const pairs = segment<unknown>(control, entries, (value) => {
-              T()?.set(keyRow.key, value);
-              say(`${keyRow.title}：${keyRow.label(value)}`);
-              sync();
-            });
-            refs.rows.push((t) => {
-              press(pairs, t.get(keyRow.key));
-              dot.hidden = !Object.hasOwn(t.overrides, keyRow.key);
-            });
-            break;
-          }
-        }
-      }
+      buildCard(group, group.id === POWER_BASIC_GROUP ? body : moreBody, tuning);
     }
+    body.append(more, moreBody);
 
     const foot = el("footer", "pinkie-power__foot", sheetDialog);
     const note = el(
       "p",
       "pinkie-power__note",
       foot,
-      "碧琪不看电脑配置，每台电脑的效果都一样；只有你打开上面的「卡的时候自动减负」，真的卡了才会临时省一点。聊天记录类的改动在下次打开或切换聊天时生效，其它马上生效。",
+      "改动马上保存；聊天记录类的下次打开聊天生效。",
     );
     note.setAttribute("role", "note");
     refs.status = el("p", "pinkie-power__status", foot, "");
@@ -423,9 +479,10 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     reset.type = "button";
     reset.addEventListener("click", () => {
       T()?.reset();
+      root[LITE_KEY]?.set(false);
       root[MOTION_KEY]?.set?.(false);
       setAmbient(true);
-      say("全部恢复成默认啦");
+      say("已恢复默认");
       sync();
     });
     const done = el("button", "pinkie-power__done", actions, "好了");
@@ -489,6 +546,9 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     }
     custom.textContent = customLine(t.level, changed);
     custom.hidden = !changed;
+    if (refs.levelNote) {
+      refs.levelNote.textContent = POWER_LEVELS.find((level) => level.id === t.level)?.line ?? "";
+    }
     for (const update of refs.rows) {
       update(t);
     }
@@ -615,6 +675,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
     refs.rows.length = 0;
     refs.status = null;
     refs.custom = null;
+    refs.levelNote = null;
     if (root[POWER_KEY] === api) {
       Reflect.deleteProperty(root, POWER_KEY);
     }
