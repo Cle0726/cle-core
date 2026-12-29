@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to publish (e.g. cle-core-v2027.1.11)"
+        description: "Release tag to publish (e.g. cle-core-v2027.1.12)"
         required: true
 
 concurrency:
@@ -199,7 +199,7 @@ jobs:
             if [[ "${{ github.ref_name }}" == cle-core-v* ]]; then
               RELEASE_TAG="${{ github.ref_name }}"
             else
-              RELEASE_TAG="cle-core-v2027.1.11-c.0-ci"
+              RELEASE_TAG="cle-core-v2027.1.12-c.0-ci"
             fi
           fi
           node --import tsx scripts/pack-cle-core.mjs --tag "$RELEASE_TAG" --out-dir .artifacts/release-pack
@@ -274,10 +274,12 @@ jobs:
 
       # A change that needs both repositories uses the same branch name in each, so the
       # pair is tested together. Everything else is tested against Super Pinkie main.
+      # A release tag looks for a branch named like the tag: a core that the product still has
+      # to adopt can only be tested with that product change.
       - name: Checkout Cle0726/super-pinkie (same-named branch, else main)
         shell: bash
         env:
-          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           repo=https://github.com/Cle0726/super-pinkie.git
           ref=main
