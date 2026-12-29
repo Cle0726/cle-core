@@ -361,9 +361,10 @@ html[data-work-active][data-work-fullscreen] .shell.shell--chat > .shell-nav {
   display: none;
 }
 
+/* Metre 的侧栏分栏规则带两个 ID 权重，这里要压过它，不然全屏后留一条空白列。 */
 html[data-work-active][data-work-fullscreen][data-work-active][data-work-fullscreen]
   body
-  .shell.shell--chat.shell.shell--chat:not(#_w1) {
+  .shell.shell--chat.shell.shell--chat:not(#_w1):not(#_w2):not(#_w3) {
   grid-template-columns: 0 minmax(0, 1fr) !important;
   grid-template-areas: "nav topbar" "nav content" !important;
   column-gap: 0 !important;

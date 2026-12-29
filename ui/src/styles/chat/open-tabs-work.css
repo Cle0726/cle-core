@@ -380,12 +380,13 @@ html[data-work-active][data-work-chat-overlay="open"]:is([data-pinkie-night], [d
     0 4px 18px rgba(0, 0, 0, 0.34);
 }
 
-html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]
+/* 节拍的谱纸背景把 .chat-main 这层的 --metre-bg 换成了透明，浮窗要用实底。 */
+html[data-work-active][data-work-chat-overlay="open"][data-laolao-mode="metre"]:not(#_w1):not(#_w2):not(#_w3)
   body
   .shell--chat
   .chat-main {
   border-color: color-mix(in srgb, var(--metre-text) 18%, transparent);
-  background: var(--metre-bg);
+  background: var(--pk-metre-backdrop-solid-bg, var(--metre-bg)) !important;
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.18);
 }
 
@@ -588,10 +589,11 @@ html[data-work-active][data-work-chat-overlay="open"]
   .shell--chat
   .chat-main
   .agent-chat__composer-shell {
-  width: calc(100% - 20px);
+  width: calc(100% - 24px);
   max-width: none;
-  margin: 4px 10px 10px;
-  padding: 0;
+  margin: 4px 12px 0;
+  /* 底部那一排下面留的空和聊天页一样。 */
+  padding: 0 0 14px;
 }
 
 html[data-work-active][data-work-chat-overlay="open"]
@@ -602,6 +604,19 @@ html[data-work-active][data-work-chat-overlay="open"]
   .chat-composer-model-control {
   width: max-content;
   max-width: none;
+}
+
+/* 节拍：作品菜单和「+」菜单用节拍的实底和线色，菜单项不带框。 */
+html[data-laolao-mode="metre"] :is(.pinkie-work-more, .pinkie-work-rename, .pinkie-tab-menu) {
+  border-color: var(--metre-line-strong);
+  background: var(--metre-surface);
+  color: var(--metre-text);
+}
+
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)
+  .pinkie-work-more
+  .pinkie-art-btn {
+  border-color: transparent !important;
 }
 
 @media (max-width: 650px) {

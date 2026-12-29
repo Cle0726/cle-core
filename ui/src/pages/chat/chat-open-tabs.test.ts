@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createArtifactHostContext } from "./artifact-dialogs.ts";
 import { createArtifactPreviewHelpers } from "./artifact-viewer.ts";
 import { ChatTabSet, createChatTabs } from "./chat-open-tabs.ts";
-import { forgetWorkTabs, messageWithWork } from "./chat-tab-context.ts";
+import { forgetWorkTabs } from "./chat-tab-context.ts";
 import { formatDisplayPath } from "./chat-work-bar.ts";
 
 const garden = { id: "one", path: "/mock/one.html", title: "花园" };
@@ -179,16 +179,13 @@ it("handles shortcuts only once and consumes Ctrl+W even on the pinned tab", asy
   }
 });
 
-it("resolves missing copies, refreshes the latest version and scopes follow-ups to the visible work", async () => {
+it("resolves missing copies and refreshes the latest version", async () => {
   const { tabs, view, item, request } = mounted();
   try {
     item.exists = false;
     await tabs.open("one");
     expect(document.querySelector(".pinkie-art-status")?.textContent).toContain("已移动或删除");
     expect(document.querySelector(".pinkie-art-status")?.textContent).toContain("找回");
-    expect(messageWithWork("b", "改标题")).toBe("改标题");
-    expect(messageWithWork("a", "/stop")).toBe("/stop");
-    expect(messageWithWork("a", "改标题")).toContain(item.path);
     item.exists = true;
     item.version = 2;
     item.versions.push({ v: 2, snapshot: true, size: 120 });
@@ -199,8 +196,6 @@ it("resolves missing copies, refreshes the latest version and scopes follow-ups 
     expect(request.mock.calls.filter(([method]) => method === "pinkie.artifacts.get")).toHaveLength(
       2,
     );
-    document.querySelector<HTMLButtonElement>(".pinkie-tab-label")!.click();
-    expect(messageWithWork("a", "改标题")).toBe("改标题");
   } finally {
     tabs.dispose();
     view.dispose();

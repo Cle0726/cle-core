@@ -22,7 +22,6 @@ export interface OpenViewerOptions {
   libraryPage?: HTMLElement;
   panel?: {
     host: HTMLElement;
-    actionsHost?: HTMLElement;
     position: { scroll?: number };
     ready: (item: ArtifactItem, dispose: () => void) => void;
     onTitle?: (title: string) => void;
@@ -375,7 +374,7 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       if(item.path)box.append(button("打开所在文件夹","pinkie-art-btn",()=>void api.revealFile?.(item.exists ? item.path : item.path.replace(/[\\/][^\\/]+$/, ""))));
       if (!executable && artifactCanOpen(ctx.win, item.path)) {
         box.append(
-          button(position ? "用电脑上的软件打开" : "用默认应用打开这个版本", "pinkie-art-btn", () => {
+          button(position ? "用其他软件打开" : "用默认应用打开这个版本", "pinkie-art-btn", () => {
             void (async () => {
               try {
                 const path = str(
@@ -742,9 +741,6 @@ export function createArtifactPreviewHelpers(ctx: ArtifactHostContext): Artifact
       document.removeEventListener("keydown", onKey, true);
       mask.removeEventListener("pointerdown", onPointerDown);
       mask.remove();
-      if (panel?.actionsHost?.contains(actions)) {
-        panel.actionsHost.replaceChildren();
-      }
       if (active === viewer) {
         active = null;
       }

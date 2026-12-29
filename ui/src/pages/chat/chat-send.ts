@@ -1,5 +1,4 @@
 // Control UI module implements app chat behavior.
-import { messageWithWork } from "./chat-tab-context.ts";
 import { shouldForwardModelCommandToServer } from "../../../../src/auto-reply/commands-registry.shared.js";
 import { isNonTerminalAgentRunStatus } from "../../../../src/shared/agent-run-status.js";
 import {
@@ -1229,8 +1228,7 @@ export async function handleSendChat(
   }
 
   const replyTarget = host.chatReplyTarget;
-  const quoted = replyTarget ? prependReplyQuote(message, replyTarget) : message;
-  const effectiveMessage = messageOverride == null && !skillWorkshopRevision && !isChatStopCommand(message) && !message.startsWith("/") ? messageWithWork(submittedSessionKey, quoted) : quoted;
+  const effectiveMessage = replyTarget ? prependReplyQuote(message, replyTarget) : message;
 
   // Stop and approval commands are local control actions, never forwarded to
   // an external web conversation. Other typed slash commands preflight before

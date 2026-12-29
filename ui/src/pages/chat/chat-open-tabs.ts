@@ -3,7 +3,6 @@ import { icons } from "../../components/icons.ts";
 import type { ArtifactHostContext } from "./artifact-dialogs.ts";
 import { COMPOSER, prefillComposer } from "./artifact-pick.ts";
 import type { OpenViewerOptions } from "./artifact-viewer.ts";
-import { setWorkContext } from "./chat-tab-context.ts";
 import { openTabMenu } from "./chat-tab-menu.ts";
 import { workBarIcons } from "./chat-work-bar.ts";
 import { hideChatWebsite, openChatWebsite } from "./link-viewer-boot.ts";
@@ -481,14 +480,12 @@ export function createChatTabs(
       v: work.v,
       panel: {
         host,
-        actionsHost: workActions,
         position: work,
         ready(item, dispose) {
           if (panel !== host) {
             dispose();
             return;
           }
-          setWorkContext(doc, key, item.path, host);
           work.latest = item.versions.at(-1)?.v;
           work.exists = item.exists;
           disposeViewer = dispose;
