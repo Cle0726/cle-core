@@ -699,4 +699,18 @@ describe("W3-5 native Metre permissions", () => {
       ["chat.send", expect.objectContaining({ sessionKey: key }), 30000],
     ]);
   });
+  it("opens its list above the whole draft box, not over the typed text", async () => {
+    const controls = document.querySelector(".agent-chat__composer-controls")!;
+    const input = document.createElement("div");
+    input.className = "agent-chat__input";
+    controls.replaceWith(input);
+    input.append(controls);
+    vi.spyOn(input, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 600, 700, 90));
+    await start();
+    const chip = getChip();
+    vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(new DOMRect(860, 660, 28, 28));
+    chip.click();
+    // jsdom gives the list no height, so its bottom edge lands 8px above the box.
+    expect(document.querySelector<HTMLElement>(".pk-perm-pop")!.style.top).toBe("592px");
+  });
 });

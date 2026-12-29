@@ -1,0 +1,27 @@
+/*
+ * 窄窗口（≤1100，侧栏变抽屉）时，设置页钉在 body 上（z-index 8），整个压在应用（openclaw-app，z-index 1）
+ * 里的抽屉上面，点开侧栏只看得到被盖住的一条。抽屉开着时设置页让出抽屉那一条、压暗，点击交给遮罩去关抽屉。
+ */
+@media (max-width: 1100px) {
+  html:has(.shell--nav-drawer-open)
+    :is(#laolao-user-settings, #pinkie-native-user-settings, .pinkie-native-settings-overlay) {
+    clip-path: inset(0 0 0 min(86vw, 320px));
+    filter: brightness(0.5);
+    pointer-events: none;
+  }
+}
+
+/*
+ * 总谱（应用里的侧栏板，--metre-board-w 由它自己写在根上）同样被设置页整个盖住：
+ * 停靠时设置页收到总谱左边（设置页的 left / width 是脚本按内容区写的行内样式，这里改用 right 收边）；
+ * 窄窗口的浮层总谱占满内容区，设置页先让开。
+ */
+html[data-metre-board="dock"]
+  :is(#laolao-user-settings, #pinkie-native-user-settings, .pinkie-native-settings-overlay) {
+  width: auto !important;
+  right: var(--metre-board-w) !important;
+}
+html[data-metre-board="overlay"]
+  :is(#laolao-user-settings, #pinkie-native-user-settings, .pinkie-native-settings-overlay) {
+  visibility: hidden;
+}
