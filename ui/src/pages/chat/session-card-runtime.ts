@@ -1,6 +1,7 @@
 import type { CrewApi } from "../../lib/crew/crew.ts";
 import { watchTree } from "../../lib/dom-watch/dom-watch.ts";
 import type { PinkieSessionListBridge } from "../../lib/session-list-boot.ts";
+import { getSessionCacheValue, setSessionCacheValue } from "./session-cache.ts";
 import { readCards, type Request, type Snapshot } from "./session-card-source.ts";
 import {
   el,
@@ -10,7 +11,6 @@ import {
   renderSessionCard,
   type Card,
 } from "./session-card-view.ts";
-import { getSessionCacheValue, setSessionCacheValue } from "./session-cache.ts";
 import {
   chooseAnchor,
   cardMeasure,

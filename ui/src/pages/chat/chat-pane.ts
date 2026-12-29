@@ -170,8 +170,8 @@ import { createRunStatusRuntime } from "./run-status-runtime.ts";
 import "./components/side-by-side-panel.ts";
 import { bindRunStatusVisibility } from "./run-status-visibility.ts";
 import { scheduleChatScroll } from "./scroll.ts";
-import { SessionViewKeeper } from "./session-view-memory.ts";
 import { clearChatMessagesFromCache } from "./session-message-cache.ts";
+import { SessionViewKeeper } from "./session-view-memory.ts";
 import {
   interceptSideBySideComposerSend,
   isSideBySidePaneBusy,
