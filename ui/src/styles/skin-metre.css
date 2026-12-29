@@ -1535,6 +1535,19 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.assistant .chat-text a {
   color: var(--metre-accent) !important;
 }
+/* 文件名链接和网址同一个颜色。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .chat-group.assistant .chat-text .markdown-file-link,
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+  .pinkie-link-file
+  :is(
+    .pinkie-file-card__icon,
+    .pinkie-file-card__name,
+    .laolao-delivery-card__visual,
+    .laolao-delivery-card__name,
+    .chat-assistant-attachment-card__link
+  ) {
+  color: var(--metre-accent) !important;
+}
 @media (max-width: 920px) {
   html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home {
     padding-top: var(--metre-home-pt, 48px) !important;
