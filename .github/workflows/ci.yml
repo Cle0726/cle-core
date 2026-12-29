@@ -41,7 +41,9 @@ jobs:
           # vars.CLE_LINUX_RUNS_ON (JSON, e.g. ["self-hosted","linux","cle-core"]) moves the
           # linux leg, scope and metre-web onto self-hosted runners; unset = GitHub-hosted.
           lin='${{ vars.CLE_LINUX_RUNS_ON || '"ubuntu-latest"' }}'
-          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"macos-latest","label":"macos"}]'
+          # The user's own Mac when it is set up (label pinkie-mac); outside branches stay on GitHub's.
+          mac='${{ !github.event.pull_request.head.repo.fork && vars.PINKIE_MAC_RUNS_ON || 'macos-latest' }}'
+          full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"'"$mac"'","label":"macos"}]'
           m="$full"
           code=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
