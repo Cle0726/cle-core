@@ -112,6 +112,15 @@ class PinkieRoomsTest {
   }
 
   @Test
+  fun aLinkToAChatTheListDoesNotHaveIsReportedSoTheListCanBeAskedAgain() {
+    val rooms = listOf(PinkieRoom(key = "agent:main:pinkie-phone-1"))
+    val text = "[港赛](pinkie://room/agent:main:pinkie-phone-1) [作业](pinkie://room/agent:main:pinkie-phone-2) [网页](https://example.com)"
+
+    assertEquals(listOf("agent:main:pinkie-phone-2"), unlistedRooms(text, rooms))
+    assertEquals(emptyList<String>(), unlistedRooms("没有链接", rooms))
+  }
+
+  @Test
   fun timesReadShort() {
     val zone = ZoneId.of("UTC")
     // 2027-01-15 08:00 UTC, a Friday.

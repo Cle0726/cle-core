@@ -31,13 +31,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -52,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,6 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -287,11 +293,21 @@ private fun RoomLetters(panel: RoomPanel) {
   }
 }
 
+/** Top and foot of the panel's paper. */
+private fun letterTones(dark: Boolean): List<Color> = if (dark) listOf(Color(0xFF2B2030), Color(0xFF221A26)) else listOf(Color(0xFFFFFAF3), Color(0xFFFDF4E9))
+
+/** A long list runs on under the account bar: its last lines go pale into the paper instead of being cut. */
+@Composable
+internal fun LetterFoot(modifier: Modifier = Modifier) {
+  val paper = letterTones(isSystemInDarkTheme()).last()
+  Box(modifier.fillMaxWidth().height(36.dp).background(Brush.verticalGradient(listOf(paper.copy(alpha = 0f), paper))))
+}
+
 /** The panel's own paper, warm by day and deep plum by night, with the flowers barely showing. */
 @Composable
 internal fun Modifier.letterGround(): Modifier {
   val dark = isSystemInDarkTheme()
-  val tones = if (dark) listOf(Color(0xFF2B2030), Color(0xFF221A26)) else listOf(Color(0xFFFFFAF3), Color(0xFFFDF4E9))
+  val tones = letterTones(dark)
   return background(Brush.verticalGradient(tones)).paint(
     painterResource(R.drawable.pinkie_folio),
     sizeToIntrinsics = false,
@@ -713,6 +729,19 @@ private fun NameLine(
   )
 }
 
+/** The keys sit under the line being written on: the whole slip comes above the keyboard, not just the line. */
+@Composable
+private fun Modifier.aboveKeyboard(): Modifier {
+  val whole = remember { BringIntoViewRequester() }
+  val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+  LaunchedEffect(keyboard) {
+    if (keyboard == 0) return@LaunchedEffect
+    withFrameNanos { }
+    whole.bringIntoView()
+  }
+  return bringIntoViewRequester(whole)
+}
+
 /** The key that opened it becomes a slip to write the name on; the keyboard is up at once. */
 @Composable
 private fun NewRoom(
@@ -726,6 +755,7 @@ private fun NewRoom(
   val send = { if (title.isNotBlank() && !busy) onCreate(title.trim()) }
   Column(
     Modifier
+      .aboveKeyboard()
       .fillMaxWidth()
       .padding(top = 6.dp, bottom = Space.S)
       .letterPaper()
@@ -756,7 +786,8 @@ private fun RoomEditor(
       is RoomEdit.Rename -> Space.M
       is RoomEdit.Delete -> 10.dp
     }
-  Column(Modifier.fillMaxWidth().padding(top = top, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+  val place = if (edit is RoomEdit.Rename) Modifier.aboveKeyboard() else Modifier
+  Column(place.fillMaxWidth().padding(top = top, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
     when (edit) {
       is RoomEdit.Choose ->
         Row(horizontalArrangement = Arrangement.spacedBy(Space.S)) {

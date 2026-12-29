@@ -515,6 +515,9 @@ private fun RowScope.LessonCell(
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     Text(lesson.course.name, color = ink, fontFamily = songti, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, textDecoration = line, maxLines = if (covers.first == covers.last) 2 else 4, overflow = TextOverflow.Ellipsis)
-    Text(lesson.room, color = ink.copy(alpha = 0.82f), fontSize = 11.sp, lineHeight = 14.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
+    // With large text a column is narrower than "教三-201", and line breaking keeps "-201" with the
+    // character before it: let it break after the hyphen instead of inside the number.
+    val room = if (LocalDensity.current.fontScale > 1.1f) lesson.room.replace("-", "-\u200B") else lesson.room
+    Text(room, color = ink.copy(alpha = 0.82f), fontSize = 11.sp, lineHeight = 14.sp, textDecoration = line, maxLines = if (covers.first == covers.last) 1 else 3, overflow = TextOverflow.Ellipsis)
   }
 }

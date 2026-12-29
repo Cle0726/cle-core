@@ -956,8 +956,15 @@ private fun MenuSheet(
     if (chats == null) {
       Column(Modifier.imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.L)) { body() }
     } else {
-      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { chats() }
-      Box(Modifier.navigationBarsPadding()) { AccountBar(app) { menu = it } }
+      // Naming, renaming and searching bring the keyboard up: the list and the account bar stay above it.
+      Column(Modifier.weight(1f).imePadding()) {
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1f)) {
+          Column(Modifier.fillMaxSize().verticalScroll(scroll)) { chats() }
+          if (scroll.canScrollForward) LetterFoot(Modifier.align(Alignment.BottomCenter))
+        }
+        Box(Modifier.navigationBarsPadding()) { AccountBar(app) { menu = it } }
+      }
     }
   }
   Presence(menu) { over ->

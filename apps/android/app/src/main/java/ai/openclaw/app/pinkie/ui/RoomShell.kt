@@ -7,6 +7,7 @@ import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieRoom
 import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
+import ai.openclaw.app.pinkie.unlistedRooms
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,9 @@ import kotlinx.coroutines.withContext
 
 /** While the drawer is open the list is asked again this often. */
 private const val ROOM_POLL_MS = 5_000L
+
+/** How long to wait before each new try while a reply points at a chat the list does not have. */
+private val ROOM_BEHIND_MS = longArrayOf(500L, 2_000L, 5_000L, 15_000L)
 
 /** The side chat on screen: what the title shows and the way back. */
 internal class RoomHere(
@@ -96,6 +100,21 @@ internal fun RoomShell(
   // Asked again on connecting, on coming back to the main chat and whenever a reply ends.
   LaunchedEffect(computer, connected, key == phoneMain(mainKey), running == 0) {
     if (connected) quietly { app.pinkieRooms.refresh() }
+  }
+  // That timing can miss a chat the reply itself just made, which would leave its link as plain words.
+  // So a link to an unlisted chat asks again on its own; one that was deleted is given up on.
+  val behind =
+    remember(messages, rooms) {
+      messages
+        .filter { it.role == "assistant" }
+        .flatMapTo(HashSet()) { message -> message.content.flatMap { unlistedRooms(it.text.orEmpty(), rooms) } }
+    }
+  LaunchedEffect(computer, connected, directMode, behind) {
+    if (!connected || directMode || behind.isEmpty() || support == RoomSupport.No) return@LaunchedEffect
+    for (pause in ROOM_BEHIND_MS) {
+      delay(pause)
+      quietly { app.pinkieRooms.refresh() }
+    }
   }
   // While the list is open it is asked again every few seconds; its looks only show what came back.
   var problem by remember { mutableStateOf<String?>(null) }

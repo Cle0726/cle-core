@@ -199,6 +199,20 @@ fun plainUnknownRooms(
   }
 }
 
+/** The chats [text] points at that [rooms] does not have: the list is behind, or the chat is gone. */
+fun unlistedRooms(
+  text: String,
+  rooms: List<PinkieRoom>,
+): List<String> {
+  if (ROOM_LINK !in text) return emptyList()
+  val listed = rooms.mapTo(HashSet()) { it.key }
+  return roomMarkdownLink
+    .findAll(text)
+    .mapNotNull { roomKeyOf(it.groupValues[2]) }
+    .filterNot { it in listed }
+    .toList()
+}
+
 /** The time today, then "昨天", the weekday within a week, and the date before that. */
 fun roomTime(
   at: Long,
