@@ -349,13 +349,26 @@ export function startSessionCards() {
     return panes.find((pane) => pane.active === true) || panes[0] || null;
   }
 
+  let shownKey = "",
+    leftKey = "";
   function currentKey() {
     if (!activePane()) {
       return "";
     }
+    const shown = activePane()?.state?.sessionKey ?? "";
+    if (shown && shown !== shownKey) {
+      leftKey = shownKey;
+      shownKey = shown;
+    }
+    const address = new URL(location.href).searchParams.get("session") ?? "";
+    // The rows can move before the address does. While it still names the session the pane
+    // just left, believe the pane, or that session's parent link lingers over this one.
+    if (address && address === leftKey) {
+      return shown;
+    }
     return (
-      new URL(location.href).searchParams.get("session") ||
-      activePane()?.state?.sessionKey ||
+      address ||
+      shown ||
       document.querySelector<HTMLElement>(".sidebar-recent-session--active[data-session-key]")
         ?.dataset.sessionKey ||
       ""

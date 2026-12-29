@@ -107,7 +107,10 @@ function probe() {
   const bubble = [...thread.querySelectorAll(".chat-group .chat-bubble[data-message-id]")].find(
     (node) => node.getBoundingClientRect().bottom > top,
   );
+  const address = new URL(location.href);
   return {
+    address: `${address.pathname}?${address.searchParams.get("session")?.split(":").at(-1) ?? ""}`,
+    pane: document.querySelector("openclaw-chat-pane")?.state?.sessionKey?.split(":").at(-1),
     first: bubble?.textContent.trim().slice(0, 9) ?? "",
     offset: bubble ? Math.round(bubble.getBoundingClientRect().top - top) : 0,
     fromBottom: Math.round(thread.scrollHeight - thread.clientHeight - thread.scrollTop),
@@ -189,11 +192,15 @@ await captureShots({
     print("back frames", backFrames);
     const after = backFrames.at(-1);
     expectSamePlace("back through the parent link", before, after);
+    // A frame showing the parent's rows must not still wear the child's way back.
+    const stale = backFrames.filter((frame) => frame.parentLink && frame.first.startsWith("父会话"));
+    if (stale.length) throw new Error(`child link over the parent: ${JSON.stringify(stale)}`);
 
     // Second visit: the child's parent link and the parent's card are on hand at once.
+    const second = record(page, 2000);
     await page.evaluate((key) => window.__laolaoSidebar.navigateSession(key), CHILD);
+    print("second visit frames", await second);
     await page.locator(".pinkie-session-parent").waitFor();
-    await page.waitForTimeout(1000);
 
     const route = (name, search) =>
       page.evaluate(
