@@ -206,7 +206,10 @@ fun roomTime(
   zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ): String {
   if (at <= 0) return ""
-  val then = java.time.Instant.ofEpochMilli(at).atZone(zone)
+  val then =
+    java.time.Instant
+      .ofEpochMilli(at)
+      .atZone(zone)
   val day = then.toLocalDate()
   val today =
     java.time.Instant

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -337,7 +338,7 @@ private fun NoteSlip(
       fontSize = 14.sp,
       color = if (error) MaterialTheme.colorScheme.error else LocalGlass.current.ink,
     )
-    if (action != null) TextKey(action, onAction)
+    if (action != null) TextKey(action, onClick = onAction)
   }
 }
 
@@ -345,10 +346,11 @@ private fun NoteSlip(
 @Composable
 private fun TextKey(
   words: String,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
   Box(
-    Modifier
+    modifier
       .heightIn(min = 48.dp)
       .clip(Radii.cell)
       .clickable(role = Role.Button, onClick = onClick)
@@ -372,7 +374,7 @@ private fun SectionHead(
   Row(
     Modifier
       .fillMaxWidth()
-      .padding(top = Space.L)
+      .padding(top = if (quiet) Space.M else Space.L)
       .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
       .heightIn(min = 28.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -448,7 +450,8 @@ private fun RoomSearch(
         }
       },
     )
-    TextKey("取消", onClose)
+    // The word ends where the rule does; the room for the finger reaches past it.
+    TextKey("取消", Modifier.offset(x = 10.dp), onClick = onClose)
   }
 }
 

@@ -2,8 +2,8 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.pinkie.PinkieRoom
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,14 +48,14 @@ internal fun RoomEmpty(
     modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
-      .padding(start = 28.dp, end = 28.dp, top = 22.dp, bottom = Space.XL)
+      .padding(start = 28.dp, end = 28.dp, top = 27.dp, bottom = Space.XL)
       .letterPaper(airmail = true)
-      .padding(start = 22.dp, end = 22.dp, top = 30.dp, bottom = 20.dp),
+      .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 22.dp),
   ) {
-    Row(verticalAlignment = Alignment.Top) {
+    Box(Modifier.fillMaxWidth()) {
       Text(
         room.title,
-        Modifier.weight(1f).padding(top = Space.XS),
+        Modifier.fillMaxWidth().padding(end = 86.dp),
         fontFamily = songti,
         fontWeight = FontWeight.Bold,
         fontSize = 29.sp,
@@ -63,8 +64,18 @@ internal fun RoomEmpty(
       )
       if (room.createdAt > 0) {
         val day = Instant.ofEpochMilli(room.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-        // Stuck nearer the corner than the words are.
-        Postmark("${day.monthValue}·${day.dayOfMonth}", "开启", Modifier.offset(x = 10.dp, y = (-8).dp).alpha(0.8f))
+        // Stuck in the corner: it takes no height, so the words start right under the name.
+        Postmark(
+          "${day.monthValue}·${day.dayOfMonth}",
+          "开启",
+          Modifier
+            .align(Alignment.TopEnd)
+            .offset(x = 16.dp, y = (-4).dp)
+            .layout { measurable, constraints ->
+              val stamp = measurable.measure(constraints)
+              layout(stamp.width, 0) { stamp.place(0, 0) }
+            }.alpha(0.8f),
+        )
       }
     }
     // Ruled like writing paper: what it was opened for is written on the lines, or they wait empty.
