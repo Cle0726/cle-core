@@ -196,7 +196,14 @@ async function cost(page, label, act) {
     const { functionName, scriptId, lineNumber, columnNumber, url } = node.callFrame;
     if (["(root)", "(idle)"].includes(functionName)) return;
     const key = `${functionName} ${scriptId}:${lineNumber}:${columnNumber}`;
-    const entry = map.get(key) ?? { time: 0, functionName, scriptId, lineNumber, columnNumber, url };
+    const entry = map.get(key) ?? {
+      time: 0,
+      functionName,
+      scriptId,
+      lineNumber,
+      columnNumber,
+      url,
+    };
     entry.time += time;
     map.set(key, entry);
   };
@@ -288,7 +295,9 @@ await captureShots({
     const after = backFrames.at(-1);
     expectSamePlace("back through the parent link", before, after);
     // A frame showing the parent's rows must not still wear the child's way back.
-    const stale = backFrames.filter((frame) => frame.parentLink && frame.first.startsWith("父会话"));
+    const stale = backFrames.filter(
+      (frame) => frame.parentLink && frame.first.startsWith("父会话"),
+    );
     if (stale.length) throw new Error(`child link over the parent: ${JSON.stringify(stale)}`);
 
     // Second visit: the child's parent link and the parent's card are on hand at once.
