@@ -105,6 +105,24 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     expect(document.documentElement.hasAttribute("data-laolao-watchdog-state")).toBe(false);
   });
 
+  it("re-reads the open chat at once when 进阶调节 changes how much history to load", async () => {
+    const request = vi.fn(async (_method: string, _params: Record<string, unknown>) =>
+      history([msg("a1")]),
+    );
+    const { state } = mount(request);
+    state.chatMessages = [msg("a1")];
+    const reads = () => request.mock.calls.filter(([method]) => method === "chat.history").length;
+    const change = (keys: string[]) =>
+      window.dispatchEvent(new CustomEvent("pinkie:tuning-change", { detail: { keys } }));
+
+    change(["render.pixelRatio"]);
+    await Promise.resolve();
+    expect(reads()).toBe(0);
+
+    change(["history.pageSize"]);
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
+  });
+
   it("closes an owned retry ribbon on authoritative history synchronization, then expires once", async () => {
     vi.useFakeTimers();
     const gwRequest = vi.fn(async (method: string) =>

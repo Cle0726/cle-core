@@ -927,6 +927,7 @@ describe("K6-20 companion-controller", () => {
     let perfNow = 0;
     let away = false;
     const floatMark = vi.fn<(x: number, y: number, kind: string) => void>();
+    let reduced = false;
 
     const mockRigDestroy = vi.fn<() => void>();
     const mockRigImpulse = vi.fn<(kind: string, amount?: number) => void>();
@@ -972,7 +973,7 @@ describe("K6-20 companion-controller", () => {
       preview: true,
       now: () => now,
       perfNow: () => perfNow,
-      isReducedMotion: () => false,
+      isReducedMotion: () => reduced,
       rest: { isAway: () => away, isResting: () => away },
       immersion: { floatMark },
       rigFactory,
@@ -1130,13 +1131,31 @@ describe("K6-20 companion-controller", () => {
     expect(rigFactory).toHaveBeenCalledTimes(3);
     expect(controller.ambient.isRunning()).toBe(true);
 
+    // 减少动效 stops the rig and the ambient canvas the moment it is switched, and back.
+    reduced = true;
+    window.dispatchEvent(new Event("pinkie:motion-change"));
+    expect(mockRigDestroy).toHaveBeenCalledTimes(3);
+    expect(controller.getRig()).toBeNull();
+    expect(controller.ambient.isRunning()).toBe(false);
+    reduced = false;
+    window.dispatchEvent(new Event("pinkie:motion-change"));
+    expect(rigFactory).toHaveBeenCalledTimes(4);
+    expect(controller.ambient.isRunning()).toBe(true);
+
+    // 画布清晰度 rebuilds the rig so it redraws at the new resolution at once.
+    window.dispatchEvent(
+      new CustomEvent("pinkie:tuning-change", { detail: { keys: ["render.pixelRatio"] } }),
+    );
+    expect(mockRigDestroy).toHaveBeenCalledTimes(4);
+    expect(rigFactory).toHaveBeenCalledTimes(5);
+
     // Destroy removes all created DOM, attributes, observers, rig, and listeners
     controller.destroy();
     expect(shell.querySelector(".pinkie-buddy")).toBeNull();
     expect(shell.querySelector(".pinkie-focus-track")).toBeNull();
     expect(card.querySelector(".pinkie-ambient")).toBeNull();
     expect(document.documentElement.hasAttribute("data-pinkie-running")).toBe(false);
-    expect(mockRigDestroy).toHaveBeenCalledTimes(3);
+    expect(mockRigDestroy).toHaveBeenCalledTimes(5);
 
     // No leaked listeners after destroy
     const pauseCallsBefore = mockRigPause.mock.calls.length;

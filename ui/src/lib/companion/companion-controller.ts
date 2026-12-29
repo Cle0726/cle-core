@@ -3745,7 +3745,22 @@ export function createCompanionController(
     });
     addListener(win, "pinkie:tuning-change", (rawEvent) => {
       const detail = (rawEvent as CustomEvent<{ keys?: string[] }>).detail;
-      ambient.onTuningChange(Array.isArray(detail?.keys) ? detail.keys : []);
+      const keys = Array.isArray(detail?.keys) ? detail.keys : [];
+      // 小碧琪的画布只在建的时候量清晰度：改了就重建，不等下一次缩放窗口。
+      if (rig && keys.includes("render.pixelRatio")) {
+        dropRig();
+        ensureRig();
+      }
+      ambient.onTuningChange(keys);
+    });
+    // 减少动效拨一下当场生效：动着的小碧琪和氛围画布立刻停，拨回来立刻接着动。
+    addListener(win, "pinkie:motion-change", () => {
+      if (isReducedMotion()) {
+        dropRig();
+      } else if (!suspended) {
+        ensureRig();
+      }
+      ambient.sync();
     });
 
     if (preview) {

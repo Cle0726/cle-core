@@ -482,7 +482,7 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
       "p",
       "pinkie-power__note",
       foot,
-      "改动马上保存；聊天记录类的下次打开聊天生效。",
+      "改了当场生效。聊天记录调小时，已经显示出来的旧消息下次打开聊天再收起。",
     );
     note.setAttribute("role", "note");
     refs.status = el("p", "pinkie-power__status", foot, "");
