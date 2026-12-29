@@ -21,6 +21,8 @@ type ChatScrollHost = {
   chatNewMessagesBelow: boolean;
   chatIsProgrammaticScroll: boolean;
   chatProgrammaticScrollTarget: number;
+  /** A returning reader is being put back; arriving history is not "new messages". */
+  chatPlacingReader?: boolean;
   settings?: {
     chatAutoScroll?: ChatAutoScrollMode;
   };
@@ -89,7 +91,10 @@ export function scheduleChatScroll(
               (host.chatUserNearBottom || distanceFromBottom < NEAR_BOTTOM_THRESHOLD))));
 
       if (!shouldStick) {
-        if (contentChanged || (options.source === "resize" && contentGrew)) {
+        if (
+          !host.chatPlacingReader &&
+          (contentChanged || (options.source === "resize" && contentGrew))
+        ) {
           host.chatNewMessagesBelow = true;
         }
         return;
