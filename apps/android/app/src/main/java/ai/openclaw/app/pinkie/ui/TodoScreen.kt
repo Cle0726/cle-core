@@ -353,6 +353,7 @@ private fun TodoRow(
       item.title,
       Modifier.weight(1f),
       style = MaterialTheme.typography.bodyLarge,
+      fontFamily = songti,
       color = if (done) colors.inkSoft else colors.ink,
       textDecoration = if (done) TextDecoration.LineThrough else null,
       maxLines = 2,
