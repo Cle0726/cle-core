@@ -613,6 +613,18 @@ html[data-laolao-mode="metre"] #pinkie-power :is(.pinkie-power__avatar, .pinkie-
 html[data-laolao-mode="metre"] #pinkie-power .pinkie-power__level {
   min-height: 36px;
 }
+/* Metre 给专业用户用：只留标签、档位、开关、按钮和状态，不写说明文字。 */
+html[data-laolao-mode="metre"]
+  #pinkie-power
+  :is(
+    .pinkie-power__sub,
+    .pinkie-power__level-line,
+    .pinkie-power__row-hint:not(.pinkie-power__auto-live),
+    .pinkie-power__more-hint,
+    .pinkie-power__note
+  ) {
+  display: none;
+}
 
 html[data-pinkie-night] #pinkie-power-entry:hover {
   box-shadow: inset 0 0 0 1px #ff9ac4bf;
