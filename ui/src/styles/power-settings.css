@@ -471,11 +471,12 @@
   cursor: pointer;
 }
 #pinkie-power .pinkie-power__reset {
-  border: 1px solid var(--pp-line);
+  border: 1px solid var(--pp-ring);
   background: transparent;
   color: var(--pp-accent-ink);
 }
 #pinkie-power .pinkie-power__reset:hover {
+  border-color: var(--pp-muted);
   background: var(--pp-tint);
 }
 #pinkie-power .pinkie-power__done {
