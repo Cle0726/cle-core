@@ -67,6 +67,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -157,7 +158,10 @@ internal fun HomeScreen(
   val lifecycle by owner.lifecycle.currentStateFlow.collectAsState()
   val window = LocalWindowInfo.current.containerSize
   val density = LocalDensity.current
-  val enoughRoom = with(density) { window.height.toDp() >= 560.dp && WindowInsets.ime.getBottom(this) == 0 }
+  val tallEnough = with(density) { window.height.toDp() >= 560.dp }
+  val typing = WindowInsets.ime.getBottom(density) > 0
+  val enoughRoom = tallEnough && !typing
+  val focusManager = LocalFocusManager.current
   val start = live.working?.since?.coerceAtLeast(1) ?: 0L
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
@@ -208,7 +212,9 @@ internal fun HomeScreen(
   val behind = rememberHazeState()
   val sheets = remember { Cover() }
   val foldDesk: (Boolean) -> Unit = { next ->
-    if (enoughRoom && cards.isEmpty() && approvals.isEmpty()) {
+    if (tallEnough && cards.isEmpty() && approvals.isEmpty()) {
+      // The keyboard only takes the room for the moment: put it away and open where it is.
+      if (typing) focusManager.clearFocus()
       expandedSince = if (next) 0L else start
     } else {
       fullScreen = true
