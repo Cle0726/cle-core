@@ -1145,10 +1145,17 @@ private fun Composer(
         )
       }
     }
-    if (attachments.isNotEmpty()) {
+    // Sent files stay in the field until their bubble has been measured and lifts off: never a blink between.
+    val kept = remember { mutableListOf<PendingAttachment>() }
+    val waiting = flights.atRest?.attachments == true
+    if (attachments.isNotEmpty() || !waiting) {
+      kept.clear()
+      kept.addAll(attachments)
+    }
+    if (kept.isNotEmpty()) {
       // Keep the newest print at the trailing edge even as a photo decodes or the
       // dock changes width. Reversing both preserves the original reading order.
-      val prints = attachments.toList().asReversed()
+      val prints = kept.asReversed().toList()
       BoxWithConstraints(Modifier.fillMaxWidth()) {
         val (photoWidth, tagWidth) = attachmentWidths(maxWidth)
         key(prints.first().id) {
