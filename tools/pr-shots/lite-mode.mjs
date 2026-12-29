@@ -117,7 +117,7 @@ const probe = (page) =>
     };
     const root = document.documentElement;
     return {
-      lite: root.hasAttribute("data-pinkie-lite"),
+      lite: root.hasAttribute("data-pinkie-lite-mode"),
       reduce: root.hasAttribute("data-pinkie-reduce-motion"),
       mode: root.getAttribute("data-laolao-mode"),
       blur,

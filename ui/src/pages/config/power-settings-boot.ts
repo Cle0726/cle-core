@@ -354,13 +354,13 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
           );
           refs.rows.push(() => {
             // 轻量模式 stops the canvas without touching the saved preference.
-            const lite = liteOn();
+            const liteActive = liteOn();
             const on = ambientOn();
-            press(pairs, on && !lite);
+            press(pairs, on && !liteActive);
             for (const [, node] of pairs) {
-              node.disabled = lite;
+              node.disabled = liteActive;
             }
-            hint.textContent = lite ? "轻量模式开着，背景氛围先停了。" : spec.hint;
+            hint.textContent = liteActive ? "轻量模式开着，背景氛围先停了。" : spec.hint;
             dot.hidden = on;
           });
           break;
@@ -370,10 +370,9 @@ function activate(root: PowerSettingsBootRoot, doc: Document): PowerSettingsBoot
           const def = tuning.DEFAULTS[keyRow.key];
           const pairs = segment<unknown>(
             control,
-            (tuning.OPTIONS[keyRow.key] ?? []).map((value): SegmentEntry<unknown> => [
-              value,
-              keyRow.label(value),
-            ]),
+            (tuning.OPTIONS[keyRow.key] ?? []).map(
+              (value): SegmentEntry<unknown> => [value, keyRow.label(value)],
+            ),
             (value) => {
               T()?.set(keyRow.key, value);
               say(`${keyRow.title}：${keyRow.label(value)}`);

@@ -1,6 +1,6 @@
 /**
  * 轻量模式: one switch for slow computers. While it is on, `html` carries
- * `data-pinkie-lite`; `styles/boot/999-lite-mode.css` strips the wallpaper,
+ * `data-pinkie-lite-mode`; `styles/boot/999-lite-mode.css` strips the wallpaper,
  * frosted glass and decorations, the companion releases its WebGL rig and
  * ambient canvas, and 减少动效 is turned on (the thinking animation keeps
  * running). Switching it off restores the motion setting it found.
@@ -10,7 +10,9 @@
  */
 
 export const LITE_STORAGE_KEY = "pinkie.lite.v1";
-export const LITE_ATTRIBUTE = "data-pinkie-lite";
+// Not `data-pinkie-lite`: that is the retired switch platform-surface removes at
+// startup, and the thinking animation stands still while it is set.
+export const LITE_ATTRIBUTE = "data-pinkie-lite-mode";
 export const LITE_CHANGE_EVENT = "pinkie:lite-change";
 
 const MOTION_KEY = "__pinkieMotion";

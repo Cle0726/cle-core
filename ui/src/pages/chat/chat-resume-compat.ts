@@ -1257,6 +1257,9 @@ export function installResumeCompatibility(
     }
     rereading = true;
     do {
+      if (disposed) {
+        break;
+      }
       rereadAgain = false;
       // 正在回复时不打断：先记下来，回复完由下面的定时检查补读。
       rereadPending = busy() || document.hidden;
@@ -1271,7 +1274,7 @@ export function installResumeCompatibility(
           // 读不到就保持现在显示的内容，下一次恢复会按新的数读。
         }
       }
-    } while (rereadAgain && !disposed);
+    } while (rereadAgain);
     rereading = false;
   };
   const onTuningChange = (e: Event) => {

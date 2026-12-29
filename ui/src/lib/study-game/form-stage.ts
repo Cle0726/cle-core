@@ -1604,7 +1604,12 @@ export function createStudyGameFormStage(
   ): FormStageController {
     const mode: FormStageMode =
       opts.mode === "avatar" ? "avatar" : opts.mode === "camp" ? "camp" : "stage";
-    if (!doc || !winRef || !has(id) || doc.documentElement.hasAttribute("data-pinkie-lite")) {
+    if (
+      !doc ||
+      !winRef ||
+      !has(id) ||
+      doc.documentElement.matches("[data-pinkie-lite], [data-pinkie-lite-mode]")
+    ) {
       return fallback(host, id, mode, opts);
     }
     let st: FormStageRenderer;

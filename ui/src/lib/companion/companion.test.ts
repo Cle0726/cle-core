@@ -1117,16 +1117,18 @@ describe("K6-20 companion-controller", () => {
     expect(rigFactory).toHaveBeenCalledTimes(2);
 
     // 轻量模式 releases the rig and the ambient canvas, and neither comes back until it is off.
+    // The canvas comes back 300ms after the mode change finished above.
+    vi.advanceTimersByTime(300);
     controller.setPref("ambient", true);
     expect(controller.ambient.isRunning()).toBe(true);
-    document.documentElement.setAttribute("data-pinkie-lite", "");
+    document.documentElement.setAttribute("data-pinkie-lite-mode", "");
     window.dispatchEvent(new Event("pinkie:lite-change"));
     expect(mockRigDestroy).toHaveBeenCalledTimes(2);
     expect(controller.getRig()).toBeNull();
     controller.beat();
     expect(rigFactory).toHaveBeenCalledTimes(2);
     expect(controller.ambient.isRunning()).toBe(false);
-    document.documentElement.removeAttribute("data-pinkie-lite");
+    document.documentElement.removeAttribute("data-pinkie-lite-mode");
     window.dispatchEvent(new Event("pinkie:lite-change"));
     expect(rigFactory).toHaveBeenCalledTimes(3);
     expect(controller.ambient.isRunning()).toBe(true);

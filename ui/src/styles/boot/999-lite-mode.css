@@ -1,20 +1,20 @@
 /* 轻量模式（进阶调节里的开关，见 lib/lite-mode.ts）：给卡的电脑，关掉一层层叠着的装饰，
-   像普通编程软件。每一条都要求 html[data-pinkie-lite]，开关关着时什么都不改。
+   像普通编程软件。每一条都要求 html[data-pinkie-lite-mode]，开关关着时什么都不改。
    动画和过渡由「减少动效」停掉（开关会顺手打开它），这里不重复写；思考动画照常。 */
 
 /* ── 毛玻璃和文字阴影：所有模式都关 ─────────────────────────────── */
-html[data-pinkie-lite] *,
-html[data-pinkie-lite] *::before,
-html[data-pinkie-lite] *::after {
+html[data-pinkie-lite-mode] *,
+html[data-pinkie-lite-mode] *::before,
+html[data-pinkie-lite-mode] *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   text-shadow: none !important;
 }
-html[data-pinkie-lite] ::backdrop {
+html[data-pinkie-lite-mode] ::backdrop {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) {
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2):not(#_l3) {
   --shadow-sm: none !important;
   --shadow-md: none !important;
   --shadow-lg: none !important;
@@ -25,13 +25,13 @@ html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) {
 }
 
 /* ── 实色底：Metre 有自己的皮肤，不动它的颜色 ───────────────────── */
-html[data-pinkie-lite] {
+html[data-pinkie-lite-mode] {
   --pk-lite-bg: #faf9fa;
   --pk-lite-surface: #ffffff;
   --pk-lite-subtle: #f2f0f1;
   --pk-lite-line: rgba(24, 20, 23, 0.13);
 }
-html[data-pinkie-lite]:is([data-theme-mode="dark"], [data-theme="dark"], [data-pinkie-night]) {
+html[data-pinkie-lite-mode]:is([data-theme-mode="dark"], [data-theme="dark"], [data-pinkie-night]) {
   --pk-lite-bg: #171519;
   --pk-lite-surface: #211e23;
   --pk-lite-subtle: #2a262d;
@@ -39,7 +39,7 @@ html[data-pinkie-lite]:is([data-theme-mode="dark"], [data-theme="dark"], [data-p
 }
 
 /* 去掉毛玻璃以后，半透明的底会透出后面的字，所以颜色变量一律换成不透明的。 */
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3) {
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3) {
   --bg: var(--pk-lite-bg) !important;
   --bg-accent: var(--pk-lite-subtle) !important;
   --bg-elevated: var(--pk-lite-surface) !important;
@@ -57,16 +57,16 @@ html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l
   --glass-elevated: var(--pk-lite-surface) !important;
   --glass-edge: var(--pk-lite-line) !important;
 }
-html[data-pinkie-lite] #pinkie-study-desk:not(#_l1):not(#_l2) {
+html[data-pinkie-lite-mode] #pinkie-study-desk:not(#_l1):not(#_l2) {
   --glass: var(--pk-lite-surface) !important;
   --glass-strong: var(--pk-lite-surface) !important;
   --glass-shadow: none !important;
 }
 
 /* 样式里写死了半透明颜色的浮层，逐个换实色。 */
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3):not(
-    #_l4
-  ):not(#_l5)
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(
+    #_l3
+  ):not(#_l4):not(#_l5)
   :is(
     .sidebar,
     .chat-workspace-rail,
@@ -96,21 +96,22 @@ html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l
 }
 
 /* ── 壁纸和雾层：整层拿掉，底色铺实 ─────────────────────────────── */
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3),
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3) body {
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3),
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3)
+  body {
   background: var(--pk-lite-bg) !important;
 }
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3)
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):not(#_l1):not(#_l2):not(#_l3)
   body::before {
   content: none !important;
 }
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):where(
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):where(
     :not([data-pinkie-desk-split])
   ):not(#_l1):not(#_l2):not(#_l3)
   :is(.shell, .card.chat)::before {
   content: none !important;
 }
-html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):where(
+html[data-pinkie-lite-mode]:where(:not([data-laolao-mode="metre"])):where(
     :not([data-pinkie-desk-split])
   ):not(#_l1):not(#_l2):not(#_l3)
   :is(.shell, .card.chat)::after {
@@ -118,17 +119,17 @@ html[data-pinkie-lite]:where(:not([data-laolao-mode="metre"])):where(
 }
 
 /* ── 装饰物 ──────────────────────────────────────────────────── */
-html[data-pinkie-lite]:not(#_l1):not(#_l2)
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2)
   :is(.pinkie-ambient, .pinkie-burst, .laolao-welcome-particles) {
   display: none !important;
 }
 /* 随机一句是自己冒出来的浮层，收掉；碧琪回答问题的气泡不受影响。 */
-html[data-pinkie-lite]:not(#_l1):not(#_l2) .pinkie-buddy__bubble.is-quote {
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2) .pinkie-buddy__bubble.is-quote {
   display: none !important;
 }
 
 /* 小碧琪换成一个小文字按钮：不画图，点开还是原来的小菜单（里面有「进阶调节」）。 */
-html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy {
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy {
   --buddy-w: 52px;
   right: 24px;
   bottom: calc(100% + 4px);
@@ -136,16 +137,18 @@ html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy {
   height: 24px;
   aspect-ratio: auto;
 }
-html[data-pinkie-lite]:not(#_l1):not(#_l2)
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2)
   .pinkie-buddy
   :is(.pinkie-buddy__img, .pinkie-buddy__rig) {
   display: none !important;
 }
-html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy .pinkie-buddy__figure {
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy .pinkie-buddy__figure {
   animation: none !important;
   transform: none !important;
 }
-html[data-pinkie-lite]:not(#_l1):not(#_l2):not(#_l3) .pinkie-buddy .pinkie-buddy__figure::after {
+html[data-pinkie-lite-mode]:not(#_l1):not(#_l2):not(#_l3)
+  .pinkie-buddy
+  .pinkie-buddy__figure::after {
   content: "碧琪";
   position: absolute;
   inset: 0;

@@ -10,6 +10,7 @@ import {
   type LiteHandle,
   type LiteTarget,
 } from "./lite-mode.ts";
+import { installPlatformSurface } from "./platform-surface-boot.ts";
 
 const handles: LiteHandle[] = [];
 
@@ -54,6 +55,12 @@ describe("installLiteMode", () => {
     expect(handle.bridge.on).toBe(false);
     expect(document.documentElement.hasAttribute(LITE_ATTRIBUTE)).toBe(false);
     expect(motion.set).not.toHaveBeenCalled();
+  });
+
+  it("stays on when the platform surface boot retires the old lite switch", () => {
+    make({ [LITE_STORAGE_KEY]: "full" });
+    installPlatformSurface({ document }, () => "ANGLE (test)");
+    expect(document.documentElement.hasAttribute(LITE_ATTRIBUTE)).toBe(true);
   });
 
   it("turns motion off with the layers and restores it afterwards", () => {
@@ -104,7 +111,7 @@ describe("999-lite-mode.css", () => {
     "",
   );
 
-  it("changes nothing while the switch is off: every selector needs data-pinkie-lite", () => {
+  it("changes nothing while the switch is off: every selector needs data-pinkie-lite-mode", () => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
     const selectors: string[] = [];
@@ -128,7 +135,7 @@ describe("999-lite-mode.css", () => {
       }
       parts.push(part);
       for (const selector of parts) {
-        expect(selector.trim().startsWith("html[data-pinkie-lite]"), selector).toBe(true);
+        expect(selector.trim().startsWith("html[data-pinkie-lite-mode]"), selector).toBe(true);
       }
     }
   });

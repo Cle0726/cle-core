@@ -1371,7 +1371,7 @@ export function createCompanionController(
   };
 
   /** 轻量模式 (lib/lite-mode.ts): no WebGL rig and no ambient canvas while it is on. */
-  const isLite = (): boolean => doc.documentElement.hasAttribute("data-pinkie-lite");
+  const isLite = (): boolean => doc.documentElement.hasAttribute("data-pinkie-lite-mode");
 
   const dropRig = (): void => {
     if (rig) {
