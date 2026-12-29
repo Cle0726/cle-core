@@ -5,24 +5,31 @@
  * zero light-dark(). */
 html[data-laolao-mode="metre"] .agent-chat__composer-combobox > .pk-stash {
   position: absolute;
-  right: 60px;
+  right: var(--pk-stash-right, 60px);
   bottom: 10px;
   z-index: 4;
   width: 34px;
   height: 34px;
 }
 
-/* 打的字不能钻到这颗键下面。键占框右沿往里 60–94px；对话页框的右内距是
- * --metre-composer-text-end（默认 52px），首页是 8px。文本框 width: 100%，
- * 外边距挤不动它，所以直接收宽。 */
+/* 回答进行中又打了字，停止键左边还有一颗发送键：再往左让一格，别被它盖住。 */
+html[data-laolao-mode="metre"]
+  .agent-chat__input:has(.chat-send-btn--stop):has(button.chat-send-btn:not(.chat-send-btn--stop))
+  .agent-chat__composer-combobox {
+  --pk-stash-right: 98px;
+}
+
+/* 打的字不能钻到这颗键下面：文本框右端停在键左边 4px（键宽 34px）。
+ * 对话页框的右内距是 --metre-composer-text-end（默认 52px），首页是 8px。
+ * 文本框 width: 100%，外边距挤不动它，所以直接收宽。 */
 html[data-laolao-mode="metre"] .agent-chat__composer-combobox:has(> .pk-stash) textarea {
-  width: calc(100% + var(--metre-composer-text-end, 52px) - 98px);
+  width: calc(100% + var(--metre-composer-text-end, 52px) - var(--pk-stash-right, 60px) - 38px);
 }
 
 html[data-laolao-mode="metre"][data-laolao-startup-home="1"]
   .agent-chat__composer-combobox:has(> .pk-stash)
   textarea {
-  width: calc(100% - 90px);
+  width: calc(100% + 8px - var(--pk-stash-right, 60px) - 38px);
 }
 
 html[data-laolao-mode="metre"] .pk-stash__btn,
