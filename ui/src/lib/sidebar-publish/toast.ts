@@ -67,6 +67,12 @@ export function installSidebarToast(
     });
     timer = browser.setTimeout(() => {
       timer = undefined;
+      // A hidden window paints no frame until it returns. Showing the notice
+      // then, after its time is up, would leave it on screen for good.
+      if (frame !== undefined) {
+        browser.cancelAnimationFrame(frame);
+        frame = undefined;
+      }
       if (ownsSlot()) {
         notice.classList.remove(VISIBLE_CLASS);
       } else {
