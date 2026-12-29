@@ -85,6 +85,7 @@ export function buildWorkspaceSkillCommandSpecs(
     skillFilter?: string[];
     eligibility?: SkillEligibilityContext;
     reservedNames?: Set<string>;
+    reuseRecentScan?: boolean;
   },
 ): SkillCommandSpec[] {
   const effectiveSkillFilter =
@@ -101,6 +102,7 @@ export function buildWorkspaceSkillCommandSpecs(
         bundledSkillsDir: opts?.bundledSkillsDir,
         skillFilter: effectiveSkillFilter,
         eligibility: opts?.eligibility,
+        reuseRecentScan: opts?.reuseRecentScan,
       });
   const userInvocable = filterUserInvocableSkillEntries(eligible);
   const used = new Set<string>();

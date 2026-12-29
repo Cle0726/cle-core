@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { withEnv } from "../test-utils/env.js";
 import { readLoggingConfig } from "./config.js";
 
@@ -51,6 +51,25 @@ describe("readLoggingConfig", () => {
         file: "/tmp/openclaw-custom.log",
         maxFileBytes: 1234,
       });
+    });
+  });
+
+  it("does not probe for the config file again on the next log line", () => {
+    const stateDir = path.dirname(writeConfig(`{ logging: { level: "debug" } }`));
+    const otherDir = path.dirname(writeConfig(`{ logging: { level: "warn" } }`));
+    const env = { OPENCLAW_CONFIG_PATH: undefined, OPENCLAW_TEST_FAST: undefined };
+    withEnv({ ...env, OPENCLAW_STATE_DIR: stateDir }, () => {
+      expect(readLoggingConfig()?.level).toBe("debug");
+      const probe = vi.spyOn(fs, "existsSync");
+      try {
+        expect(readLoggingConfig()?.level).toBe("debug");
+        expect(probe).not.toHaveBeenCalled();
+      } finally {
+        probe.mockRestore();
+      }
+    });
+    withEnv({ ...env, OPENCLAW_STATE_DIR: otherDir }, () => {
+      expect(readLoggingConfig()?.level).toBe("warn");
     });
   });
 
