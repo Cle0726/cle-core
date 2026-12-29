@@ -82,6 +82,7 @@ import {
   saveRouteSessionSettings,
   type ChatPageHost,
 } from "./chat-state.ts";
+import { acceptedProcessUserReceipt } from "./chat-timeline-rows.ts";
 import { renderChat, resetChatViewState, type ChatProps } from "./chat-view.ts";
 import { getChatViewport } from "./chat-viewport-boot.ts";
 import { isCheckpointRunActive } from "./checkpoint-helpers.ts";
@@ -115,6 +116,7 @@ import { exportChatMarkdown } from "./export.ts";
 import { createNativeLiveVoice } from "./live-voice-native.ts";
 import {
   createMessageActionsBridge,
+  createMessageActionsMetadataTransport,
   type MessageActionsBridgeTarget,
 } from "./message-actions-bridge.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
@@ -692,11 +694,13 @@ class ChatPane extends LitElement {
         this.liveVoice = null;
       }
     });
+    const messageActionsTransport = createMessageActionsMetadataTransport((method, params) =>
+      pageState.client
+        ? pageState.client.request(method, params)
+        : Promise.reject(new Error("网关未连接")),
+    );
     const messageActions = createMessageActionsRuntime({
-      request: (method, params) =>
-        pageState.client
-          ? pageState.client.request(method, params)
-          : Promise.reject(new Error("网关未连接")),
+      request: messageActionsTransport.request,
       sessionKey: () => pageState.sessionKey,
       busy: () =>
         this.state !== pageState ||
@@ -721,6 +725,7 @@ class ChatPane extends LitElement {
       },
     });
     this.messageActionsRuntime = messageActions;
+    chatState.addCleanup(messageActionsTransport.attach(this, messageActions.refresh));
     chatState.addCleanup(() => {
       if (this.messageActionsRuntime === messageActions) {
         this.messageActionsRuntime = null;
@@ -1157,8 +1162,28 @@ class ChatPane extends LitElement {
       this.context.gateway.subscribeEvents((event) => {
         const state = this.state;
         if (state) {
+          const previousProcessMessages =
+            event.event === "session.message" ? state.chatMessages : null;
+          const priorProcessRunId = state.chatRunId;
           runStatusRuntime.event(event);
           handlePageGatewayEvent(state, event);
+          if (
+            previousProcessMessages &&
+            this.processCardController &&
+            !this.processCardController.isLegacyActive()
+          ) {
+            const receipt = acceptedProcessUserReceipt({
+              payload: event.payload,
+              sessionKey: state.sessionKey,
+              currentSessionId: state.currentSessionId,
+              previousMessages: previousProcessMessages,
+              messages: state.chatMessages,
+              currentRunId: priorProcessRunId,
+            });
+            if (receipt) {
+              this.processCardController.observeAcceptedUserReceipt(receipt);
+            }
+          }
         }
         this.compactionController?.handleGatewayEvent(
           event.event,
@@ -1722,6 +1747,7 @@ class ChatPane extends LitElement {
     const queueSteerView = this.queueSteer?.view() ?? null;
     if (
       state.connected &&
+      typeof state.client?.request === "function" &&
       this.messageActionsRuntime &&
       (this.messageActionsHistory !== state.chatMessages ||
         this.messageActionsKey !== state.sessionKey)

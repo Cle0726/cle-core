@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  acceptedProcessUserReceipt,
   collapseFailedAssistantEntries,
   formatFailureSummary,
   pinkieRunIsActive,
@@ -122,5 +123,63 @@ describe("formatFailureSummary", () => {
       },
       { messages: [{ message: { __pinkieFailureCount: 1, content: [{ text: label + prefix }] } }] },
     ]);
+  });
+});
+
+describe("accepted process user receipts", () => {
+  const sessionKey = "agent:main:test";
+  const previous = { role: "user", content: "older", __openclaw: { id: "m10" } };
+  const durable = (idempotencyKey?: string) => ({
+    role: "user",
+    content: "current",
+    __openclaw: { id: "m11", ...(idempotencyKey ? { idempotencyKey } : {}) },
+  });
+  function pick(
+    message = durable(),
+    extras: Record<string, unknown> = {},
+    before: unknown[] = [previous],
+    after: unknown[] = [previous, message],
+  ) {
+    return acceptedProcessUserReceipt({
+      payload: {
+        sessionKey,
+        sessionId: "sid",
+        message,
+        messageId: "m11",
+        hasActiveRun: true,
+        activeRunIds: ["current-run"],
+        ...extras,
+      },
+      sessionKey,
+      currentSessionId: "sid",
+      previousMessages: before,
+      messages: after,
+      currentRunId: "",
+    });
+  }
+  it("uses the accepted durable fallback only with one authoritative active run", () => {
+    expect(pick()).toEqual({
+      sessionKey,
+      runId: "current-run",
+      messageId: "m11",
+      cardKey: `pinkie:process:${sessionKey}:m11`,
+    });
+    expect(pick(durable("current-run:user"))?.cardKey).toBe(
+      `pinkie:process:${sessionKey}:run:current-run`,
+    );
+  });
+  it("does not bind an ambiguous, conflicting, historical, rejected, or other-session receipt", () => {
+    const row = durable();
+    expect(pick(row, { activeRunIds: ["current-run", "other-run"] })).toBeNull();
+    expect(pick(row, { activeRunIds: [] })).toBeNull();
+    expect(pick(row, { runId: "other-run" })).toBeNull();
+    expect(pick(row, { hasActiveRun: false })).toBeNull();
+    expect(pick(durable("other-run:user"))).toBeNull();
+    expect(pick(row, { sessionKey: "agent:main:foreign" })).toBeNull();
+    expect(pick(row, { sessionId: "wrong-sid" })).toBeNull();
+    expect(pick(row, { messageId: "different-id" })).toBeNull();
+    expect(pick(row, {}, [previous, row], [previous, row])).toBeNull();
+    expect(pick(row, {}, [previous], [previous])).toBeNull();
+    expect(pick(row, {}, [previous], [row, previous])).toBeNull();
   });
 });

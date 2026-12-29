@@ -1013,6 +1013,179 @@ describe("native resume compatibility, mounted panes and a synthetic gateway", (
     expect(state.chatHistoryPagination?.nextOffset).toBe(384);
   });
 
+  it("preserves a same-incarnation reading span across a bounded offline append and fills its middle", async () => {
+    const tuning = createPinkieTuning({});
+    tuning.setLevel("saver");
+    vi.stubGlobal("PinkieTuning", tuning);
+    const persisted = Array.from({ length: 1034 }, (_, i) => ({
+      role: i % 2 ? "assistant" : "user",
+      content: i < 10 ? "reading-" + (i + 1) : "offline-added-" + (i - 9),
+      __openclaw: { id: "persisted-" + (i + 1) },
+    }));
+    const req = vi.fn(async (_method, params: Record<string, unknown>) => {
+      const end = Math.max(0, persisted.length - Number(params.offset));
+      const start = Math.max(0, end - Number(params.limit));
+      return {
+        ...history(persisted.slice(start, end), start > 0, persisted.length - start),
+        totalMessages: persisted.length,
+      };
+    });
+    const { state, pane } = mount(req);
+    const reading = persisted.slice(0, 10);
+    state.chatMessages = reading;
+    state.chatHistoryPagination = { sessionId: "id-A", totalMessages: 10, hasMore: false };
+    const follow = vi.fn();
+    state.scrollToBottom = follow;
+    pane["__pinkieHistoryBrowsing"] = true;
+    const resynced = vi.fn();
+    window.addEventListener("pinkie:session-resynced", resynced);
+    try {
+      expect(await api["__laolaoRecoverCurrentChat"]("offline-gap", { manual: true })).toBe(true);
+      expect(req.mock.calls).toEqual(
+        [0, 64, 128, 192].map((offset) => [
+          "chat.history",
+          { sessionKey: key, agentId: "main", offset, limit: 64, maxChars: 120000 },
+        ]),
+      );
+      expect(state.chatMessages).toEqual([...reading, ...persisted.slice(-256)]);
+      expect(state.chatMessages[0]).toBe(reading[0]);
+      expect(state.chatMessages.at(-1)).toBe(persisted.at(-1));
+      expect(state.chatHistoryPagination).toStrictEqual({
+        sessionId: "id-A",
+        totalMessages: 1034,
+        hasMore: true,
+        nextOffset: 256,
+      });
+      expect(resynced).toHaveBeenCalledOnce();
+      expect(resynced.mock.calls[0][0].detail).toEqual({ sessionKey: key, reason: "offline-gap" });
+
+      // The old reading span precedes the disconnected gap; filling it is not
+      // a normal prepend operation until the server pages reach that span.
+      pane.loadOlderMessages = vi.fn();
+      expect(await api["__laolaoLoadEarlierHistory"](pane)).toBe(true);
+      expect(pane.loadOlderMessages).not.toHaveBeenCalled();
+      expect(state.chatMessages).toEqual([...reading, ...persisted.slice(-320)]);
+      expect(state.chatHistoryPagination?.nextOffset).toBe(320);
+      for (let scans = 0; state.chatHistoryPagination?.hasMore; scans++) {
+        expect(scans).toBeLessThan(20);
+        expect(await api["__laolaoLoadEarlierHistory"](pane)).toBe(true);
+      }
+      expect(state.chatMessages).toEqual(persisted);
+      expect(state.chatMessages[0]).toBe(reading[0]);
+      expect(follow).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("pinkie:session-resynced", resynced);
+    }
+  });
+
+  it("rebases an already-partial reading span at the gap join and rejects a stale gap page", async () => {
+    const persisted = Array.from({ length: 3000 }, (_, i) => ({
+      role: i % 2 ? "assistant" : "user",
+      content: "message-" + (i + 1),
+      __openclaw: { id: "persisted-" + (i + 1) },
+    }));
+    let count = 1000;
+    const serverPage = (offset: number) => {
+      const end = Math.max(0, count - offset);
+      const start = Math.max(0, end - 128);
+      return {
+        ...history(persisted.slice(start, end), start > 0, count - start),
+        totalMessages: count,
+      };
+    };
+    let pending: { promise: Promise<unknown>; resolve: (value: unknown) => void } | undefined;
+    const request = vi.fn(async (_method, params: Record<string, unknown>) =>
+      pending ? pending.promise : serverPage(Number(params.offset)),
+    );
+    const { state, pane } = mount(request);
+    expect(await api["__laolaoRecoverCurrentChat"]("start", { manual: true })).toBe(true);
+    expect(await api["__laolaoLoadEarlierHistory"](pane)).toBe(true);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(640);
+    const reading = state.chatMessages[0];
+    count = 3000;
+    expect(await api["__laolaoRecoverCurrentChat"]("gap", { manual: true })).toBe(true);
+    expect(state.chatHistoryPagination?.nextOffset).toBe(512);
+
+    let resolve!: (value: unknown) => void;
+    const promise = new Promise<unknown>((done) => {
+      resolve = done;
+    });
+    pending = { promise, resolve };
+    const before = state.chatMessages;
+    const cursor = state.chatHistoryPagination;
+    const loading = api["__laolaoLoadEarlierHistory"](pane);
+    pane.attachmentSessionGeneration = 2;
+    pending.resolve(serverPage(512));
+    expect(await loading).toBe(false);
+    pending = undefined;
+    expect(state.chatMessages).toBe(before);
+    expect(state.chatHistoryPagination).toBe(cursor);
+
+    for (let scans = 0; state.chatHistoryPagination?.hasMore; scans++) {
+      expect(scans).toBeLessThan(30);
+      const lastCursor = state.chatHistoryPagination.nextOffset!;
+      expect(await api["__laolaoLoadEarlierHistory"](pane)).toBe(true);
+      const ids = state.chatMessages.map((row) =>
+        persisted.indexOf(row as (typeof persisted)[number]),
+      );
+      expect(ids).toEqual([...new Set(ids)].toSorted((a, b) => a - b));
+      expect(state.chatMessages).toContain(reading);
+      if (lastCursor === 1920) {
+        expect(state.chatHistoryPagination?.nextOffset).toBe(2640);
+      }
+    }
+    expect(state.chatMessages).toEqual(persisted);
+    expect(state.chatHistoryPagination?.hasMore).toBe(false);
+  });
+
+  it.each(["optimistic", "missing-total", "not-appended", "changing-total", "missing-incarnation"])(
+    "does not join an unrelated disjoint recovery span (%s)",
+    async (scenario) => {
+      const tuning = createPinkieTuning({});
+      tuning.setLevel("saver");
+      vi.stubGlobal("PinkieTuning", tuning);
+      const request = vi.fn(async (_method, params: Record<string, unknown>) => {
+        const offset = Number(params.offset);
+        return {
+          ...history(
+            Array.from({ length: 64 }, (_, i) => ({
+              role: "user",
+              content: "new",
+              __openclaw: { id: "new-" + (offset + i) },
+            })),
+            true,
+            offset + 64,
+          ),
+          sessionId: scenario === "missing-incarnation" && offset === 64 ? undefined : "id-A",
+          totalMessages:
+            scenario === "not-appended"
+              ? 260
+              : scenario === "changing-total"
+                ? 1024 + offset
+                : 1024,
+        };
+      });
+      const { state } = mount(request);
+      const old = Array.from({ length: 10 }, (_, i) => ({
+        role: "user",
+        content: "reading",
+        ...(scenario === "optimistic"
+          ? { messageId: "optimistic-" + i }
+          : { __openclaw: { id: "reading-" + i } }),
+      }));
+      const pagination = {
+        sessionId: "id-A",
+        hasMore: false,
+        totalMessages: scenario === "missing-total" ? undefined : 10,
+      };
+      state.chatMessages = old;
+      state.chatHistoryPagination = pagination;
+      expect(await api["__laolaoRecoverCurrentChat"]("disjoint", { manual: true })).toBe(false);
+      expect(state.chatMessages).toBe(old);
+      expect(state.chatHistoryPagination).toBe(pagination);
+    },
+  );
+
   it("bounds sparse recovery and earlier scans by the configured page count, preserving server cursors", async () => {
     const tuning = createPinkieTuning({});
     tuning.setLevel("saver");

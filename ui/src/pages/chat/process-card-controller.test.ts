@@ -1402,3 +1402,77 @@ describe("C7 coexistence and ref-counted compat bridge", () => {
     ).toBe(false);
   });
 });
+
+describe("fenced durable process receipt binding", () => {
+  const sessionKey = "agent:main:test";
+  const receipt = (runId = "stable", messageId = "m11", session = sessionKey) => ({
+    sessionKey: session,
+    runId,
+    messageId,
+    cardKey: `pinkie:process:${session}:${messageId}`,
+  });
+  const emit = (h: Harness, runId: string, stream: string, data: Record<string, unknown>) =>
+    h.controller.handleGatewayEvent("agent", { sessionKey, runId, stream, data });
+  function harness() {
+    return makeHarness({
+      resolveCardKey: (id) => (id ? `pinkie:process:${sessionKey}:run:${id}` : ""),
+    });
+  }
+  it("binds the durable user event that precedes lifecycle.start, even without thinking text", () => {
+    const h = harness(),
+      durable = receipt();
+    expect(h.controller.observeAcceptedUserReceipt(durable)).toBe(true);
+    emit(h, "stable", "lifecycle", { phase: "start" });
+    expect(h.controller.getSnapshot(durable.cardKey).statusState).toBe("thinking");
+    h.advance(1000);
+    emit(h, "stable", "lifecycle", { phase: "end" });
+    expect(h.controller.getSnapshot(durable.cardKey).statusPhrase).toBe("完成啦！");
+    expect(h.controller.getSnapshot(h.controller.buildCardKey("run:stable")).statusState).toBe("");
+    h.advance(2799);
+    expect(h.controller.getSnapshot(durable.cardKey).statusState).toBe("done");
+    h.advance(1);
+    expect(h.controller.getSnapshot(durable.cardKey).statusState).toBe("");
+  });
+  it("migrates the active run's record and typing and binds a late done with no text", () => {
+    const h = harness(),
+      durable = receipt();
+    emit(h, "stable", "lifecycle", { phase: "start" });
+    emit(h, "stable", "thinking", { delta: "current thought" });
+    const oldKey = h.controller.buildCardKey("run:stable");
+    expect(h.controller.typing.has(`${oldKey}#0`)).toBe(true);
+    expect(h.controller.observeAcceptedUserReceipt(durable)).toBe(true);
+    expect(h.controller.run.key).toBe(durable.cardKey);
+    expect(h.controller.store[durable.cardKey]?.text).toBe("current thought");
+    expect(h.controller.typing.has(`${durable.cardKey}#0`)).toBe(true);
+    expect(h.controller.typing.has(`${oldKey}#0`)).toBe(false);
+    emit(h, "stable", "lifecycle", { phase: "end" });
+    expect(h.controller.getSnapshot(durable.cardKey).statusState).toBe("done");
+    const second = harness(),
+      late = receipt("late", "m12");
+    emit(second, "late", "lifecycle", { phase: "start" });
+    second.advance(1000);
+    emit(second, "late", "lifecycle", { phase: "end" });
+    second.advance(200);
+    expect(second.controller.observeAcceptedUserReceipt(late)).toBe(true);
+    expect(second.controller.getSnapshot(late.cardKey).statusState).toBe("done");
+    expect(
+      second.controller.getSnapshot(second.controller.buildCardKey("run:late")).statusState,
+    ).toBe("");
+  });
+  it("does not borrow another run/session or overwrite one run with a second durable user receipt", () => {
+    const h = harness(),
+      durable = receipt();
+    emit(h, "stable", "lifecycle", { phase: "start" });
+    expect(h.controller.observeAcceptedUserReceipt(receipt("other"))).toBe(false);
+    expect(
+      h.controller.observeAcceptedUserReceipt(receipt("stable", "m11", "agent:main:other")),
+    ).toBe(false);
+    expect(h.controller.observeAcceptedUserReceipt(durable)).toBe(true);
+    expect(h.controller.observeAcceptedUserReceipt(receipt("stable", "m12"))).toBe(false);
+    expect(h.controller.run.key).toBe(durable.cardKey);
+    emit(h, "stable", "lifecycle", { phase: "end" });
+    h.setSession("agent:main:next");
+    h.controller.handleSessionSelected("agent:main:next");
+    expect(h.controller.observeAcceptedUserReceipt(durable)).toBe(false);
+  });
+});

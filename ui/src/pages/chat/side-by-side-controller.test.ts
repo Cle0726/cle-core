@@ -654,6 +654,82 @@ describe("side-by-side controller: abort, adopt, and discard", () => {
     expect(h.controller.getSnapshot(SESSION_KEY).texts).toEqual({ left: "", right: "" });
   });
 
+  it.each(["adopt", "discard", "abort"] as const)(
+    "retains the choosing comparison and reports the exact inner %s refusal before a successful retry",
+    async (action) => {
+      const h = makeHarness();
+      const choosing = runningView("final", "final", "choosing");
+      h.request.mockImplementation(async (method) => {
+        if (method === "pinkie.chat.sideBySide" || method === "pinkie.chat.sideBySide.status") {
+          return choosing;
+        }
+        return { messages: [] };
+      });
+      await h.controller.startComparison({
+        key: SESSION_KEY,
+        text: "keep both drafts",
+        models: ["model/a", "model/b"],
+      });
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: LEFT_KEY,
+        state: "delta",
+        message: "Draft A",
+      });
+      h.controller.handleGatewayEvent("chat", {
+        sessionKey: RIGHT_KEY,
+        state: "delta",
+        message: "Draft B",
+      });
+      const before = h.controller.getSnapshot(SESSION_KEY);
+      const messages: string[] = [];
+      const onToast = (event: Event) =>
+        messages.push((event as CustomEvent<{ message: string }>).detail.message);
+      window.addEventListener("laolao:toast", onToast);
+      const error = "服务端拒绝这次操作";
+      const invoke = () =>
+        action === "adopt"
+          ? h.controller.adopt(SESSION_KEY, "left")
+          : action === "discard"
+            ? h.controller.discard(SESSION_KEY)
+            : h.controller.abort(SESSION_KEY, "left");
+      try {
+        const rpc = "pinkie.chat.sideBySide." + action;
+        h.request.mockImplementation(async (method) => {
+          if (method === rpc) {
+            return { ok: false, error, leaf: { id: "must-not-reload" } };
+          }
+          return method === "pinkie.chat.sideBySide.status" ? choosing : { messages: [] };
+        });
+        h.request.mockClear();
+        expect(await invoke()).toEqual(action === "adopt" ? { ok: false, error } : false);
+        expect(messages).toEqual([error]);
+        const after = h.controller.getSnapshot(SESSION_KEY);
+        expect(after.view).toBe(before.view);
+        expect(after.phase).toBe("choosing");
+        expect(after.texts).toEqual(before.texts);
+        expect(after.question).toBe(before.question);
+        expect(after.busy).toBe(false);
+        expect(h.onAdopted).not.toHaveBeenCalled();
+        expect(h.request).toHaveBeenCalledTimes(1);
+
+        const leaf = { id: "accepted" };
+        h.request.mockImplementation(async (method) =>
+          method === rpc ? { ok: true, leaf } : choosing,
+        );
+        expect(await invoke()).toEqual(action === "adopt" ? { ok: true, leaf } : true);
+        expect(messages).toEqual([error]);
+        if (action === "adopt") {
+          expect(h.onAdopted).toHaveBeenCalledExactlyOnceWith(SESSION_KEY, leaf);
+        } else {
+          expect(h.onAdopted).not.toHaveBeenCalled();
+        }
+        expect(h.controller.view(SESSION_KEY)).toBe(action === "abort" ? choosing : null);
+      } finally {
+        window.removeEventListener("laolao:toast", onToast);
+      }
+    },
+  );
+
   it("discards an active comparison and clears view state", async () => {
     const h = makeHarness();
     h.request.mockResolvedValueOnce(runningView("final", "final", "choosing"));

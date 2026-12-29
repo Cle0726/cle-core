@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createMessageActionsMetadataTransport,
   FAILURE_SAY,
   MESSAGE_ACTIONS_KEY,
   installMessageActionsBridge,
@@ -11,6 +12,7 @@ import {
   type MessageActionsBridgeTarget,
 } from "./message-actions-bridge.ts";
 import { markdownToPlainText, matchHistoryItem } from "./message-actions-helpers.ts";
+import { createMessageActionsRuntime } from "./message-actions-runtime.ts";
 
 /** rAF queue the test flushes by hand. */
 function frames() {
@@ -231,6 +233,237 @@ describe("message-actions bridge members", () => {
     );
     expect(pane.state.chatMessages).toEqual(history);
   });
+
+  it("publishes adopted history and its 3/3 action metadata only through a scoped read lease", async () => {
+    const gwRequest = vi.fn(async (method: string) => {
+      if (method === "chat.history") {
+        return { messages: history, sessionId: "id-a" };
+      }
+      if (method === "pinkie.chat.variants") {
+        return {
+          ok: true,
+          items: [{ entryId: "e-user", index: 3, total: 3, siblings: ["one", "two", "e-user"] }],
+        };
+      }
+      if (method === "pinkie.feedback.get") {
+        return { ok: true, ratings: { "e-answer": "up" } };
+      }
+      throw new Error("unexpected sidebar write");
+    });
+    const nativeRequest = vi.fn(async () => {
+      throw new Error("pane client absent");
+    });
+    const { target } = makeTarget({ __laolaoSidebar: { gwRequest } });
+    const bridge = startMessageActionsBridge(target)!;
+    const pane = {
+      state: {
+        sessionKey: "agent:main:a",
+        currentSessionId: "id-a",
+        chatMessages: [] as unknown[],
+        connected: false,
+      },
+      requestUpdate: vi.fn(),
+    };
+    const transport = createMessageActionsMetadataTransport(nativeRequest);
+    const runtime = createMessageActionsRuntime({
+      request: transport.request,
+      reload: async () => {},
+      sessionKey: () => pane.state.sessionKey,
+      busy: () => false,
+      changed: vi.fn(),
+    });
+    const stop = transport.attach(pane, runtime.refresh);
+    try {
+      await bridge.reloadHistory(pane, pane.state.sessionKey, "e-answer");
+      expect(pane.state.chatMessages).toEqual(history);
+      expect(runtime.variant("e-user")?.total).toBe(3);
+      expect(runtime.variant("e-user")?.index).toBe(3);
+      expect(runtime.rating("e-answer")).toBe("up");
+      expect(gwRequest.mock.calls).toEqual([
+        ["chat.history", { sessionKey: pane.state.sessionKey, limit: 200 }, 20_000],
+        ["pinkie.chat.variants", { key: pane.state.sessionKey }, 20_000],
+        ["pinkie.feedback.get", { key: pane.state.sessionKey }, 20_000],
+      ]);
+      expect(nativeRequest).not.toHaveBeenCalled();
+      await expect(runtime.act("pinkie.chat.switch", { entryId: "e-user" })).rejects.toThrow(
+        "pane client absent",
+      );
+      await expect(runtime.rate("e-answer", "down")).rejects.toThrow("pane client absent");
+      expect(runtime.rating("e-answer")).toBe("up");
+      expect(gwRequest).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+    }
+  });
+
+  it.each([
+    "session",
+    "client",
+    "epoch",
+    "sidebar",
+    "history",
+    "busy",
+    "unsupported",
+    "wrong key",
+    "newer refresh",
+    "feedback write",
+    "dispose",
+  ])(
+    "rejects delayed sidebar metadata after %s without replacing live variants or ratings",
+    async (change) => {
+      const metadata: Array<(value: unknown) => void> = [];
+      const gwRequest = vi.fn(async (method: string) =>
+        method === "chat.history"
+          ? { messages: history, sessionId: "id-a" }
+          : new Promise<unknown>((resolve) => {
+              metadata.push(resolve);
+            }),
+      );
+      const nativeRequest = vi.fn(async (method: string) =>
+        method === "pinkie.chat.variants"
+          ? {
+              ok: true,
+              items: [{ entryId: "e-user", index: 1, total: 2, siblings: ["e-user", "old"] }],
+            }
+          : method === "pinkie.feedback.get"
+            ? { ok: true, ratings: { "e-answer": "down" } }
+            : { ok: true },
+      );
+      const { target } = makeTarget({ __laolaoSidebar: { gwRequest } });
+      const bridge = startMessageActionsBridge(target)!;
+      const pane = {
+        state: {
+          sessionKey: "agent:main:a",
+          currentSessionId: "id-a",
+          chatMessages: [] as unknown[],
+          connected: false,
+          client: undefined as unknown,
+          chatRunId: "",
+        },
+        attachmentSessionGeneration: 1,
+        requestUpdate: vi.fn(),
+      };
+      const transport = createMessageActionsMetadataTransport(nativeRequest);
+      const changed = vi.fn();
+      const runtime = createMessageActionsRuntime({
+        request: transport.request,
+        reload: async () => {},
+        sessionKey: () => pane.state.sessionKey,
+        busy: () => false,
+        changed,
+      });
+      const stop = transport.attach(pane, runtime.refresh);
+      try {
+        await runtime.refresh();
+        expect(runtime.rating("e-answer")).toBe("down");
+        const pending = bridge.reloadHistory(pane, pane.state.sessionKey);
+        await vi.waitFor(() => expect(metadata).toHaveLength(2));
+        if (change === "session") {
+          pane.state.sessionKey = "agent:main:b";
+        }
+        if (change === "client") {
+          pane.state.client = { request: vi.fn() };
+        }
+        if (change === "epoch") {
+          pane.attachmentSessionGeneration++;
+        }
+        if (change === "sidebar") {
+          target["__laolaoSidebar"] = { gwRequest: vi.fn() };
+        }
+        if (change === "history") {
+          pane.state.chatMessages = [];
+        }
+        if (change === "busy") {
+          pane.state.chatRunId = "new-run";
+        }
+        if (change === "dispose") {
+          stop();
+        }
+        if (change === "newer refresh") {
+          await runtime.refresh();
+        }
+        if (change === "feedback write") {
+          await runtime.rate("e-answer", null);
+        }
+        const before = changed.mock.calls.length;
+        metadata[0](
+          change === "unsupported"
+            ? { ok: false }
+            : { ok: true, items: [], ...(change === "wrong key" ? { key: "agent:main:b" } : {}) },
+        );
+        metadata[1]({ ok: true, ratings: { "e-answer": "up" } });
+        await pending;
+        expect(changed).toHaveBeenCalledTimes(before);
+        if (change !== "session") {
+          expect(runtime.variant("e-user")?.total).toBe(2);
+          expect(runtime.rating("e-answer")).toBe(change === "feedback write" ? undefined : "down");
+        } else {
+          expect(runtime.rating("e-answer")).toBeUndefined();
+        }
+      } finally {
+        stop();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "preserves an existing optimistic feedback write when metadata arrives (confirmed=%s)",
+    async (confirmedBefore) => {
+      let resolveWrite!: (value: unknown) => void;
+      const nativeRequest = vi.fn(async (method: string) =>
+        method === "pinkie.feedback.record"
+          ? new Promise<unknown>((resolve) => {
+              resolveWrite = resolve;
+            })
+          : method === "pinkie.chat.variants"
+            ? { ok: true, items: [] }
+            : { ok: true, ratings: { "e-answer": "up" } },
+      );
+      const pendingReads: Array<(value: unknown) => void> = [];
+      const gwRequest = vi.fn(async (method: string) =>
+        method === "chat.history"
+          ? { messages: history }
+          : new Promise<unknown>((resolve) => {
+              pendingReads.push(resolve);
+            }),
+      );
+      const { target } = makeTarget({ __laolaoSidebar: { gwRequest } });
+      const bridge = startMessageActionsBridge(target)!;
+      const pane = {
+        state: { sessionKey: "agent:main:a", connected: false, chatMessages: [] as unknown[] },
+      };
+      const transport = createMessageActionsMetadataTransport(nativeRequest);
+      const runtime = createMessageActionsRuntime({
+        request: transport.request,
+        reload: async () => {},
+        sessionKey: () => pane.state.sessionKey,
+        busy: () => false,
+        changed: () => {},
+      });
+      const stop = transport.attach(pane, runtime.refresh);
+      try {
+        await runtime.refresh();
+        const write = runtime.rate("e-answer", "down");
+        const pending = bridge.reloadHistory(pane, pane.state.sessionKey);
+        await vi.waitFor(() => expect(pendingReads).toHaveLength(2));
+        if (confirmedBefore) {
+          resolveWrite({ ok: true });
+          await write;
+        }
+        pendingReads[0]({ ok: true, items: [] });
+        pendingReads[1]({ ok: true, ratings: { "e-answer": "up" } });
+        await pending;
+        expect(runtime.rating("e-answer")).toBe("down");
+        if (!confirmedBefore) {
+          resolveWrite({ ok: true });
+          await write;
+        }
+        expect(runtime.rating("e-answer")).toBe("down");
+      } finally {
+        stop();
+      }
+    },
+  );
 
   it.each(["session", "client", "epoch", "sidebar", "history", "busy", "invalid"])(
     "drops an adopted sidebar read after %s changes",
