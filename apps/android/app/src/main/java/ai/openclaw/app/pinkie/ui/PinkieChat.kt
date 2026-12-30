@@ -445,7 +445,12 @@ private fun Messages(
       landed = true
       // Left while reading further up: back to that line, not to the newest.
       val place = places.of(sessionKey)
-      if (place == null) reader.jumpToLatest() else reader.listState.scrollToItem(place.rowIn(timeline.items.map(::saidAt)), place.offset)
+      if (place == null) {
+        reader.jumpToLatest()
+      } else {
+        val targetRow = place.rowIn(timeline.items.map(::saidAt)).coerceIn(0, timeline.items.lastIndex)
+        reader.listState.scrollToItem(targetRow, place.offset.coerceAtLeast(0))
+      }
     }
   }
   DisposableEffect(sessionKey) {
@@ -459,40 +464,12 @@ private fun Messages(
       if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
     }
   }
-  val newest = timeline.items.firstOrNull()
   val prompt =
     timeline.items
       .filterIsInstance<ChatTimelineItem.Message>()
       .firstOrNull { it.message.role == "user" }
       ?.message
-  val responseKey = if (newest is ChatTimelineItem.StreamingAssistant || newest == ChatTimelineItem.Thinking) "reply:${prompt?.idempotencyKey ?: prompt?.id}" else null
-
-  fun rowKey(
-    index: Int,
-    item: ChatTimelineItem,
-  ): Any =
-    when {
-      item is ChatTimelineItem.StreamingAssistant || item == ChatTimelineItem.Thinking -> {
-        responseKey ?: chatTimelineItemKey(item)
-      }
-
-      item is ChatTimelineItem.Message && item.message.role == "assistant" -> {
-        val user = (timeline.items.getOrNull(index + 1) as? ChatTimelineItem.Message)?.message
-        if (user?.role == "user" && (responseKey == null || user.id != timeline.latestUserMessageId)) {
-          "reply:${user.idempotencyKey ?: user.id}"
-        } else {
-          chatTimelineItemKey(item)
-        }
-      }
-
-      item is ChatTimelineItem.Message && item.message.role == "user" && item.message.idempotencyKey != null -> {
-        "user:${item.message.idempotencyKey}"
-      }
-
-      else -> {
-        chatTimelineItemKey(item)
-      }
-    }
+  val rowKeys = remember(timeline) { chatTimelineRowKeys(timeline) }
 
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -507,8 +484,8 @@ private fun Messages(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
     ) {
-      itemsIndexed(timeline.items, key = { index, item -> rowKey(index, item) }) { index, item ->
-        saidAt(item)?.let { at -> spoken[rowKey(index, item)] = at }
+      itemsIndexed(timeline.items, key = { index, _ -> rowKeys[index] }) { index, item ->
+        saidAt(item)?.let { at -> spoken[rowKeys[index]] = at }
         val moved = (item as? ChatTimelineItem.Message)?.message?.idempotencyKey
         val flight = flights[moved]
         Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
@@ -672,6 +649,64 @@ internal fun automaticNote(text: String): String? {
 }
 
 private fun saidAt(item: ChatTimelineItem): Long? = (item as? ChatTimelineItem.Message)?.message?.timestampMs
+
+/**
+ * Stable, strictly unique LazyColumn row keys for [timeline].
+ * Real chat histories can contain blank or duplicated idempotency keys; falling back on collision
+ * keeps normal reply/flight continuity while preventing LazyColumn duplicate-key crashes.
+ */
+internal fun chatTimelineRowKeys(timeline: ChatTimeline): List<Any> {
+  val items = timeline.items
+  val newest = items.firstOrNull()
+  val prompt =
+    items
+      .filterIsInstance<ChatTimelineItem.Message>()
+      .firstOrNull { it.message.role == "user" }
+      ?.message
+  val promptKey = prompt?.idempotencyKey?.takeIf { it.isNotBlank() } ?: prompt?.id
+  val responseKey =
+    if (newest is ChatTimelineItem.StreamingAssistant || newest == ChatTimelineItem.Thinking) {
+      promptKey?.let { "reply:$it" }
+    } else {
+      null
+    }
+  val seen = HashSet<Any>(items.size)
+  return items.mapIndexed { index, item ->
+    val preferred: Any =
+      when {
+        item is ChatTimelineItem.StreamingAssistant || item == ChatTimelineItem.Thinking -> {
+          responseKey ?: chatTimelineItemKey(item)
+        }
+
+        item is ChatTimelineItem.Message && item.message.role == "assistant" -> {
+          val user = (items.getOrNull(index + 1) as? ChatTimelineItem.Message)?.message
+          if (user?.role == "user" && (responseKey == null || user.id != timeline.latestUserMessageId)) {
+            "reply:${user.idempotencyKey?.takeIf { it.isNotBlank() } ?: user.id}"
+          } else {
+            chatTimelineItemKey(item)
+          }
+        }
+
+        item is ChatTimelineItem.Message && item.message.role == "user" && !item.message.idempotencyKey.isNullOrBlank() -> {
+          "user:${item.message.idempotencyKey}"
+        }
+
+        else -> {
+          chatTimelineItemKey(item)
+        }
+      }
+    if (seen.add(preferred)) {
+      preferred
+    } else {
+      val fallback = chatTimelineItemKey(item)
+      if (seen.add(fallback)) {
+        fallback
+      } else {
+        "$fallback#$index".also(seen::add)
+      }
+    }
+  }
+}
 
 @Composable
 private fun MessageRow(

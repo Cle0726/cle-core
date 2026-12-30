@@ -76,7 +76,11 @@ class PhoneBriefing(
 ) {
   private val store = app.getSharedPreferences("pinkie.briefings", Context.MODE_PRIVATE)
   private val key = directory.path
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private val mutex = Mutex()
   private val alarm = app.getSystemService(AlarmManager::class.java)
   private val intent = PendingIntent.getBroadcast(app, 2, Intent(app, BriefingReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -154,10 +158,10 @@ class PhoneBriefing(
   }
 
   fun dismiss() {
-    alarm.cancel(intent)
+    runCatching { alarm.cancel(intent) }
     val manager = app.getSystemService(NotificationManager::class.java)
-    manager.cancel("briefing", 0)
-    manager.cancel("briefing", 1)
+    runCatching { manager.cancel("briefing", 0) }
+    runCatching { manager.cancel("briefing", 1) }
   }
 
   @Synchronized
@@ -166,11 +170,16 @@ class PhoneBriefing(
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val at = (plan.upcoming(today, zone) + plan.upcoming(today.plusDays(1), zone)).map { it.second }.filter { it > now }.minOrNull()
-    if (at == null || app.pinkie.session.value == null) return alarm.cancel(intent)
-    if (alarm.canScheduleExactAlarms()) {
-      alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-    } else {
-      alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    if (at == null || app.pinkie.session.value == null) {
+      runCatching { alarm.cancel(intent) }
+      return
+    }
+    runCatching {
+      if (alarm.canScheduleExactAlarms()) {
+        alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      } else {
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      }
     }
   }
 

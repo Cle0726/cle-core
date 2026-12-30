@@ -63,7 +63,11 @@ internal data class PocketShelf(
 internal class PocketWorkClient(
   private val request: suspend (String, String, Long) -> String,
 ) {
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
 
   @Serializable
   private data class Part(

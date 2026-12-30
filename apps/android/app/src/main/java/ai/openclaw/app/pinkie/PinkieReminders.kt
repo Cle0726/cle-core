@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -49,19 +50,21 @@ class PinkieReminders(
       while (true) {
         if (link.session.value != null) {
           // For after a restart, or after the system has closed the app.
-          ReminderCheckJob.keep(context)
+          runCatching { ReminderCheckJob.keep(context) }
           val events =
             try {
               link.newEvents()
-            } catch (_: PinkieException) {
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
               emptyList()
             }
           // On screen the conversation already shows the result.
           if (!runtime.isForeground.value) {
             val (waiting, finished) = events.partition { it.kind == "approval" }
-            finished.forEach { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) }
+            finished.forEach { runCatching { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) } }
             // The server only knows that something is waiting; the words come from the computer itself.
-            if (waiting.isNotEmpty() && !loadCards()) waiting.last().let { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) }
+            if (waiting.isNotEmpty() && !loadCards()) waiting.last().let { runCatching { show(EVENT_TAG, it.seq.hashCode(), it.title, it.body) } }
           }
         }
         delay(POLL_MS)
@@ -72,10 +75,10 @@ class PinkieReminders(
     try {
       cards.refresh()
       true
-    } catch (_: PinkieException) {
-      false
-    } catch (_: IllegalStateException) {
-      // Not connected to the computer right now.
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // Not connected to the computer right now or unexpected card payload.
       false
     }
 
@@ -84,8 +87,8 @@ class PinkieReminders(
     combine(cards.waiting, runtime.isForeground) { waiting, foreground -> if (foreground) emptyList() else waiting }
       .collect { waiting ->
         val now = waiting.map { it.id }.toSet()
-        waiting.filter { it.id !in shown }.forEach { show(CARD_TAG, it.id.hashCode(), it.reminderTitle(), it.title.ifBlank { it.body }) }
-        (shown - now).forEach { manager.cancel(CARD_TAG, it.hashCode()) }
+        waiting.filter { it.id !in shown }.forEach { runCatching { show(CARD_TAG, it.id.hashCode(), it.reminderTitle(), it.title.ifBlank { it.body }) } }
+        (shown - now).forEach { runCatching { manager.cancel(CARD_TAG, it.hashCode()) } }
         shown = now
       }
   }
@@ -102,9 +105,9 @@ class PinkieReminders(
     combine(runtime.execApprovals, runtime.isForeground) { approvals, foreground -> if (foreground) emptyList() else approvals }
       .collect { waiting ->
         val now = waiting.map { it.id }.toSet()
-        waiting.filter { it.id !in shown }.forEach { show(APPROVAL_TAG, it.id.hashCode(), "Pinkie 在等你确认", it.commandPreview ?: it.commandText) }
+        waiting.filter { it.id !in shown }.forEach { runCatching { show(APPROVAL_TAG, it.id.hashCode(), "Pinkie 在等你确认", it.commandPreview ?: it.commandText) } }
         // Answered elsewhere, expired, or the app is open: the notification has done its job.
-        (shown - now).forEach { manager.cancel(APPROVAL_TAG, it.hashCode()) }
+        (shown - now).forEach { runCatching { manager.cancel(APPROVAL_TAG, it.hashCode()) } }
         shown = now
       }
   }
