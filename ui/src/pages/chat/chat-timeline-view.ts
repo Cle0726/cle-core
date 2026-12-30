@@ -36,7 +36,13 @@ export type LegacyHistoryView = {
   revision?: number;
 };
 
-export type HistoryOptions = { sessionKey?: unknown; paneId?: unknown; messages?: unknown };
+export type HistoryOptions = {
+  sessionKey?: unknown;
+  paneId?: unknown;
+  messages?: unknown;
+  historyRenderLimit?: number;
+  searchOpen?: boolean;
+};
 
 type PaneState = {
   sessionKey?: unknown;
@@ -131,7 +137,8 @@ export function pinkieSelectMessageWindow(
     return source.filter(visible);
   }
   const view = pinkieLegacyHistoryView(options);
-  const pane = pinkieHistoryPane(options as HistoryOptions);
+  const history = options as HistoryOptions;
+  const pane = pinkieHistoryPane(history);
   const sessionId = String(pane?.state?.currentSessionId || "");
   if (view.sessionId !== sessionId) {
     view.sessionId = sessionId;
@@ -158,10 +165,24 @@ export function pinkieSelectMessageWindow(
     pane["__pinkieHistoryBrowsing"] = view.browsing === true;
     pane["__pinkieLegacyHistoryPaged"] = true;
   }
+  // WebView2 still recalculates styles on parked history. Use the thread's
+  // existing incremental window (expand on scroll-up / underfill) only on
+  // the live, navigable page. Keep all history, search and explicit browsing.
+  const limit = history.historyRenderLimit;
+  const pageRows =
+    pane?.state &&
+    !view.browsing &&
+    !history.searchOpen &&
+    globalThis.document?.documentElement?.dataset.pinkiePlatform === "windows" &&
+    typeof limit === "number" &&
+    Number.isSafeInteger(limit) &&
+    limit > 0
+      ? Math.min(PAGE_ROWS, limit)
+      : PAGE_ROWS;
   const selected: unknown[] = [];
   let start = end;
   let chars = 0;
-  while (start > 0 && selected.length < PAGE_ROWS) {
+  while (start > 0 && selected.length < pageRows) {
     const message = source[start - 1];
     if (!visible(message)) {
       start -= 1;

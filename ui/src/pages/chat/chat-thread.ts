@@ -32,7 +32,7 @@ import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
 import { pinkieReconcileOptimisticUser } from "./chat-optimistic-user.ts";
 import { pinkieBuildTimeline } from "./chat-timeline-project.ts";
 import { pinkieHistoryRenderOptions, pinkieSelectMessageWindow } from "./chat-timeline-view.ts";
-import { isInternalUserRow, type TimelineItem } from "./chat-timeline.ts";
+import { isInternalUserRow, pinkieHistoryMessageKey, type TimelineItem } from "./chat-timeline.ts";
 import { workFirstDeliveryMessages } from "./chat-work-first.ts";
 import { getOrCreateSessionCacheValue } from "./session-cache.ts";
 import { buildUserChatMessageContentBlocks } from "./user-message-content.ts";
@@ -1060,6 +1060,33 @@ export function buildCachedChatItems(
   cached.input = input;
   cached.items = items;
   return items;
+}
+
+// The legacy message id ends in a *page-relative* index. Do not change that
+// id: actions and checkpoints still resolve it. Only Lit needs an identity
+// that survives the page moving by one on final/history reconciliation.
+export function timelineDomKey(session: string) {
+  const seen = new Map<string, number>();
+  return (item: RenderChatItem | StreamRunRenderItem): string => {
+    if (item.kind !== "group" || !(item.key.startsWith("msg:") || item.key.startsWith("group:"))) {
+      return item.key;
+    }
+    const entry = item.messages[0];
+    const msg = asRecord(entry?.message);
+    if (
+      !msg ||
+      msg.id ||
+      msg.messageId ||
+      !Number.isFinite(msg.timestamp) ||
+      (item.role !== "user" && item.role !== "assistant")
+    ) {
+      return item.key;
+    }
+    const id = JSON.stringify([session, item.role, pinkieHistoryMessageKey(msg)]);
+    const ordinal = seen.get(id) ?? 0;
+    seen.set(id, ordinal + 1);
+    return "history-row:" + ordinal + ":" + id;
+  };
 }
 
 export function coalesceStreamRuns(
