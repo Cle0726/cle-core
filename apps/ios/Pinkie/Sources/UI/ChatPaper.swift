@@ -56,7 +56,20 @@ extension View {
     }
 }
 
-/// A sent file as a parcel's tag: a pointed end with an eyelet.
+extension View {
+    /// The paper of a parcel's tag: a pointed end with an eyelet, behind content that keeps clear of both.
+    func parcelTag() -> some View {
+        self.background {
+            ZStack {
+                TagOutline().fill(Color.black.opacity(0.09)).offset(y: 3)
+                TagOutline().fill(Glass.paper)
+                Eyelet().stroke(Glass.gold, lineWidth: 1)
+            }
+        }
+    }
+}
+
+/// A sent file, on its tag.
 struct ParcelTag: View {
     let name: String
 
@@ -69,31 +82,25 @@ struct ParcelTag: View {
             .padding(.trailing, Glass.Space.l)
             .padding(.vertical, Glass.Space.m)
             .frame(minWidth: 126, alignment: .leading)
-            .background {
-                ZStack {
-                    TagOutline().fill(Color.black.opacity(0.09)).offset(y: 3)
-                    TagOutline().fill(Glass.paper)
-                    Eyelet().stroke(Glass.gold, lineWidth: 1)
-                }
-            }
+            .parcelTag()
     }
+}
 
-    private struct TagOutline: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.minX + 20, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX + 20, y: rect.maxY))
-            path.closeSubpath()
-            return path
-        }
+private struct TagOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX + 20, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + 20, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
+}
 
-    private struct Eyelet: Shape {
-        func path(in rect: CGRect) -> Path {
-            Path(ellipseIn: CGRect(x: rect.minX + 16, y: rect.midY - 4, width: 8, height: 8))
-        }
+private struct Eyelet: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(ellipseIn: CGRect(x: rect.minX + 16, y: rect.midY - 4, width: 8, height: 8))
     }
 }
