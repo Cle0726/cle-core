@@ -432,7 +432,7 @@ struct HomeView: View {
             let scope = self.directMode ? "手机直连" : chatScope(key)
             let statusWord = self.connected ? "，电脑在线" : (self.directMode ? "，手机直连" : "，正在连接电脑")
             if self.deck.tab == .chat, let here = self.model.roomHere {
-                RoomTitle(name: here.name, state: here.state) { self.model.leaveRoom() }
+                RoomTitle(name: here.name, state: here.state, statusWord: statusWord) { self.model.leaveRoom() }
                     .transition(.opacity)
             } else if self.deck.tab == .chat {
                 Button { self.sheet = .chats } label: {

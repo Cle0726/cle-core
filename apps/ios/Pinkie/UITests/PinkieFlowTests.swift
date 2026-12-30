@@ -136,11 +136,12 @@ final class PinkieFlowTests: XCTestCase {
     private func newChat() {
         // The list opens from the title above the conversation.
         self.app.buttons.matching(NSPredicate(format: "label CONTAINS '电脑在线'")).firstMatch.tap()
+        let sheetRow = self.app.buttons["手机主对话 · 手机记忆"].firstMatch
         let fresh = self.app.buttons.matching(NSPredicate(format: "label == '新对话'"))
         XCTAssertTrue(fresh.firstMatch.waitForExistence(timeout: 30), "对话列表没打开")
         // A row can carry the same name; the button is below the rows.
         fresh.allElementsBoundByIndex.last { $0.isHittable }?.tap()
-        XCTAssertTrue(fresh.firstMatch.waitForNonExistence(timeout: 30), "对话列表没关上")
+        XCTAssertTrue(sheetRow.waitForNonExistence(timeout: 30), "对话列表没关上")
     }
 
     /// The start of the reply is on screen before its last line has been said.
@@ -345,7 +346,14 @@ final class PinkieFlowTests: XCTestCase {
     private func postShots() {
         self.openMenu()
         guard self.softTap("打开早晚报") else { return }
-        Thread.sleep(forTimeInterval: 6)
+        Thread.sleep(forTimeInterval: 4)
+        let toggle = self.app.switches["每日早晚报"].firstMatch
+        var turnedOn = false
+        if toggle.waitForExistence(timeout: 10), (toggle.value as? String) == "0" {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            turnedOn = true
+            Thread.sleep(forTimeInterval: 4)
+        }
         self.shot("b1-post")
         if self.softTap("brief-morning") {
             Thread.sleep(forTimeInterval: 2)
@@ -356,6 +364,10 @@ final class PinkieFlowTests: XCTestCase {
         if self.softTap("现在送") {
             Thread.sleep(forTimeInterval: 1)
             self.shot("b3-choose")
+        }
+        if turnedOn, toggle.exists, (toggle.value as? String) == "1" {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            Thread.sleep(forTimeInterval: 2)
         }
         _ = self.softTap("返回")
         _ = self.app.buttons["返回"].waitForNonExistence(timeout: 30)

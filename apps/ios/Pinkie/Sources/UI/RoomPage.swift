@@ -77,6 +77,7 @@ struct RoomPage<Content: View>: View {
 struct RoomTitle: View {
     let name: String
     let state: String?
+    var statusWord = ""
     let onBack: () -> Void
 
     var body: some View {
@@ -96,7 +97,7 @@ struct RoomTitle: View {
             .contentShape(.rect)
         }
         .buttonStyle(Jelly(down: 0.96))
-        .accessibilityLabel(self.name)
+        .accessibilityLabel(self.name + self.statusWord)
         .accessibilityHint("返回主对话")
     }
 }
