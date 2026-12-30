@@ -59,8 +59,11 @@ jobs:
         run: |
           git clone --depth 1 --branch duet/json-bubble-width https://github.com/Cle0726/super-pinkie sp-fix
           cp -r core-after/dist/control-ui ui-fix
-          python3 sp-fix/tools/ui-parity/bundle.py install --root sp-fix --control-ui ui-fix
-          node sp-fix/tools/assets/stamp.mjs --root sp-fix --control-ui ui-fix
+          css="$(find ui-fix -name 'laolao-redesign.css' | head -1)"
+          test -n "$css"
+          grep -c 'json-collapse, .pk-rich' "$css" || true
+          cp sp-fix/ui/injections/laolao-redesign.css "$css"
+          grep -c 'json-collapse, .pk-rich' "$css"
           for pair in before-1398:core-before/dist/control-ui main:core-after/dist/control-ui fixed:ui-fix; do
             node sp-after/tools/perf/chat-perf-long.mjs --control-ui "${pair#*:}" --label "${pair%%:*}" --mode json --out perf-out
           done
