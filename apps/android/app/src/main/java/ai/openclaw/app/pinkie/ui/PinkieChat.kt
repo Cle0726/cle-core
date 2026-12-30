@@ -420,7 +420,7 @@ private fun Messages(
     remember(visible, displayedRuns, tools, outbox, sessionKey, mainKey) {
       val built = buildChatTimeline(visible.messages, displayedRuns, tools, visible.stream, outboxItemsForSession(outbox, sessionKey, mainKey))
       // There is one reply slot, including while tools or the first words take over.
-      val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (visible.stream != null || tools.isNotEmpty()) }
+      val items = built.items.filterNot { it == ChatTimelineItem.Thinking && (built.items.any { item -> item is ChatTimelineItem.StreamingAssistant } || tools.isNotEmpty()) }
       built.copy(items = items, readAnchorIndex = built.latestContentIndex)
     }
   val assistant = remember(messages) { messages.lastOrNull { it.role == "assistant" && showsSomething(it) }?.id }
