@@ -41,17 +41,14 @@ struct SignInView: View {
             }
             .frame(maxHeight: 136)
 
-            ScrollView {
-                VStack(spacing: 0) {
-                    self.card
-                    self.actionKey
-                        .offset(y: -34)
-                    self.links
-                        .offset(y: -22)
-                }
-                .padding(.vertical, Glass.Space.m)
+            VStack(spacing: 0) {
+                self.card
+                self.actionKey
+                    .offset(y: -34)
+                self.links
+                    .offset(y: -22)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.top, Glass.Space.s)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 4)
@@ -92,8 +89,8 @@ struct SignInView: View {
                 .padding(.top, Glass.Space.xs)
         }
         .padding(.horizontal, Glass.Space.l)
-        .padding(.top, Glass.Space.l)
-        .padding(.bottom, 42)
+        .padding(.top, self.step == .code ? Glass.Space.m : Glass.Space.l)
+        .padding(.bottom, self.step == .code ? 34 : 42)
         .frame(maxWidth: .infinity)
         .letterPaper(airmail: true)
     }
