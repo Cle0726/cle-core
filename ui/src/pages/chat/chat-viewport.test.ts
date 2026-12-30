@@ -641,6 +641,36 @@ describe("createChatViewport offscreen parking", () => {
     expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
     expect(vp.inspect()).toEqual([]);
   });
+
+  it("skips per-row getBoundingClientRect reflows during repeated streaming syncs when nothing is parked", async () => {
+    const h = harness({ chatUserNearBottom: true });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    const streaming = h.row("stream", 100, (el) => {
+      el.innerHTML =
+        '<div class="chat-bubble streaming"><div class="chat-text"><p>chunk</p></div></div>';
+    });
+    h.inner.append(streaming);
+    const vp = start(h);
+    await h.flush();
+
+    let rectReads = 0;
+    for (const el of h.inner.querySelectorAll<HTMLElement>(":scope > .chat-group")) {
+      const orig = el.getBoundingClientRect.bind(el);
+      el.getBoundingClientRect = () => {
+        rectReads += 1;
+        return orig();
+      };
+    }
+
+    // Repeated syncs within the streaming throttle window must not re-measure every row.
+    vp.sync(h.pane);
+    await h.flush();
+    vp.sync(h.pane);
+    await h.flush();
+    vp.sync(h.pane);
+    await h.flush();
+    expect(rectReads).toBe(0);
+  });
 });
 
 describe("installChatViewport", () => {

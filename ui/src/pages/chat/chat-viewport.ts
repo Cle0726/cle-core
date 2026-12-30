@@ -64,10 +64,14 @@ type Controller = {
   programmaticEpoch: number;
   programmaticFrame: number;
   observed: Set<HTMLElement>;
+  parked: Set<HTMLElement>;
   rows: HTMLElement[];
   width: number;
   lastTop: number;
   lastSnapshot: Snapshot | null;
+  lastSnapshotAt: number;
+  lastMeasureAt: number;
+  lastMeasureTop: number;
   pendingSnapshot: Snapshot | null;
   oldOverflowAnchor: string | null;
   readerLocked: boolean;
@@ -359,6 +363,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     c.pendingSnapshot = null;
     c.thread.style.setProperty("overflow-anchor", c.oldOverflowAnchor || "");
     c.lastSnapshot = captureController(c);
+    c.lastSnapshotAt = performance.now();
   }
 
   function queueRestore(snapshot: Snapshot | null, result?: unknown): void {
@@ -440,7 +445,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     return result;
   }
 
-  function wake(el: HTMLElement): void {
+  function wake(el: HTMLElement, c?: Controller): void {
+    c?.parked.delete(el);
     if (!el.hasAttribute(OFFSCREEN_ATTR)) {
       return;
     }
@@ -448,7 +454,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     el.style.removeProperty("contain-intrinsic-block-size");
   }
 
-  function park(el: HTMLElement): void {
+  function park(c: Controller, el: HTMLElement): void {
     if (
       el.hasAttribute(OFFSCREEN_ATTR) ||
       el.querySelector('.streaming, .pinkie-process[data-live="1"]')
@@ -468,11 +474,38 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       (Number.parseFloat(css.borderBottomWidth) || 0);
     el.style.setProperty("contain-intrinsic-block-size", `${Math.max(0, content)}px`);
     el.setAttribute(OFFSCREEN_ATTR, "");
+    c.parked.add(el);
   }
 
-  function wakeNearby(c: Controller): void {
+  const STREAM_MEASURE_MS = 250;
+  const STREAM_SNAPSHOT_MS = 500;
+  const SCROLL_SNAPSHOT_MS = 250;
+
+  function wakeNearby(c: Controller, forceMeasure = false): void {
+    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
+    if (!streaming) {
+      clearStreamingBlockHeights(c.inner);
+      c.lastMeasureAt = 0;
+    }
+    const now = performance.now();
+    const shouldMeasure =
+      streaming &&
+      (forceMeasure ||
+        now - c.lastMeasureAt >= STREAM_MEASURE_MS ||
+        Math.abs(c.thread.scrollTop - c.lastMeasureTop) >= 200);
+    const shouldWakeParked = c.parked.size > 0;
+    if (!shouldMeasure && !shouldWakeParked) {
+      return;
+    }
     const box = c.thread.getBoundingClientRect();
-    measureStreamingBlocks(c.inner, box, OFFSCREEN_BUFFER_PX);
+    if (shouldMeasure) {
+      c.lastMeasureAt = now;
+      c.lastMeasureTop = c.thread.scrollTop;
+      measureStreamingBlocks(c.inner, box, OFFSCREEN_BUFFER_PX);
+    }
+    if (!shouldWakeParked) {
+      return;
+    }
     const kids = c.rows;
     // Binary search avoids walking the whole history on each scroll event.
     let lo = 0;
@@ -489,7 +522,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       if (kids[i].getBoundingClientRect().top > box.bottom + OFFSCREEN_BUFFER_PX) {
         break;
       }
-      wake(kids[i]);
+      wake(kids[i], c);
     }
   }
 
@@ -505,7 +538,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         continue;
       }
       c.io?.unobserve(el);
-      wake(el);
+      wake(el, c);
       c.observed.delete(el);
     }
     for (const el of kids) {
@@ -523,9 +556,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       return;
     }
     reconcileRows(c);
-    wakeNearby(c);
+    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
+    wakeNearby(c, !streaming);
     if (!c.pendingSnapshot) {
-      c.lastSnapshot = captureController(c);
+      const now = performance.now();
+      if (!c.lastSnapshot || !streaming || now - c.lastSnapshotAt >= STREAM_SNAPSHOT_MS) {
+        c.lastSnapshot = captureController(c);
+        c.lastSnapshotAt = now;
+      }
     }
   }
 
@@ -544,10 +582,12 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       // A height-only change can remove or replace ordinary rows without a
       // native pane render. Reconcile on the existing coalesced lifecycle frame.
       const kids = groups(c.inner);
+      const rowsChanged =
+        kids.length !== c.rows.length || kids.some((el, index) => el !== c.rows[index]);
       if (
-        kids.length !== c.rows.length ||
-        kids.some((el, index) => el !== c.rows[index]) ||
-        c.inner.querySelector(".chat-bubble.streaming") !== null
+        rowsChanged ||
+        (performance.now() - c.lastMeasureAt >= STREAM_MEASURE_MS &&
+          c.inner.querySelector(".chat-bubble.streaming") !== null)
       ) {
         schedule(c);
       }
@@ -559,7 +599,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     // Sidebar/split changes resize the container without a window resize event.
     // Drop all cached heights at once and remeasure under the new wrapping width.
     for (const el of c.observed) {
-      wake(el);
+      wake(el, c);
       if (c.io) {
         c.io.unobserve(el);
         c.io.observe(el);
@@ -589,10 +629,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       programmaticEpoch: 0,
       programmaticFrame: 0,
       observed: new Set(),
+      parked: new Set(),
       rows: groups(inner),
       width: Math.round(thread.getBoundingClientRect().width),
       lastTop: thread.scrollTop,
       lastSnapshot: null,
+      lastSnapshotAt: 0,
+      lastMeasureAt: 0,
+      lastMeasureTop: thread.scrollTop,
       pendingSnapshot: null,
       oldOverflowAnchor: null,
       readerLocked: false,
@@ -668,7 +712,11 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       c.lastTop = thread.scrollTop;
       wakeNearby(c);
       if (!c.pendingSnapshot) {
-        c.lastSnapshot = captureController(c);
+        const now = performance.now();
+        if (!c.lastSnapshot || now - c.lastSnapshotAt >= SCROLL_SNAPSHOT_MS) {
+          c.lastSnapshot = captureController(c);
+          c.lastSnapshotAt = now;
+        }
       }
     });
     if (IO) {
@@ -707,14 +755,15 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
             if (!entry.isIntersecting) {
               deferred.add(target);
             }
-            wake(target);
+            wake(target, c);
           } else {
-            park(target);
+            park(c, target);
           }
         }
         restoreNow(snapshot);
         if (!c.pendingSnapshot) {
           c.lastSnapshot = captureController(c);
+          c.lastSnapshotAt = performance.now();
         }
       };
       const init: IntersectionObserverInit = {
@@ -729,6 +778,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       c.ro.observe(inner);
     }
     c.lastSnapshot = captureController(c);
+    c.lastSnapshotAt = performance.now();
     schedule(c);
   }
 
@@ -750,10 +800,11 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     }
     c.listeners = [];
     for (const el of c.observed) {
-      wake(el);
+      wake(el, c);
     }
     clearStreamingBlockHeights(c.inner);
     c.observed.clear();
+    c.parked.clear();
     c.rows = [];
     c.lastSnapshot = null;
     c.pendingSnapshot = null;
@@ -841,12 +892,16 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       }
       // As the injection, which scanned the whole document: also pick up any
       // thread that is not inside the syncing pane or appeared after install().
-      for (const inner of doc?.querySelectorAll<HTMLElement>(".chat-thread-inner") ?? []) {
-        if (!controllers.has(inner)) {
-          attach(inner);
-          const added = controllers.get(inner);
-          if (added) {
-            schedule(added);
+      const inners = doc?.getElementsByClassName("chat-thread-inner");
+      if (inners) {
+        for (const el of Array.from(inners)) {
+          const inner = el as HTMLElement;
+          if (!controllers.has(inner)) {
+            attach(inner);
+            const added = controllers.get(inner);
+            if (added) {
+              schedule(added);
+            }
           }
         }
       }
