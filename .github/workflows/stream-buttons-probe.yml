@@ -1,6 +1,6 @@
 name: stream-buttons temporary probe
 
-# 临时分支：真装好的 2.5.59 / 2.5.60 在 Windows 测试机上打开要多久、长对话多久出来。只读。
+# 临时分支：装机核对提前跑，改前/改后在 Windows 测试机上各开几次比时间。只读。
 on:
   push:
     branches:
@@ -10,9 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  real-app:
+  early-check:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
     steps:
@@ -23,16 +23,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Fetch the released apps and the smoke helpers
+      - name: Fetch the released app and two copies of the source
         shell: bash
         run: |
-          python -m pip install --disable-pip-version-check -q playwright pillow psutil pywin32
-          git clone -q --depth 1 --branch main https://github.com/Cle0726/super-pinkie sp
-          for v in 2.5.59 2.5.60; do
-            curl -sSfL -o "$v.zip" "https://github.com/Cle0726/super-pinkie/releases/download/v$v/super-pinkie-windows-$v-portable.zip"
-            7z x -y -bso0 -o"app-$v" "$v.zip"
-            rm "$v.zip"
-          done
-      - name: Measure startup and long history
+          python -m pip install --disable-pip-version-check -q "pywebview==6.2.1" pywin32 edge-tts aiohttp pyyaml psutil pillow
+          curl -sSfL -o app.zip https://github.com/Cle0726/super-pinkie/releases/download/v2.5.60/super-pinkie-windows-2.5.60-portable.zip
+          7z x -y -bso0 -oapp app.zip
+          rm app.zip
+          git clone -q --depth 1 --branch v2.5.60 https://github.com/Cle0726/super-pinkie sp-base
+          cp -r sp-base sp-fix
+          git -C sp-fix apply --verbose ../probe/tmp-probe/early-check.patch
+      - name: Start both versions in turn
         shell: bash
-        run: python probe/tmp-probe/real_app.py app-2.5.59 app-2.5.60 work
+        run: python probe/tmp-probe/early_check.py
