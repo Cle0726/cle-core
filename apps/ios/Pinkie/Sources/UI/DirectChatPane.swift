@@ -9,7 +9,7 @@ struct DirectChatPane: View {
     let onSchedule: () -> Void
     let onComputers: () -> Void
 
-    @AppStorage("pinkie.light") private var light = LensLight.folio
+    @State private var flights = SendFlights()
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var input = ""
     @State private var attachNote: String?
@@ -82,6 +82,10 @@ struct DirectChatPane: View {
                 value: "\(self.attachNote ?? self.direct.error ?? "")|\((self.member?.usedPercent ?? 0) >= 80)")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
         }
+        .flightOverlay(self.flights)
+        .onChange(of: self.direct.messages.count) {
+            self.flights.claim(self.direct.messages.last { $0.role.lowercased() == "user" }?.id)
+        }
     }
 
     private var emptyStage: some View {
@@ -126,11 +130,13 @@ struct DirectChatPane: View {
                     if let live = self.direct.streamingText, !live.isEmpty {
                         Said(text: live, done: false)
                     } else if self.direct.sending {
-                        HStack(spacing: 8) {
-                            Circle().fill(Glass.good).frame(width: 7, height: 7)
-                            Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
+                        ReplyPaper {
+                            HStack(spacing: 8) {
+                                Circle().fill(Glass.good).frame(width: 7, height: 7)
+                                Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
+                            }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .bubbleRow(mine: false)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -174,17 +180,11 @@ struct DirectChatPane: View {
     private func row(_ message: DirectChatMessage) -> some View {
         let mine = message.role.lowercased() == "user"
         if mine {
-            Text(message.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .foregroundStyle(Glass.ink)
-                .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
-                .padding(.leading, 44)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            MyWords(text: message.text)
+                .flightTarget(self.flights, row: message.id)
+                .bubbleRow(mine: true)
         } else {
             Said(text: message.text, done: true)
-                .padding(.trailing, 44)
         }
     }
 
@@ -203,6 +203,7 @@ struct DirectChatPane: View {
                 .focused(self.$composing)
                 .lineLimit(1...6)
                 .padding(.vertical, 12)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.field = $0 }
                 .onChange(of: self.input) {
                     if self.attachNote != nil { self.attachNote = nil }
                 }
@@ -210,12 +211,14 @@ struct DirectChatPane: View {
                 if stopping {
                     self.direct.stop()
                 } else {
+                    if !self.still { self.flights.launch(self.input) }
                     self.send(self.input)
                 }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.shell = $0 }
     }
 
     private func send(_ text: String) {
@@ -225,6 +228,8 @@ struct DirectChatPane: View {
             self.sent += 1
             self.input = ""
             self.attachNote = nil
+        } else {
+            self.flights.cancel()
         }
     }
 }
