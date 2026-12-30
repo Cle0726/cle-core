@@ -4,6 +4,9 @@
 
 export const AWAY_BLUR_MS = 20_000;
 export const AWAY_IDLE_MS = 300_000;
+// On a high-refresh Windows display, a foreground idle canvas alone can
+// keep the renderer and GPU process busy. Don't wait five minutes to park it.
+const WINDOWS_IDLE_MS = 30_000;
 export const RUN_GRACE_MS = 30_000;
 
 /** Easing levels. Every rung only tunes smoothness/detail; no visual element
@@ -17,6 +20,7 @@ export const EASE_LADDER = [
 export type RestInputs = {
   now: number;
   lastInputAt: number;
+  windows?: boolean;
   blurredAt: number; // 0 when the window has focus
   runEndedAt: number;
   running: boolean;
@@ -32,7 +36,8 @@ export type RestState = { away: boolean; rest: boolean };
  *  frame the run stops. */
 export function decideRest(inputs: RestInputs): RestState {
   const blurred = inputs.blurredAt > 0 && inputs.now - inputs.blurredAt >= AWAY_BLUR_MS;
-  const idle = inputs.now - inputs.lastInputAt >= AWAY_IDLE_MS;
+  const idleMs = inputs.windows ? WINDOWS_IDLE_MS : AWAY_IDLE_MS;
+  const idle = inputs.now - inputs.lastInputAt >= idleMs;
   const away = !inputs.hidden && !inputs.reducedMotion && !inputs.staging && (blurred || idle);
   const rest = away && !inputs.running && inputs.now - inputs.runEndedAt >= RUN_GRACE_MS;
   return { away, rest };
