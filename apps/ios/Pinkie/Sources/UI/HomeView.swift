@@ -7,6 +7,38 @@ private struct TodosAt {
     var focus = ""
 }
 
+/// The letter pages that lie over the home screen, each grown out of what opened it.
+private struct LetterPages: ViewModifier {
+    let model: PinkieModel
+    let box: Postbox
+    @Binding var todos: TodosAt?
+    @Binding var post: GrowFrom?
+    let onComputers: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if let at = self.todos {
+                    GrowingPage(from: at.from, onClosed: { self.todos = nil }) { pull, close in
+                        TodoScreen(todos: self.model.todos, focus: at.focus, pull: pull, onClose: close)
+                    }
+                }
+            }
+            .overlay {
+                if let from = self.post {
+                    GrowingPage(from: from, onClosed: { self.post = nil }) { pull, close in
+                        BriefingScreen(model: self.model, box: self.box, pull: pull, onClose: close, onConnect: {
+                            close()
+                            self.onComputers()
+                        })
+                    }
+                }
+            }
+            // The left edge belongs to the page on top, not to the side chats underneath.
+            .onChange(of: self.todos != nil || self.post != nil) { _, open in self.model.front.covered = open }
+    }
+}
+
 struct HomeView: View {
     enum Sheet: String, Identifiable {
         case chats
@@ -137,25 +169,8 @@ struct HomeView: View {
                 }, onClose: { self.menu = false })
             }
         }
-        .overlay {
-            if let at = self.todos {
-                GrowingPage(from: at.from, onClosed: { self.todos = nil }) { pull, close in
-                    TodoScreen(todos: self.model.todos, focus: at.focus, pull: pull, onClose: close)
-                }
-            }
-        }
-        .overlay {
-            if let from = self.post {
-                GrowingPage(from: from, onClosed: { self.post = nil }) { pull, close in
-                    BriefingScreen(model: self.model, box: self.postbox, pull: pull, onClose: close, onConnect: {
-                        close()
-                        self.onComputers()
-                    })
-                }
-            }
-        }
+        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, onComputers: self.onComputers))
         .onChange(of: self.model.computerId) { self.postbox = Postbox() }
-        .onChange(of: self.todos != nil || self.post != nil) { _, open in self.model.front.covered = open }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card, onDismiss: {
             if let asked = self.askedTodos {
