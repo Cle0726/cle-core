@@ -30,6 +30,12 @@
   margin: 0;
 }
 
+/* 仅供长回复回放。按块保留实测高度，回复结束后交回普通消息布局。 */
+html[data-cle-stream-viewport] .chat-bubble.streaming .chat-text > [data-cle-measured] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--cle-stream-height);
+}
+
 /* Tables always carry top margin (not just after paragraphs); see the sibling
    :where(p + ...) spacing rule below which intentionally omits table. */
 .chat-text :where(table) {

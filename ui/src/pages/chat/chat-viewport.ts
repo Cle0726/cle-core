@@ -28,6 +28,7 @@
  * `window.__laolaoPerf` is owned by chat-viewport-boot.ts.
  */
 import { normalizeMessageKey, OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
+import { measureStreamingBlocks } from "./streaming-blocks.ts";
 
 export const OFFSCREEN_ATTR = "data-pinkie-offscreen";
 const READER_KEYS = /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
@@ -471,6 +472,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
 
   function wakeNearby(c: Controller): void {
     const box = c.thread.getBoundingClientRect();
+    measureStreamingBlocks(c.inner, box, OFFSCREEN_BUFFER_PX);
     const kids = c.rows;
     // Binary search avoids walking the whole history on each scroll event.
     let lo = 0;
@@ -548,6 +550,12 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       return;
     }
     c.width = width;
+    if (c.inner.ownerDocument.documentElement.hasAttribute("data-cle-stream-viewport")) {
+      for (const block of c.inner.querySelectorAll<HTMLElement>("[data-cle-measured]")) {
+        block.removeAttribute("data-cle-measured");
+        block.style.removeProperty("--cle-stream-height");
+      }
+    }
     const snapshot = c.pendingSnapshot || c.lastSnapshot || captureController(c);
     // Sidebar/split changes resize the container without a window resize event.
     // Drop all cached heights at once and remeasure under the new wrapping width.
