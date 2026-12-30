@@ -92,7 +92,7 @@ struct FirstLetter: View {
                         } else {
                             Practice(control: self.page == 2)
                         }
-                        Text(self.headline[self.page]).font(.custom("Songti SC", size: 26).weight(.semibold))
+                        Text(self.headline[self.page]).font(.song(26, .semibold, relativeTo: .title2))
                             .padding(.top, 22).padding(.bottom, 12)
                         Text(self.copy[self.page]).font(.body).lineSpacing(5).foregroundStyle(Glass.inkSoft)
                             .frame(maxWidth: 292, minHeight: 90, alignment: .top)

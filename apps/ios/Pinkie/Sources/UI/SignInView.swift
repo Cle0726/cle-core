@@ -57,7 +57,7 @@ struct SignInView: View {
             switch self.step {
             case .signIn:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("欢迎回来").font(.custom("Songti SC", size: 26).weight(.semibold))
+                    Text("欢迎回来").font(.song(26, .semibold, relativeTo: .title2))
                     Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
                 Divider()
