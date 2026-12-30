@@ -434,8 +434,9 @@ struct PinkieAccountAPI: Sendable {
         var consecutiveNetworkDrops = 0
         let keyTag = String(session.modelKey.prefix(12))
         let cached = self.modelCache.get(keyTag: keyTag, ttl: Self.modelCacheTTL) ?? []
-        var queue = cached.isEmpty ? Self.phoneLightModels : Self.rankUpstreamModels(cached)
-        var discoveredOnce = !cached.isEmpty
+        let hadCached = !cached.isEmpty
+        var queue = hadCached ? Self.rankUpstreamModels(cached) : Self.phoneLightModels
+        var discoveredOnce = false
         var tried: Set<String> = []
         var index = 0
 
@@ -460,26 +461,10 @@ struct PinkieAccountAPI: Sendable {
                     consecutiveNetworkDrops = 0
                     lastError = problem
                     modelTry = maxModelTries
-                    if !discoveredOnce {
-                        discoveredOnce = true
-                        let live = await self.discoverUpstreamModels(session)
-                        let ranked = Self.rankUpstreamModels(live)
-                        for extra in ranked where !tried.contains(extra) && !queue.contains(extra) {
-                            queue.append(extra)
-                        }
-                    }
                 case .emptyReply:
                     consecutiveNetworkDrops = 0
                     lastError = PinkieProblem(text: "模型暂时没有回答。")
                     modelTry = maxModelTries
-                    if !discoveredOnce {
-                        discoveredOnce = true
-                        let live = await self.discoverUpstreamModels(session)
-                        let ranked = Self.rankUpstreamModels(live)
-                        for extra in ranked where !tried.contains(extra) && !queue.contains(extra) {
-                            queue.append(extra)
-                        }
-                    }
                 case let .networkDrop(problem):
                     consecutiveNetworkDrops += 1
                     lastError = problem
@@ -490,6 +475,14 @@ struct PinkieAccountAPI: Sendable {
                     if backoff > 0 {
                         try await Task.sleep(nanoseconds: backoff)
                     }
+                }
+            }
+            if index == queue.count, !discoveredOnce, consecutiveNetworkDrops == 0 {
+                discoveredOnce = true
+                let live = await self.discoverUpstreamModels(session, force: hadCached)
+                let ranked = Self.rankUpstreamModels(live)
+                for extra in ranked where !tried.contains(extra) && !queue.contains(extra) {
+                    queue.append(extra)
                 }
             }
         }
