@@ -1089,13 +1089,15 @@ export function createCleStageController(
       em.textContent = text;
     }
     span.toggleAttribute("data-mono", Boolean(mono && text));
-    span.hidden = !text;
+    if (span.hidden !== !text) {
+      span.hidden = !text;
+    }
     if (i.textContent !== right) {
       i.textContent = right;
     }
   }
 
-  function decorate(details: HTMLElement): HTMLElement | null {
+  function decorate(details: HTMLElement, tail?: HTMLElement): HTMLElement | null {
     const sum = summaryOf(details);
     if (!sum) {
       return null;
@@ -1123,7 +1125,9 @@ export function createCleStageController(
       details.removeAttribute("data-cle-run");
       const m = metaOf(details);
       const images =
-        details === lastCard() ? countPendingBackgroundImages(getChatMessages(), now()) : 0;
+        details === (tail ?? lastCard())
+          ? countPendingBackgroundImages(getChatMessages(), now())
+          : 0;
       if (images > 0 && !m.stopped) {
         writeStatus(lab, "image", `已发起 ${images} 张 · 好了会自动发出来`, "", false);
       } else {
@@ -1310,9 +1314,6 @@ export function createCleStageController(
   }
 
   function markFocus(details: HTMLElement): void {
-    for (const node of doc.querySelectorAll("[data-cle-focus]")) {
-      node.removeAttribute("data-cle-focus");
-    }
     let g: Element | null = details.closest(".chat-group");
     let anchor: Element | null = g;
     while (g?.previousElementSibling) {
@@ -1322,7 +1323,14 @@ export function createCleStageController(
         break;
       }
     }
-    anchor?.setAttribute("data-cle-focus", "");
+    for (const node of doc.querySelectorAll("[data-cle-focus]")) {
+      if (node !== anchor) {
+        node.removeAttribute("data-cle-focus");
+      }
+    }
+    if (anchor && !anchor.hasAttribute("data-cle-focus")) {
+      anchor.setAttribute("data-cle-focus", "");
+    }
   }
 
   // data-cle-live 让周围一起压暗。那是另一个特效，「减少动效」下照旧不出。
@@ -1768,7 +1776,11 @@ export function createCleStageController(
           btn = doc.createElement("button");
           btn.type = "button";
           btn.className = "cle-run";
-          btn.append(doc.createElement("i"), doc.createElement("b"), doc.createElement("span"));
+          const title = doc.createElement("b");
+          const clearBump = () => title.parentElement?.removeAttribute("data-bump");
+          title.addEventListener("animationend", clearBump);
+          title.addEventListener("animationcancel", clearBump);
+          btn.append(doc.createElement("i"), title, doc.createElement("span"));
           head.prepend(btn);
         }
         if (btn.dataset.key !== key) {
@@ -1790,9 +1802,8 @@ export function createCleStageController(
           text && kind !== "read" && kind !== "exec" ? `${runLabel(rows)}：` : runLabel(rows);
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
-          if (b.textContent && liveCard) {
-            btn.removeAttribute("data-bump");
-            void btn.offsetWidth;
+          // Coalesce rapid count changes without forcing layout to restart the animation.
+          if (b.textContent && liveCard && !isReducedMotion() && !btn.hasAttribute("data-bump")) {
             btn.setAttribute("data-bump", "");
           }
           b.textContent = label;
@@ -1819,8 +1830,10 @@ export function createCleStageController(
     }
     syncSessionContext();
     shapeRows();
-    for (const card of cards()) {
-      decorate(card);
+    const snapshot = cards();
+    const tail = snapshot[snapshot.length - 1];
+    for (const card of snapshot) {
+      decorate(card, tail);
     }
     if (owner && glyph && !glyph.isConnected && owner.isConnected) {
       const sum = summaryOf(owner);
@@ -1839,7 +1852,7 @@ export function createCleStageController(
         } else if (now() - run.quiet > 5000) {
           run.on = false;
           run.endedAt = now();
-          run.stopped = metaOf(tc ?? lastCard() ?? doc.body).stopped;
+          run.stopped = metaOf(tc ?? tail ?? doc.body).stopped;
         }
       } else {
         run.quiet = 0;
@@ -1861,7 +1874,7 @@ export function createCleStageController(
       finish();
     }
     if (finishing && !finishing.isConnected) {
-      adopt(tc ?? lastCard());
+      adopt(tc ?? tail ?? null);
     }
     if (root.hasAttribute("data-cle-live")) {
       const current = live?.isConnected ? live : finishing?.isConnected ? finishing : null;
@@ -1964,7 +1977,7 @@ export function createCleStageController(
       pollTimer = scheduleInterval(() => {
         const card = lastCard();
         if (card && card !== live && card !== finishing) {
-          decorate(card);
+          decorate(card, card);
         }
       }, pendingImagePollMs);
     }
