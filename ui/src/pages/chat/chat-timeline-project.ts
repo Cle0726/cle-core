@@ -40,6 +40,7 @@ import {
   type TimelineProcessCard,
   type TimelineThinkingSegment,
   type TimelineToolParser,
+  withoutSavedNarration,
 } from "./chat-timeline.ts";
 
 export const FAILED_REASONS = ["error", "aborted", "timeout"];
@@ -159,18 +160,20 @@ export function projectTimelineTurn(
           if (finalAssistantIndex >= 0) {
             continue;
           }
-          const prefix = entries
-            .flatMap((entry) => entry.messages || [])
-            .map((entry) => entry.message || {})
-            .filter(isToolPreamble)
-            .map((message) => userText(message).trim())
-            .join("");
           const text = String(item.text || "");
-          if (prefix && prefix.startsWith(text.trim()) && text.trim()) {
+          const rest = withoutSavedNarration(
+            text,
+            entries
+              .flatMap((entry) => entry.messages || [])
+              .map((entry) => entry.message || {})
+              .filter(isToolPreamble)
+              .map(userText),
+          );
+          if (text.trim() && !rest) {
             continue;
           }
-          if (prefix && text.startsWith(prefix)) {
-            item = { ...item, text: text.slice(prefix.length).trimStart() };
+          if (rest !== text) {
+            item = { ...item, text: rest };
           }
         }
         // A sentence Pinkie streamed before a later tool call is narration:
@@ -666,9 +669,7 @@ function backgroundJobsPending(entries: TimelineItem[]): boolean {
       const role = lowerRole(message.role || item.role);
       const parts = textParts(message);
       const read = (wanted: LooseRecord[]) =>
-        wanted
-          .map((part) => (typeof part.text === "string" ? part.text : ""))
-          .join("\n");
+        wanted.map((part) => (typeof part.text === "string" ? part.text : "")).join("\n");
       if (role === "user") {
         if (isRuntimeNoticeMessage(message)) {
           reported += 1;
