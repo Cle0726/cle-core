@@ -114,12 +114,10 @@ struct MenuSheet: View {
                 self.classTicket
             }
             GridRow {
-                MenuStamp(title: "记忆", icon: "book", small: "记着", words: "\(self.model.memories.records.count) 件事", action: self.onMemory)
-                    .accessibilityLabel("手机记忆")
+                MenuStamp(title: "记忆", icon: "book", small: "记着", words: "\(self.model.memories.records.count) 件事", label: "手机记忆", action: self.onMemory)
                 MenuStamp(
                     title: "电脑", icon: "desktopcomputer", small: self.host == nil ? "还没连上" : "已连接",
-                    words: self.host == nil ? "去连接 ›" : self.hostName, action: self.onComputers)
-                    .accessibilityLabel("我的电脑")
+                    words: self.host == nil ? "去连接 ›" : self.hostName, label: "我的电脑", action: self.onComputers)
             }
         }
     }
@@ -131,9 +129,9 @@ struct MenuSheet: View {
             title: "待办", icon: "checklist",
             small: next == nil ? "没有要做的" : ["下一件", when].filter { !$0.isEmpty }.joined(separator: " · "),
             words: next?.title ?? "记一件 ›",
+            label: "待办",
             action: { self.onTodos(GrowFrom(rect: self.todoStamp, radius: Glass.Radius.paper)) })
             .place(self.$todoStamp)
-            .accessibilityLabel("待办")
     }
 
     private var classTicket: some View {
@@ -147,11 +145,10 @@ struct MenuSheet: View {
             } else {
                 ("这周没课了", "看课表 ›")
             }
-        return MenuStamp(title: "课表", icon: "calendar", small: note.small, words: note.words) {
+        return MenuStamp(title: "课表", icon: "calendar", small: note.small, words: note.words, label: "课表") {
             self.onClose()
             self.timetable.shown = true
         }
-        .accessibilityLabel("课表")
     }
 
     // MARK: The lines under the stamps
@@ -271,6 +268,7 @@ private struct MenuStamp: View {
     let icon: String
     let small: String
     let words: String
+    var label: String?
     let action: () -> Void
 
     var body: some View {
@@ -290,6 +288,7 @@ private struct MenuStamp: View {
             .contentShape(.rect)
         }
         .buttonStyle(Jelly(down: 0.96))
+        .accessibilityLabel(self.label ?? self.title)
         .accessibilityValue("\(self.small)，\(self.words)")
     }
 }

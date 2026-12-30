@@ -459,8 +459,15 @@ final class PinkieFlowTests: XCTestCase {
         self.say("submit my work")
         // The Intel simulator is slow: a card can take over a minute to arrive.
         self.appears("查看")
+        // Let the arrival spring settle above the composer before tapping and taking the shot.
+        Thread.sleep(forTimeInterval: 1)
         self.shot("2-card")
-        self.app.buttons["查看"].tap()
+        let openCard = self.app.buttons["查看"].firstMatch
+        openCard.tap()
+        if !self.app.buttons["不要"].waitForExistence(timeout: 15), openCard.exists, openCard.isHittable {
+            openCard.tap()
+        }
+        XCTAssertTrue(self.app.buttons["不要"].waitForExistence(timeout: 30), "确认卡没展开")
         _ = self.see("contest@example.com")
         self.shot("3-card-open")
         self.app.buttons.matching(identifier: "发送").allElementsBoundByIndex.last { $0.isHittable }?.tap()
