@@ -11,18 +11,25 @@ import { pinkieIconMarkup } from "../../lib/pinkie-icons.ts";
 import {
   WHITEBOARD_MAX_ZOOM,
   WHITEBOARD_MIN_ZOOM,
+  clampWhiteboardWindowBounds,
   clampWhiteboardZoom,
+  defaultFloatingWhiteboardBounds,
   describeWhiteboardHint,
   fitWhiteboardView,
   generateWhiteboardId,
   parseWhiteboardView,
+  parseWhiteboardWindowPreference,
   reconcileWhiteboardItem,
+  resizeWhiteboardWindowBounds,
   roundToTenth,
   whiteboardBbox,
   whiteboardKeyAllowed,
   type WhiteboardItem,
   type WhiteboardNoteColorId,
+  type WhiteboardResizeEdge,
   type WhiteboardView,
+  type WhiteboardViewportMetrics,
+  type WhiteboardWindowBounds,
 } from "./chat-whiteboard.ts";
 import {
   createWhiteboardDom,
@@ -79,6 +86,7 @@ type Gesture =
     };
 
 const MAX_INK_POINTS = 2000;
+const WINDOW_PREF_KEY = "pinkie-whiteboard-window";
 const SERVER_FIELDS = new Set(["rev", "by", "updatedAt", "deleted"]);
 // Single-key tool shortcuts, matching the legacy toolbar.
 const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>([
@@ -147,6 +155,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     onExport: () => {
       void exportPng();
     },
+    onToggleWindowSize: () => toggleWindowSize(),
     onClose: () => close(),
   });
   const listeners = new AbortController();
@@ -173,10 +182,28 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let disposed = false;
   let lastPaintedNight: boolean | undefined;
   const inerted = new Set<Element>();
+  let windowFloating = false;
+  let windowBounds: WhiteboardWindowBounds | null = null;
+  let lastBarPress = 0;
+  let windowDrag:
+    | {
+        mode: "move";
+        pointerId: number;
+        sx: number;
+        sy: number;
+        start: WhiteboardWindowBounds;
+      }
+    | {
+        mode: "resize";
+        edge: WhiteboardResizeEdge;
+        pointerId: number;
+        sx: number;
+        sy: number;
+        start: WhiteboardWindowBounds;
+      }
+    | null = null;
 
-  // Keep the desktop shell controls and the full topbar clear of the dialog.
-  // Match the original injection's visible, near-top bounds and spacing.
-  function place(): void {
+  function computeTopInset(): number {
     const bottoms = [
       doc.getElementById("pinkie-native-window-controls"),
       doc.getElementById("pinkie-native-drag-strip"),
@@ -185,12 +212,113 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       .map((node) => node?.getBoundingClientRect())
       .filter((rect): rect is DOMRect => Boolean(rect && rect.height > 0 && rect.top < 80))
       .map((rect) => rect.bottom);
-    refs.dialog.style.top = bottoms.length ? `${Math.ceil(Math.max(...bottoms) + 8)}px` : "";
+    return bottoms.length ? Math.ceil(Math.max(...bottoms) + 8) : 0;
+  }
+
+  function viewportMetrics(): WhiteboardViewportMetrics {
+    const width = win.innerWidth || doc.documentElement?.clientWidth || 1280;
+    const height = win.innerHeight || doc.documentElement?.clientHeight || 800;
+    return { width, height, topInset: computeTopInset() };
+  }
+
+  function loadWindowPreference(): void {
+    try {
+      const pref = parseWhiteboardWindowPreference(win.localStorage.getItem(WINDOW_PREF_KEY));
+      if (pref) {
+        windowFloating = pref.floating;
+        windowBounds = pref.bounds;
+      }
+    } catch {
+      // Ignore blocked storage.
+    }
+  }
+
+  function saveWindowPreference(): void {
+    if (!windowBounds) {
+      return;
+    }
+    try {
+      win.localStorage.setItem(
+        WINDOW_PREF_KEY,
+        JSON.stringify({ floating: windowFloating, bounds: windowBounds }),
+      );
+    } catch {
+      // Storage blocked or full.
+    }
+  }
+
+  function syncWindowButtons(): void {
+    refs.windowSizeBtn.textContent = windowFloating ? "铺满窗口" : "缩小窗口";
+    refs.windowSizeBtn.title = windowFloating
+      ? "还原铺满窗口"
+      : "切换为可拖拽缩放的浮动窗口（可边聊边看白板）";
+    refs.windowSizeBtn.setAttribute("aria-pressed", String(windowFloating));
+  }
+
+  // Keep the desktop shell controls and the full topbar clear of the dialog.
+  // Match the original injection's visible, near-top bounds and spacing.
+  function place(): void {
+    const topInset = computeTopInset();
+    if (windowFloating) {
+      const vp = viewportMetrics();
+      const target = clampWhiteboardWindowBounds(
+        windowBounds ?? defaultFloatingWhiteboardBounds(vp),
+        vp,
+      );
+      windowBounds = target;
+      refs.dialog.classList.add("is-floating");
+      refs.dialog.setAttribute("aria-modal", "false");
+      refs.dialog.style.left = `${target.x}px`;
+      refs.dialog.style.top = `${target.y}px`;
+      refs.dialog.style.width = `${target.w}px`;
+      refs.dialog.style.height = `${target.h}px`;
+      refs.dialog.style.right = "auto";
+      refs.dialog.style.bottom = "auto";
+      hideBackdrop();
+    } else {
+      refs.dialog.classList.remove("is-floating");
+      refs.dialog.setAttribute("aria-modal", "true");
+      refs.dialog.style.left = "";
+      refs.dialog.style.width = "";
+      refs.dialog.style.height = "";
+      refs.dialog.style.right = "";
+      refs.dialog.style.bottom = "";
+      refs.dialog.style.top = topInset ? `${topInset}px` : "";
+      if (isOpen()) {
+        showBackdrop();
+      }
+    }
+    syncWindowButtons();
+  }
+
+  function toggleWindowSize(): void {
+    if (!isOpen()) {
+      return;
+    }
+    commitEdit();
+    const vp = viewportMetrics();
+    if (windowFloating) {
+      windowFloating = false;
+    } else {
+      windowBounds = clampWhiteboardWindowBounds(
+        windowBounds ?? defaultFloatingWhiteboardBounds(vp),
+        vp,
+      );
+      windowFloating = true;
+    }
+    place();
+    saveWindowPreference();
+    say(windowFloating ? "已切到浮动窗口，拖四边或角落可缩放，旁边可继续跟碧琪聊天" : hint());
   }
 
   function showBackdrop(): void {
+    if (windowFloating) {
+      hideBackdrop();
+      return;
+    }
     refs.scrim.hidden = false;
-    place();
+    const topInset = computeTopInset();
+    refs.dialog.style.top = topInset ? `${topInset}px` : "";
     for (const el of doc.body.children) {
       if (
         el === refs.dialog ||
@@ -441,6 +569,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         gone.clear();
         lastRev.clear();
       }
+      const wasEmpty = items.size === 0;
       let byPinkie = 0;
       for (const it of asItems(r.items)) {
         if (!full && busy(it.id)) {
@@ -454,6 +583,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       const first = !loaded;
       loaded = true;
       if (byPinkie) {
+        if (wasEmpty && items.size > 0) {
+          fit();
+        }
         say(`碧琪刚动了白板上的 ${byPinkie} 处`);
       } else if (first) {
         say(hint());
@@ -790,6 +922,117 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
 
+  const targetElement = (target: EventTarget | null): Element | null =>
+    target && typeof (target as { closest?: unknown }).closest === "function"
+      ? (target as Element)
+      : null;
+
+  function startWindowMove(ev: PointerEvent): void {
+    if (ev.pointerType === "mouse" && ev.button !== 0) {
+      return;
+    }
+    const target = targetElement(ev.target);
+    if (target?.closest("button, input, textarea, [data-win-resize]")) {
+      return;
+    }
+    const nowMs = win.performance.now();
+    if (nowMs - lastBarPress < 400) {
+      lastBarPress = 0;
+      ev.preventDefault();
+      toggleWindowSize();
+      return;
+    }
+    lastBarPress = nowMs;
+    if (!windowFloating) {
+      return;
+    }
+    ev.preventDefault();
+    commitEdit();
+    const rect = refs.dialog.getBoundingClientRect();
+    windowDrag = {
+      mode: "move",
+      pointerId: ev.pointerId,
+      sx: ev.clientX,
+      sy: ev.clientY,
+      start: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
+    };
+    refs.dialog.classList.add("is-resizing");
+  }
+
+  function startWindowResize(ev: PointerEvent): void {
+    if (ev.pointerType === "mouse" && ev.button !== 0) {
+      return;
+    }
+    const target = targetElement(ev.target);
+    const edge = target
+      ?.closest("[data-win-resize]")
+      ?.getAttribute("data-win-resize") as WhiteboardResizeEdge | null;
+    if (!edge) {
+      return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    commitEdit();
+    const rect = refs.dialog.getBoundingClientRect();
+    const start: WhiteboardWindowBounds = {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      w: Math.round(rect.width),
+      h: Math.round(rect.height),
+    };
+    windowBounds = start;
+    if (!windowFloating) {
+      windowFloating = true;
+      place();
+    }
+    windowDrag = {
+      mode: "resize",
+      edge,
+      pointerId: ev.pointerId,
+      sx: ev.clientX,
+      sy: ev.clientY,
+      start,
+    };
+    refs.dialog.classList.add("is-resizing");
+  }
+
+  function onWindowPointerMove(ev: PointerEvent): void {
+    if (!windowDrag || ev.pointerId !== windowDrag.pointerId) {
+      return;
+    }
+    const dx = ev.clientX - windowDrag.sx;
+    const dy = ev.clientY - windowDrag.sy;
+    const vp = viewportMetrics();
+    if (windowDrag.mode === "move") {
+      windowBounds = clampWhiteboardWindowBounds(
+        {
+          x: windowDrag.start.x + dx,
+          y: windowDrag.start.y + dy,
+          w: windowDrag.start.w,
+          h: windowDrag.start.h,
+        },
+        vp,
+      );
+    } else {
+      windowBounds = resizeWhiteboardWindowBounds(windowDrag.start, windowDrag.edge, dx, dy, vp);
+    }
+    place();
+  }
+
+  function endWindowDrag(ev: PointerEvent): void {
+    if (!windowDrag || ev.pointerId !== windowDrag.pointerId) {
+      return;
+    }
+    windowDrag = null;
+    refs.dialog.classList.remove("is-resizing");
+    saveWindowPreference();
+  }
+
+  refs.bar.addEventListener("pointerdown", startWindowMove, on);
+  refs.dialog.addEventListener("pointerdown", startWindowResize, on);
+  win.addEventListener("pointermove", onWindowPointerMove, on);
+  win.addEventListener("pointerup", endWindowDrag, on);
+  win.addEventListener("pointercancel", endWindowDrag, on);
   refs.svg.addEventListener("pointerdown", down, on);
   refs.svg.addEventListener("pointermove", move, on);
   refs.svg.addEventListener("pointerup", up, on);
@@ -810,6 +1053,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         export: () => void exportPng(),
         "zoom-in": () => zoomCentre(1.25),
         "zoom-out": () => zoomCentre(1 / 1.25),
+        "toggle-window-size": toggleWindowSize,
       };
       actions[action ?? ""]?.();
     },
@@ -883,8 +1127,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       view = loadView(k);
       say("正在打开白板…");
     }
+    loadWindowPreference();
     refs.dialog.hidden = false;
-    showBackdrop();
+    place();
+    if (!windowFloating) {
+      showBackdrop();
+    }
     stopPoll?.();
     stopPoll = schedule(() => {
       if (gesture || doc.hidden) {
@@ -906,6 +1154,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!isOpen() && !stopPoll && refs.scrim.hidden) {
       return;
     }
+    windowDrag = null;
+    refs.dialog.classList.remove("is-resizing");
     commitEdit();
     refs.dialog.hidden = true;
     hideBackdrop();

@@ -163,3 +163,101 @@ it.each([
     }
   },
 );
+
+it("supports shrinking into a non-blocking floating resizable window and restoring full size", async () => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "width:1440px;height:900px;border:0;display:block";
+  document.body.append(frame);
+  const doc = frame.contentDocument!;
+  const win = frame.contentWindow!;
+  const style = doc.createElement("style");
+  style.textContent = whiteboardCss;
+  doc.head.append(style);
+  const topbar = doc.createElement("div");
+  topbar.className = "topbar";
+  topbar.style.cssText = "position:fixed;top:0;left:0;right:0;height:44px";
+  const pane = doc.createElement("openclaw-chat-pane") as HTMLElement & {
+    state: { sessionKey: string };
+  };
+  pane.state = { sessionKey: "agent:learning:floating-resize" };
+  doc.body.append(topbar, pane);
+  win.localStorage.removeItem("pinkie-whiteboard-window");
+  const board = createWhiteboardController({
+    win: win as unknown as Window & Record<string, unknown>,
+    doc,
+    request: async () => ({
+      ok: true,
+      rev: 1,
+      items: [
+        {
+          id: "ip111111",
+          kind: "ink",
+          rev: 1,
+          by: "pinkie",
+          points: [
+            [10, 10],
+            [120, 80],
+          ],
+          width: 3,
+          color: "sky",
+        },
+      ],
+    }),
+  });
+  try {
+    await board.open();
+    const dialog = doc.querySelector<HTMLElement>(".pk-whiteboard")!;
+    const scrim = doc.querySelector<HTMLElement>(".pk-whiteboard__scrim")!;
+    const toggleBtn = dialog.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-window-size"]',
+    )!;
+    expect(dialog.classList.contains("is-floating")).toBe(false);
+    expect(topbar.inert).toBe(true);
+    expect(scrim.hidden).toBe(false);
+
+    // Toggle to floating compact mode: releases scrim & inert so chat stays interactive!
+    toggleBtn.click();
+    expect(dialog.classList.contains("is-floating")).toBe(true);
+    expect(dialog.getAttribute("aria-modal")).toBe("false");
+    expect(scrim.hidden).toBe(true);
+    expect(topbar.inert).toBe(false);
+    const floatingRect = dialog.getBoundingClientRect();
+    expect(floatingRect.width).toBeLessThan(1200);
+    expect(floatingRect.top).toBeGreaterThanOrEqual(52);
+
+    // Drag south-east resize grip to shrink window further
+    const seGrip = dialog.querySelector<HTMLElement>('[data-win-resize="se"]')!;
+    seGrip.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 7,
+        button: 0,
+        pointerType: "mouse",
+        clientX: floatingRect.right,
+        clientY: floatingRect.bottom,
+        bubbles: true,
+      }),
+    );
+    win.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 7,
+        clientX: floatingRect.right - 120,
+        clientY: floatingRect.bottom - 90,
+        bubbles: true,
+      }),
+    );
+    win.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, bubbles: true }));
+    const resizedRect = dialog.getBoundingClientRect();
+    expect(resizedRect.width).toBeCloseTo(floatingRect.width - 120, 0);
+    expect(resizedRect.height).toBeCloseTo(floatingRect.height - 90, 0);
+
+    // Restore back to full modal
+    toggleBtn.click();
+    expect(dialog.classList.contains("is-floating")).toBe(false);
+    expect(scrim.hidden).toBe(false);
+    expect(topbar.inert).toBe(true);
+  } finally {
+    win.localStorage.removeItem("pinkie-whiteboard-window");
+    board.dispose();
+    frame.remove();
+  }
+});
