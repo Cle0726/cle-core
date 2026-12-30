@@ -3,13 +3,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 const dir = path.resolve(process.argv[2]);
 const product = path.resolve(process.argv[3]);
 const tmp = path.join(dir, "split");
-const source = fs.readFileSync(path.join(product, "scripts/chat-ui-harness/smooth.mjs"), "utf8");
-const fixture = source.slice(source.indexOf("const paragraph="), source.indexOf("const cpu="));
+fs.mkdirSync(tmp, { recursive: true });
+const { unit } = await import(
+  pathToFileURL(path.join(product, "scripts/chat-ui-harness/smooth-fixture.mjs")).href
+);
 const raw = (repo, sha, file, target) => {
   const out = path.join(tmp, target);
   if (!fs.existsSync(out))
@@ -72,7 +75,7 @@ const bundle = await build({
     import {unsafeHTML} from "lit/directives/unsafe-html.js";
     import {toStreamingMarkdownParts, toSanitizedMarkdownHtml} from "../../src/components/markdown.ts";
     import {loadKatex} from "../../src/lib/rich-math/render-markdown-math.ts";
-    ${fixture}
+    const unit = ${JSON.stringify(unit)};
     ${lexer}
     window.compare=async (mode,n)=>{
       await loadKatex();

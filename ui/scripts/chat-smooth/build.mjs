@@ -7,8 +7,9 @@ import config from "../../vite.config.ts";
 const dir = path.resolve(process.argv[2]);
 const options = config();
 options.plugins = options.plugins.filter((p) => p.name !== "control-ui-service-worker-build-id");
-if (process.argv[3]) {
-  const alias = (file) => path.resolve(process.argv[3], file).replaceAll("\\", "/");
+const katex = process.argv.slice(3).find((arg) => !arg.startsWith("--"));
+if (katex) {
+  const alias = (file) => path.resolve(katex, file).replaceAll("\\", "/");
   options.resolve.alias.unshift(
     { find: "katex/contrib/mhchem", replacement: alias("dist/contrib/mhchem.mjs") },
     { find: /^katex$/, replacement: alias("dist/katex.mjs") },
@@ -56,7 +57,7 @@ const probes = [
   [
     "pages/chat/components/chat-thread.ts",
     "const row = renderTimelineGroup(",
-    "if(window.measuring)window.m.history++;",
+    "if(window.measuring){window.m.history++;if(window.variant==='history')return smoothNoChange;}",
   ],
 ];
 if (process.argv.includes("--probe")) {
@@ -64,6 +65,26 @@ if (process.argv.includes("--probe")) {
     name: "smooth-probe",
     enforce: "pre",
     transform(code, id) {
+      if (id.endsWith("/src/pages/chat/components/chat-thread.ts")) {
+        code = 'import { noChange as smoothNoChange } from "lit";\n' + code;
+      }
+      // 只在诊断回放中用成对时间标记框住同步读操作，和 CDP 的排版事件对齐。
+      for (const [file, name, line] of [
+        ["scroll.ts", "follow", "const target = pickScrollTarget();"],
+        [
+          "scroll.ts",
+          "distance",
+          "const distanceFromBottom = target.scrollHeight - target.scrollTop - target.clientHeight;",
+        ],
+        ["chat-viewport.ts", "restore", "next = c.thread.scrollHeight - c.thread.clientHeight;"],
+        ["chat-viewport.ts", "capture", "const box = c.thread.getBoundingClientRect();"],
+      ]) {
+        if (!id.endsWith("/src/pages/chat/" + file)) continue;
+        if (!code.includes(line)) throw Error("排版探针位置变化 " + name);
+        const mark = (edge) =>
+          `if(window.measuring && window.variant==='layout')performance.mark("smooth-${name}-${edge}");`;
+        code = code.replace(line, mark("begin") + line + mark("end"));
+      }
       for (const [file, match, add, after] of probes) {
         if (!id.endsWith("/src/" + file)) continue;
         if (!code.includes(match)) throw Error("探针位置变化 " + file + " " + match);
