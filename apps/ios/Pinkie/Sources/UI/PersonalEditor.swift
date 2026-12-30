@@ -145,12 +145,34 @@ struct PersonalEditor: View {
     }
 }
 
+private enum UsageType {
+    static let label = Font.custom("Songti SC", size: 14, relativeTo: .footnote)
+    static let amount = Font.custom("Songti SC", size: 21, relativeTo: .title3).weight(.semibold)
+}
+
 struct UsageCell: View {
     let usage: PhoneUsage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("手机对话 · 上一轮").font(.footnote).foregroundStyle(Glass.inkSoft)
+            if let task = self.usage.taskUsage {
+                Text("最近发起的手机任务").font(UsageType.label).foregroundStyle(Glass.inkSoft)
+                Text(task.caption).font(UsageType.amount)
+                if let parts = task.parts, parts.count > 1 {
+                    ForEach(parts.indices, id: \.self) { index in
+                        Text(parts[index].caption).font(UsageType.label)
+                    }
+                }
+                if let today = self.usage.today {
+                    Text("今天 · " + today.caption).font(UsageType.label)
+                }
+                if let week = self.usage.last7Days {
+                    Text("近 7 天 · " + week.caption).font(UsageType.label)
+                }
+                Text("按电脑本地日期统计，含手机任务派给电脑的用量。下方单轮数据不再相加。").font(UsageType.label)
+                Divider()
+            }
+            Text("手机对话 · 上一轮").font(UsageType.label).foregroundStyle(Glass.inkSoft)
             Text("模型 \(self.usage.calls ?? 0) 次  ·  工具 \(self.usage.tools ?? 0) 次").font(.title3.weight(.medium))
             if let tokenLine = formatTokenUsage(self.usage) {
                 Text(tokenLine)
@@ -170,7 +192,7 @@ struct UsageCell: View {
                     Text("含电脑操作的 \(turns) 轮共调用模型 \(recent.computerCalls ?? 0) 次")
                 }
             }
-            Text("仅统计手机独立对话，不含画面刷新。调用次数不是账单。").foregroundStyle(Glass.inkSoft)
+            Text("不含画面刷新。模型用量不代表账号实际扣额。").font(UsageType.label).foregroundStyle(Glass.inkSoft)
         }
         .font(.footnote).monospacedDigit()
         .frame(maxWidth: .infinity, alignment: .leading).padding(16).cell()

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore } from "../../config/sessions.js";
+import { onSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
 import type { EmbeddedAgentRunResult } from "../embedded-agent.js";
 import {
   clearCliSessionInStore,
@@ -2738,6 +2739,52 @@ describe("clearCliSessionInStore", () => {
       });
 
       expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toBeUndefined();
+    });
+  });
+
+  it("emits a usage-updated lifecycle event after persisting new totalTokens", async () => {
+    await withTempSessionStore(async ({ storePath }) => {
+      const sessionKey = "agent:main:explicit:test-usage-broadcast";
+      const sessionStore: Record<string, SessionEntry> = {
+        [sessionKey]: {
+          sessionId: "sess-usage-1",
+          updatedAt: 1,
+          totalTokens: 20_000,
+          totalTokensFresh: true,
+          contextTokens: 1_000_000,
+        },
+      };
+      await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+      const events: Array<{ sessionKey: string; reason: string }> = [];
+      const stop = onSessionLifecycleEvent((event) => {
+        events.push({ sessionKey: event.sessionKey, reason: event.reason });
+      });
+      try {
+        await updateSessionStoreAfterAgentRun({
+          cfg: {} as OpenClawConfig,
+          sessionId: "sess-usage-1",
+          sessionKey,
+          storePath,
+          sessionStore,
+          defaultProvider: "official",
+          defaultModel: "hy4-flash",
+          result: {
+            payloads: [],
+            meta: {
+              durationMs: 100,
+              agentMeta: {
+                sessionId: "sess-usage-1",
+                provider: "official",
+                model: "hy4-flash",
+                usage: { input: 67_000, output: 300, total: 67_300 },
+              },
+            },
+          } as unknown as EmbeddedAgentRunResult,
+        });
+      } finally {
+        stop();
+      }
+      expect(events).toContainEqual({ sessionKey, reason: "usage-updated" });
     });
   });
 });

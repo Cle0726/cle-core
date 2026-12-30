@@ -25,6 +25,7 @@ import { copyToClipboard } from "../lib/clipboard.ts";
 import { truncateText } from "../lib/format.ts";
 import { hasPendingMath, renderMarkdownMath } from "../lib/rich-math/render-markdown-math.ts";
 import { normalizeLowercaseStringOrEmpty } from "../lib/string-coerce.ts";
+import { renderStableStreamingBlocks, type RenderedChunk } from "./markdown-stream-cache.ts";
 
 const allowedTags = [
   "a",
@@ -1428,7 +1429,9 @@ function isFileLinkBoundaryBefore(value: string, index: number): boolean {
 
 function isFileLinkBoundaryAfter(value: string, index: number): boolean {
   const char = value[index];
-  return char === undefined || /\s/.test(char) || ".,;:!?)]}>\"'）」』》】：，。；、！？".includes(char);
+  return (
+    char === undefined || /\s/.test(char) || ".,;:!?)]}>\"'）」』》】：，。；、！？".includes(char)
+  );
 }
 
 md.core.ruler.after("linkify", "file-links", (state) => {
@@ -1538,11 +1541,7 @@ md.core.ruler.after("linkify", "file-links", (state) => {
           action.attrSet("title", matched);
           action.attrSet("data-file-short", "1");
         }
-        replacements.push(
-          action,
-          label,
-          new state.Token("file_preview_close", "button", -1),
-        );
+        replacements.push(action, label, new state.Token("file_preview_close", "button", -1));
         cursor = matchEnd;
       }
       if (replacements.length === 0) {
@@ -1699,24 +1698,28 @@ md.renderer.rules.code_block = (tokens, idx, _options, env) => {
   });
 };
 
-export function toSanitizedMarkdownHtml(
+function markdownOptionsPrefix(renderOptions: NormalizedMarkdownRenderOptions): string {
+  const mentionKey = renderOptions.mentions.length ? JSON.stringify(renderOptions.mentions) : "";
+  return `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderOptions.shortFileLinks}\0${mentionKey}`;
+}
+
+function renderSanitizedMarkdownResult(
   markdownLocal: string,
   options: MarkdownRenderOptions = {},
-): string {
+): RenderedChunk {
   const renderOptions = normalizeMarkdownRenderOptions(options);
   const rawInput = stripUnsupportedCitationControlMarkers(markdownLocal).replace(/\r\n?/g, "\n");
   const input = rawInput.trim();
   if (!input) {
-    return "";
+    return { html: "", pendingMath: false };
   }
   installHooks();
   const renderInput = isMarkdownBlockArtText(rawInput) ? rawInput : input;
-  const mentionKey = renderOptions.mentions.length ? JSON.stringify(renderOptions.mentions) : "";
-  const cacheKey = `${i18n.getLocale()}\0${renderOptions.codeBlockChrome}\0${renderOptions.fileLinks}\0${renderOptions.shortFileLinks}\0${mentionKey}\0${renderInput}`;
+  const cacheKey = `${markdownOptionsPrefix(renderOptions)}\0${renderInput}`;
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
     const cached = getCachedMarkdown(cacheKey);
     if (cached !== null) {
-      return cached;
+      return { html: cached, pendingMath: false };
     }
   }
   const truncated = truncateText(renderInput, MARKDOWN_CHAR_LIMIT);
@@ -1728,7 +1731,7 @@ export function toSanitizedMarkdownHtml(
     if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
       setCachedMarkdown(cacheKey, sanitized);
     }
-    return sanitized;
+    return { html: sanitized, pendingMath: false };
   }
   if (truncated.text.length > MARKDOWN_PARSE_LIMIT) {
     // Large plain-text replies should stay readable without inheriting the
@@ -1739,7 +1742,7 @@ export function toSanitizedMarkdownHtml(
     if (input.length <= MARKDOWN_CACHE_MAX_CHARS) {
       setCachedMarkdown(cacheKey, sanitized);
     }
-    return sanitized;
+    return { html: sanitized, pendingMath: false };
   }
   let rendered: string;
   try {
@@ -1759,7 +1762,14 @@ export function toSanitizedMarkdownHtml(
   if (input.length <= MARKDOWN_CACHE_MAX_CHARS && !pendingMath) {
     setCachedMarkdown(cacheKey, sanitized);
   }
-  return sanitized;
+  return { html: sanitized, pendingMath };
+}
+
+export function toSanitizedMarkdownHtml(
+  markdownLocal: string,
+  options: MarkdownRenderOptions = {},
+): string {
+  return renderSanitizedMarkdownResult(markdownLocal, options).html;
 }
 
 // Sanitize the rendered Markdown first; only afterward, if any `.pk-math` placeholder
@@ -1794,44 +1804,6 @@ export function toStreamingPlainTextHtml(markdownLocal: string): string {
   return toEscapedPlainTextHtml(input);
 }
 
-// Streaming replies re-render on every token. Handing Lit one HTML string makes it
-// rebuild the whole bubble each time, which costs more the longer the reply gets
-// (17k characters: 5 fps). These parts join to exactly the same HTML, but finished
-// blocks keep their string, so Lit leaves their DOM alone and only the tail changes.
-const STREAMING_BLOCK_CACHE_LIMIT = 4;
-const streamingBlockCache = new Map<string, string[]>();
-
-function splitTopLevelBlocks(html: string): string[] {
-  const cached = streamingBlockCache.get(html);
-  if (cached) {
-    return cached;
-  }
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const blocks: string[] = [];
-  for (const node of template.content.childNodes) {
-    if (node instanceof Element) {
-      blocks.push(node.outerHTML);
-      continue;
-    }
-    // Whitespace between blocks stays with the block before it.
-    const text = node.nodeType === Node.TEXT_NODE ? escapeHtml(node.textContent ?? "") : "";
-    if (blocks.length > 0) {
-      blocks[blocks.length - 1] += text;
-    } else if (text) {
-      blocks.push(text);
-    }
-  }
-  if (streamingBlockCache.size >= STREAMING_BLOCK_CACHE_LIMIT) {
-    const oldest = streamingBlockCache.keys().next().value;
-    if (oldest !== undefined) {
-      streamingBlockCache.delete(oldest);
-    }
-  }
-  streamingBlockCache.set(html, blocks);
-  return blocks;
-}
-
 export function toStreamingMarkdownHtml(
   markdownLocal: string,
   options: MarkdownRenderOptions = {},
@@ -1845,15 +1817,14 @@ export function toStreamingMarkdownParts(
   markdownLocal: string,
   options: MarkdownRenderOptions = {},
 ): string[] {
-  const { stableHtml, tailHtml } = renderStreamingMarkdown(markdownLocal, options);
-  const blocks = stableHtml ? splitTopLevelBlocks(stableHtml) : [];
-  return tailHtml ? [...blocks, tailHtml] : blocks;
+  const { stableBlocks, tailHtml } = renderStreamingMarkdown(markdownLocal, options);
+  return tailHtml ? [...stableBlocks, tailHtml] : stableBlocks;
 }
 
 function renderStreamingMarkdown(
   markdownLocal: string,
   options: MarkdownRenderOptions,
-): { stableHtml: string; tailHtml: string } {
+): { stableHtml: string; stableBlocks: string[]; tailHtml: string } {
   const rawInput = stripUnsupportedCitationControlMarkers(markdownLocal).replace(/\r\n?/g, "\n");
   if (isMarkdownBlockArtText(rawInput)) {
     const truncated = truncateText(rawInput, MARKDOWN_CHAR_LIMIT);
@@ -1867,24 +1838,31 @@ function renderStreamingMarkdown(
       ),
       sanitizeOptions,
     );
-    return { stableHtml: "", tailHtml };
+    return { stableHtml: "", stableBlocks: [], tailHtml };
   }
 
   const input = normalizeMarkdownInput(markdownLocal);
   if (!input) {
-    return { stableHtml: "", tailHtml: "" };
+    return { stableHtml: "", stableBlocks: [], tailHtml: "" };
   }
 
   const boundary = findStableStreamingMarkdownBoundary(input);
   if (boundary <= 0) {
-    return { stableHtml: "", tailHtml: toEscapedPlainTextHtml(input) };
+    return { stableHtml: "", stableBlocks: [], tailHtml: toEscapedPlainTextHtml(input) };
   }
 
   const stableMarkdown = input.slice(0, boundary);
   const streamingTail = input.slice(boundary);
-  const stableHtml = toSanitizedMarkdownHtml(stableMarkdown, options);
+  const renderOptions = normalizeMarkdownRenderOptions(options);
+  const { html: stableHtml, blocks: stableBlocks } = renderStableStreamingBlocks({
+    optionsKey: markdownOptionsPrefix(renderOptions),
+    stableMarkdown,
+    parseLimit: MARKDOWN_PARSE_LIMIT,
+    isBlockArt: isMarkdownBlockArtText,
+    renderChunk: (chunk) => renderSanitizedMarkdownResult(chunk, options),
+  });
   if (!streamingTail.trim()) {
-    return { stableHtml, tailHtml: "" };
+    return { stableHtml, stableBlocks, tailHtml: "" };
   }
-  return { stableHtml, tailHtml: toEscapedPlainTextHtml(streamingTail) };
+  return { stableHtml, stableBlocks, tailHtml: toEscapedPlainTextHtml(streamingTail) };
 }

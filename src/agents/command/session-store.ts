@@ -11,6 +11,7 @@ import { patchSessionEntry } from "../../config/sessions/session-accessor.js";
 import { projectSessionSnapshotChanges } from "../../config/sessions/session-snapshot-merge.js";
 import { resolveMaintenanceConfigFromInput } from "../../config/sessions/store-maintenance.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-events.js";
 import { createLazyImportLoader } from "../../shared/lazy-promise.js";
 import { resolveNonNegativeNumber } from "../../shared/number-coercion.js";
 import { clearCliSession, setCliSessionBinding, setCliSessionId } from "../cli-session.js";
@@ -313,6 +314,15 @@ export async function updateSessionStoreAfterAgentRun(params: {
   );
   if (persisted) {
     sessionStore[sessionKey] = persisted;
+    if (
+      !preserveUserFacingRunState &&
+      (persisted.totalTokens !== entry.totalTokens ||
+        persisted.totalTokensFresh !== entry.totalTokensFresh ||
+        persisted.compactionCount !== entry.compactionCount ||
+        persisted.contextTokens !== entry.contextTokens)
+    ) {
+      emitSessionLifecycleEvent({ sessionKey, reason: "usage-updated" });
+    }
   }
 }
 

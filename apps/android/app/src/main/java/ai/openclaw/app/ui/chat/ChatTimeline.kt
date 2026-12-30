@@ -41,7 +41,11 @@ internal fun buildChatTimeline(
   streamingAssistantText: String?,
   outboxItems: List<ChatOutboxItem> = emptyList(),
 ): ChatTimeline {
-  val stream = streamingAssistantText?.trim()?.takeIf { it.isNotEmpty() }
+  val stream =
+    streamingAssistantText
+      ?.let { withoutSavedNarration(it, savedRepliesOfThisTurn(messages)) }
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
   val items =
     buildList {
       // reverseLayout: index 0 renders bottom-most; queued commands are the newest user input.
@@ -85,6 +89,42 @@ internal fun buildChatTimeline(
     latestUserMessageVersion = latestUserMessage?.let(::stableMessageVersion),
     latestContentVersion = latestContentVersion(messages, pendingRunCount, pendingToolCalls, stream, outboxItems),
   )
+}
+
+private fun savedRepliesOfThisTurn(messages: List<ChatMessage>): List<String> =
+  messages
+    .takeLastWhile { !it.role.trim().equals("user", ignoreCase = true) }
+    .filter { it.role.trim().equals("assistant", ignoreCase = true) }
+    .map { message -> message.content.filter { it.type == "text" }.joinToString("") { it.text.orEmpty() } }
+
+/**
+ * What is left of live text once the sentences this turn has already saved are taken out.
+ * The live copy can hold every sentence so far or only the newest, so any run of saved
+ * sentences may be the match. Whitespace is ignored: the copies join sentences differently.
+ * Same rule as withoutSavedNarration in ui/src/pages/chat/chat-timeline.ts.
+ */
+internal fun withoutSavedNarration(
+  text: String,
+  saved: List<String>,
+): String {
+  val live = text.filterNot(Char::isWhitespace)
+  val lines = saved.map { line -> line.filterNot(Char::isWhitespace) }.filter { it.isNotEmpty() }
+  if (live.isEmpty()) return text
+  for (first in lines.indices) {
+    var run = ""
+    for (last in first..lines.lastIndex) {
+      run += lines[last]
+      val newest = last == lines.lastIndex
+      if (run == live || ((first == 0 || newest) && run.startsWith(live))) return ""
+      if (!live.startsWith(run)) break
+      if (newest) {
+        // New words follow: skip exactly the saved characters, spaces aside.
+        var left = run.length
+        return text.dropWhile { char -> left > 0 && true.also { if (!char.isWhitespace()) left -= 1 } }.trimStart()
+      }
+    }
+  }
+  return text
 }
 
 /**

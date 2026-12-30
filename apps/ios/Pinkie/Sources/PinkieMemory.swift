@@ -35,6 +35,41 @@ struct UsageHistory: Codable, Equatable, Sendable {
     let computerCalls: Int?
 }
 
+struct TaskPart: Codable, Equatable, Sendable {
+    let phase: String?
+    let totalTokens: Int?
+    let knownTokens: Int?
+
+    var caption: String {
+        let title = switch self.phase {
+        case "phone": "手机处理"
+        case "consult": "专业咨询"
+        case "project": "电脑执行"
+        case "retry": "重试"
+        case "summary": "整理结果"
+        default: "其他步骤"
+        }
+        let amount = self.totalTokens.map { "\($0) tokens" }
+            ?? self.knownTokens.map { "已记录 \($0) tokens（部分统计）" }
+            ?? "用量待补齐"
+        return "\(title) · \(amount)"
+    }
+}
+
+struct TaskUsage: Codable, Equatable, Sendable {
+    let complete: Bool?
+    let totalTokens: Int?
+    let knownTokens: Int?
+    let missing: Int?
+    let parts: [TaskPart]?
+
+    var caption: String {
+        if self.complete == true, let total = self.totalTokens { return "\(total) tokens" }
+        if let known = self.knownTokens { return "已记录 \(known) tokens（部分统计）" }
+        return self.missing == 0 ? "暂无记录" : "用量待补齐"
+    }
+}
+
 struct PhoneUsage: Codable, Equatable, Sendable {
     let calls: Int?
     let peak60s: Int?
@@ -55,6 +90,9 @@ struct PhoneUsage: Codable, Equatable, Sendable {
     let totalTokens: Int?
     let tokenSource: String?
     let recent: UsageHistory?
+    var taskUsage: TaskUsage?
+    var today: TaskUsage?
+    var last7Days: TaskUsage?
 }
 
 /// Formats reported token counts without ever inventing zeros for unreported fields.
@@ -102,6 +140,14 @@ final class PinkieMemory {
     }
 
     private(set) var routing = MemoryLoadState.idle
+    private static let liteMain = "agent:phone:pinkie-phone"
+    private var liteReady = false
+
+    // Consult only when starting a chat. Existing keys and drafts are never rewritten.
+    func newPhoneMain(fallback: String) -> String {
+        self.liteReady && self.routing == .ready ? Self.liteMain : fallback
+    }
+
     @ObservationIgnored private var generation = 0
 
     private(set) var profile: DesktopProfile?
@@ -125,13 +171,20 @@ final class PinkieMemory {
     }
 
     func checkRouting() async {
-        struct Summary: Decodable { let routing: String? }
+        struct Summary: Decodable {
+            let routing: String?
+            let liteSession: String?
+        }
+        self.generation += 1
         let host = self.generation
+        self.liteReady = false
         self.routing = .loading
         do {
             let data = try await self.request("pinkie.phone.memory.list", jsonText(["summaryOnly": true]), 10)
             guard host == self.generation else { return }
-            self.routing = try JSONDecoder().decode(Summary.self, from: data).routing == "pinkie-phone" ? .ready : .unsupported
+            let reply = try JSONDecoder().decode(Summary.self, from: data)
+            self.routing = reply.routing == "pinkie-phone" ? .ready : .unsupported
+            self.liteReady = self.routing == .ready && reply.liteSession == Self.liteMain
         } catch {
             guard host == self.generation else { return }
             self.routing = Self.isUnsupported(error.localizedDescription) ? .unsupported : .failed
@@ -142,6 +195,7 @@ final class PinkieMemory {
         self.generation += 1
         self.profileEpoch += 1
         self.profile = nil
+        self.liteReady = false
         self.routing = .idle
         self.epoch += 1
         self.records = []
