@@ -65,16 +65,24 @@ class TodoReminders(
     // The first change on a new phone: whatever comes after now is still to be said.
     if (!seen.contains("last")) seen.edit { putLong("last", now) }
     val intent = PendingIntent.getBroadcast(context, 1, Intent(context, TodoReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val at = nextRing(todos(), now) ?: return alarms.cancel(intent)
-    if (alarms.canScheduleExactAlarms()) {
-      alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-    } else {
-      alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    val at = nextRing(todos(), now)
+    if (at == null) {
+      runCatching { alarms.cancel(intent) }
+      return
+    }
+    runCatching {
+      if (alarms.canScheduleExactAlarms()) {
+        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      } else {
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      }
     }
   }
 
   fun dismiss() {
-    notifications.activeNotifications.filter { it.tag == CHANNEL_ID }.forEach { notifications.cancel(CHANNEL_ID, it.id) }
+    runCatching {
+      notifications.activeNotifications.filter { it.tag == CHANNEL_ID }.forEach { notifications.cancel(CHANNEL_ID, it.id) }
+    }
   }
 
   fun filter(card: PinkieCard): PinkieCard? = filterRung(card, todos()) { seen.getLong("rang.$it", 0) }

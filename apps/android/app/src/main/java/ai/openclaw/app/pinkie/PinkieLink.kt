@@ -25,7 +25,11 @@ class PinkieLink(
     private const val EVENT_CURSOR_KEY = "pinkie.events.after"
   }
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private val _session = MutableStateFlow(prefs.getString(SESSION_KEY)?.let { runCatching { json.decodeFromString<PinkieSession>(it) }.getOrNull() })
   val session: StateFlow<PinkieSession?> = _session.asStateFlow()
 

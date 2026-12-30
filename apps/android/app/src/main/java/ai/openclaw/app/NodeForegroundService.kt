@@ -11,9 +11,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,19 +29,31 @@ class NodeForegroundService : Service() {
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var notificationJob: Job? = null
   private var voiceCaptureMode = VoiceCaptureMode.Off
+  private var foregroundStartedTypes: Int? = null
 
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
     val initial = buildNotification(title = "Pinkie", text = "正在连接电脑")
-    startForegroundWithTypes(notification = initial)
+    if (!startForegroundWithTypes(notification = initial)) {
+      stopSelf()
+      return
+    }
 
     val runtime = (application as NodeApp).peekRuntime()
     if (runtime == null) {
       stopSelf()
       return
     }
-    scope.launch { PinkieReminders(this@NodeForegroundService, (application as NodeApp).pinkie, (application as NodeApp).pinkieCards, runtime).run() }
+    scope.launch {
+      try {
+        PinkieReminders(this@NodeForegroundService, (application as NodeApp).pinkie, (application as NodeApp).pinkieCards, runtime).run()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w("NodeForegroundService", "PinkieReminders stopped: ${e.javaClass.simpleName}: ${e.message}")
+      }
+    }
     // Keep the connection tuple atomic, then split connection and capture work so notification text
     // can update without restarting runtime-owned connection work.
     notificationJob =
@@ -173,13 +187,24 @@ class NodeForegroundService : Service() {
       .build()
   }
 
-  private fun startForegroundWithTypes(notification: Notification) {
+  private fun startForegroundWithTypes(notification: Notification): Boolean {
     val serviceTypes =
       foregroundServiceTypes(
         voiceMode = voiceCaptureMode,
         backgroundLocationActive = isBackgroundLocationActive(),
       )
-    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceTypes)
+    if (foregroundStartedTypes == serviceTypes) {
+      runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification) }
+      return true
+    }
+    return try {
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceTypes)
+      foregroundStartedTypes = serviceTypes
+      true
+    } catch (err: RuntimeException) {
+      Log.w("NodeForegroundService", "startForeground failed (types=$serviceTypes): ${err.javaClass.simpleName}: ${err.message}")
+      false
+    }
   }
 
   private fun isBackgroundLocationActive(): Boolean {
@@ -207,12 +232,20 @@ class NodeForegroundService : Service() {
 
     fun start(context: Context) {
       val intent = Intent(context, NodeForegroundService::class.java)
-      context.startForegroundService(intent)
+      try {
+        context.startForegroundService(intent)
+      } catch (err: RuntimeException) {
+        Log.w("NodeForegroundService", "startForegroundService failed: ${err.javaClass.simpleName}: ${err.message}")
+      }
     }
 
     fun stop(context: Context) {
       val intent = Intent(context, NodeForegroundService::class.java).setAction(ACTION_STOP)
-      context.startService(intent)
+      try {
+        context.startService(intent)
+      } catch (err: RuntimeException) {
+        Log.w("NodeForegroundService", "stopService failed: ${err.javaClass.simpleName}: ${err.message}")
+      }
     }
 
     fun setVoiceCaptureMode(
@@ -223,11 +256,15 @@ class NodeForegroundService : Service() {
         Intent(context, NodeForegroundService::class.java)
           .setAction(ACTION_SET_VOICE_CAPTURE_MODE)
           .putExtra(EXTRA_VOICE_CAPTURE_MODE, mode.name)
-      if (mode == VoiceCaptureMode.TalkMode) {
-        // Microphone foreground service type must be declared before Talk capture starts.
-        ContextCompat.startForegroundService(context, intent)
-      } else {
-        context.startService(intent)
+      try {
+        if (mode == VoiceCaptureMode.TalkMode) {
+          // Microphone foreground service type must be declared before Talk capture starts.
+          ContextCompat.startForegroundService(context, intent)
+        } else {
+          context.startService(intent)
+        }
+      } catch (err: RuntimeException) {
+        Log.w("NodeForegroundService", "setVoiceCaptureMode failed: ${err.javaClass.simpleName}: ${err.message}")
       }
     }
   }

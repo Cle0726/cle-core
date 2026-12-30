@@ -299,7 +299,7 @@ class PinkieE2ESocket private constructor(
               session = established.session
               val resp = openResponse
               if (resp != null) downstream.onOpen(this@PinkieE2ESocket, resp)
-            } catch (err: PinkieE2EException) {
+            } catch (err: Exception) {
               fail(webSocket, err, openResponse)
             }
           }
@@ -317,7 +317,7 @@ class PinkieE2ESocket private constructor(
               } else {
                 downstream.onMessage(this@PinkieE2ESocket, frame.data.toString(Charsets.UTF_8))
               }
-            } catch (err: PinkieE2EException) {
+            } catch (err: Exception) {
               fail(webSocket, err, null)
             }
           }

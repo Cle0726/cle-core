@@ -187,7 +187,11 @@ class PinkieAccountApi(
   }
 
   private val base = baseUrl.toHttpUrl()
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
 
   val host: String = base.host
   val port: Int = base.port
