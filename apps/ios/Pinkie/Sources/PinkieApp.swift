@@ -96,7 +96,7 @@ struct RootView: View {
                 Backdrop()
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else {
-                if self.timetable.shown { Backdrop() } else { AirMail() }
+                if self.timetable.shown || self.read { Backdrop() } else { AirMail() }
                 if self.read {
                     SignInView(model: self.model, letter: self.letter)
                 } else {

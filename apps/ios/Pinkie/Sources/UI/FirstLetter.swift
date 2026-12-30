@@ -1,17 +1,58 @@
 import SwiftUI
 
 struct AirMail: View {
+    var page: Int = 0
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var drift: CGFloat = 0
+    @State private var glide: CGFloat = 0
 
     var body: some View {
+        let moving = self.phase == .active && !self.still
+        GeometryReader { box in
+            let size = box.size
+            let sky = size.height * 0.104
+            let paper = size.height * 0.31
+            let slide = CGFloat(self.page) * size.width * 0.023
+            ZStack {
+                LinearGradient(colors: LensLight.folio.sky, startPoint: .top, endPoint: .bottom)
+                // Crop on quiet seams so the hanging envelope drifts independently of clouds and hills.
+                self.art
+                    .scaleEffect(x: 1.18, y: 1)
+                    .offset(x: self.drift * size.width * 0.06 - slide)
+                    .mask(alignment: .top) { Rectangle().frame(height: sky) }
+                self.art
+                    .scaleEffect(x: 1.11, y: 1)
+                    .offset(x: -slide + 5 * self.glide, y: 8 * self.glide)
+                    .mask(alignment: .top) { Rectangle().frame(height: max(0, paper - sky)).offset(y: sky) }
+                self.art
+                    .scaleEffect(x: 1.06, y: 1)
+                    .offset(x: -self.drift * size.width * 0.018)
+                    .mask(alignment: .top) { Rectangle().frame(height: max(0, size.height - paper)).offset(y: paper) }
+            }
+            .animation(self.still ? nil : .timingCurve(0.21, 0.82, 0.2, 1, duration: 0.49), value: self.page)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .task(id: moving) {
+            guard moving else { return }
+            withAnimation(.easeInOut(duration: 15).repeatForever(autoreverses: true)) { self.drift = 1 }
+            withAnimation(.easeInOut(duration: 3.1).repeatForever(autoreverses: true)) { self.glide = 1 }
+        }
+    }
+
+    private var art: some View {
         Image("pinkie_airmail")
             .resizable()
             .opacity(self.scheme == .dark ? 0.22 : 1)
-            .background(Glass.both(0xFCF7EF, 0x201E2C))
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
     }
+}
+
+/// On short displays the hanging letter shares the navigation row. Leave its right quarter free.
+func guideSkipInset(width: CGFloat, height: CGFloat) -> CGFloat {
+    height < 700 ? min(width, 480) * 0.25 : 0
 }
 
 func pagePull(_ x: CGFloat) -> CGFloat { 87 * tanh(x / 144) }
@@ -71,6 +112,7 @@ struct FirstLetter: View {
 
     var body: some View {
         GeometryReader { box in
+            let skipInset = guideSkipInset(width: box.size.width, height: box.size.height)
             ScrollView {
                 VStack(spacing: 0) {
                     HStack {
@@ -78,8 +120,14 @@ struct FirstLetter: View {
                             RoundButton(icon: "chevron.left", label: "上一步") { self.turn(self.page - 1) }
                         }
                         Spacer()
-                        Button(action: self.onEnd) { Text("跳过").font(.subheadline).frame(minWidth: 44, minHeight: 46) }
-                            .buttonStyle(Jelly())
+                        Button(action: self.onEnd) {
+                            Text("跳过")
+                                .font(.song(15, .semibold, relativeTo: .subheadline))
+                                .foregroundStyle(Glass.accent)
+                                .frame(minWidth: 44, minHeight: 46)
+                        }
+                        .buttonStyle(Jelly())
+                        .padding(.trailing, skipInset)
                     }
                     Spacer(minLength: 26)
                     VStack(spacing: 0) {
@@ -92,7 +140,9 @@ struct FirstLetter: View {
                         } else {
                             Practice(control: self.page == 2)
                         }
-                        Text(self.headline[self.page]).font(.song(26, .semibold, relativeTo: .title2))
+                        Text(self.headline[self.page])
+                            .font(.song(26, .bold, relativeTo: .title2))
+                            .foregroundStyle(Glass.ink)
                             .padding(.top, 22).padding(.bottom, 12)
                         Text(self.copy[self.page]).font(.body).lineSpacing(5).foregroundStyle(Glass.inkSoft)
                             .frame(maxWidth: 292, minHeight: 90, alignment: .top)
@@ -106,28 +156,37 @@ struct FirstLetter: View {
                         insertion: .opacity.combined(with: .offset(x: self.arrival)).combined(with: .scale(scale: 0.94)),
                         removal: .opacity))
                     Spacer(minLength: 22)
-                    HStack(spacing: 7) {
-                        ForEach(0..<3, id: \.self) { index in
-                            Capsule().fill(Glass.primary.opacity(self.page == index ? 1 : 0.18))
-                                .frame(width: self.page == index ? 24 : 6, height: 6)
+                    HStack(alignment: .center) {
+                        HStack(spacing: 7) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Capsule().fill(Glass.primary.opacity(self.page == index ? 1 : 0.18))
+                                    .frame(width: self.page == index ? 24 : 6, height: 6)
+                            }
+                        }
+                        .accessibilityElement().accessibilityLabel("第 \(self.page + 1) 页，共 3 页")
+                        Spacer()
+                        if self.page < 2 {
+                            Button { self.turn(self.page + 1) } label: {
+                                Text("下一步").padding(.horizontal, 12)
+                            }
+                            .buttonStyle(QuietPill())
+                        } else {
+                            SealButton(
+                                text: self.returning ? "回去" : "开始",
+                                label: self.returning ? "回到首页" : "前往登录",
+                                enabled: true,
+                                action: self.onEnd)
                         }
                     }
-                    .accessibilityElement().accessibilityLabel("第 \(self.page + 1) 页，共 3 页")
-                    .padding(.bottom, 24)
-                    Button {
-                        if self.page < 2 { self.turn(self.page + 1) } else { self.onEnd() }
-                    } label: {
-                        Text(self.page < 2 ? "下一步" : self.returning ? "回到首页" : "前往登录")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
-                    }.buttonStyle(MainPill(forward: true))
+                    .frame(minHeight: 68)
                 }
-                .frame(minHeight: max(0, box.size.height - 36))
-                .padding(.vertical, 18).padding(.horizontal, 24)
+                .frame(minHeight: max(0, box.size.height - 24))
+                .padding(.top, 8).padding(.bottom, 16).padding(.horizontal, 24)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }.scrollBounceBehavior(.basedOnSize)
         }
-        .background { AirMail() }
+        .background { AirMail(page: self.page) }
         .animation(self.still ? nil : .timingCurve(0.21, 0.82, 0.2, 1, duration: 0.49), value: self.page)
         .sensoryFeedback(.selection, trigger: self.page)
     }

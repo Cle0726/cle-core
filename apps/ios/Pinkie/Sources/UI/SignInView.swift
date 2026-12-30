@@ -26,7 +26,7 @@ struct SignInView: View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
             GeometryReader { space in
-                let points = min(space.size.height * 0.62, space.size.width / 3.55, 80)
+                let points = min(space.size.height * 0.56, space.size.width / 4.2, 68)
                 Group {
                     if points > 14 {
                         RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
@@ -35,13 +35,23 @@ struct SignInView: View {
                         Color.clear
                     }
                 }
-                .offset(y: min(space.size.height * 0.125, 42))
                 .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }
             }
-            self.card
-            self.links.frame(height: 40)
+            .frame(maxHeight: 136)
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    self.card
+                    self.actionKey
+                        .offset(y: -34)
+                    self.links
+                        .offset(y: -22)
+                }
+                .padding(.vertical, Glass.Space.m)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 4)
@@ -53,35 +63,59 @@ struct SignInView: View {
     }
 
     private var card: some View {
-        VStack(spacing: 0) {
+        let day = Calendar.current.dateComponents([.month, .day], from: Date())
+        return VStack(spacing: 0) {
             switch self.step {
             case .signIn:
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("欢迎回来").font(.song(26, .semibold, relativeTo: .title2))
-                    Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
-                Divider()
+                HStack(alignment: .center, spacing: 8) {
+                    Text("欢迎回来")
+                        .font(.song(24, .bold, relativeTo: .title2))
+                        .foregroundStyle(Glass.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Postmark(date: "\(day.month ?? 0)·\(day.day ?? 0)", note: "寄达")
+                }
+                .padding(.bottom, Glass.Space.s)
                 self.signInRows
             case .email: self.emailRows
             case .code: self.codeRows
             case .forgot: self.forgotRows
-            case .sent: Text("去邮箱里点链接").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 100)
+            case .sent:
+                Text("去邮箱里点链接")
+                    .font(.song(20, .bold, relativeTo: .title3))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, minHeight: 112)
             }
             // The line for a problem is always there, so the fields do not jump when one appears.
-            Color.clear.frame(height: self.step == .signIn ? 34 : 28).overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
-            Button(action: self.main) { Text(self.mainTitle).frame(maxWidth: .infinity, minHeight: self.step == .signIn ? 58 : 50) }
+            Color.clear
+                .frame(height: self.step == .signIn ? 30 : 26)
+                .overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
+                .padding(.top, Glass.Space.xs)
+        }
+        .padding(.horizontal, Glass.Space.l)
+        .padding(.top, Glass.Space.l)
+        .padding(.bottom, 42)
+        .frame(maxWidth: .infinity)
+        .letterPaper(airmail: true)
+    }
+
+    @ViewBuilder private var actionKey: some View {
+        switch self.step {
+        case .signIn:
+            SealButton(text: self.doing.busy ? "…" : "登录", label: "登录", enabled: !self.doing.busy, action: self.signIn)
+                .shake(self.doing.problem)
+        case .code:
+            SealButton(text: self.doing.busy ? "…" : "注册", label: "注册并登录", enabled: self.ready && !self.doing.busy, action: self.register)
+                .shake(self.doing.problem)
+        default:
+            Button(action: self.main) { Text(self.mainTitle).frame(minWidth: 164, minHeight: 50) }
                 .buttonStyle(MainPill(forward: true))
                 .disabled(self.doing.busy || !self.ready)
                 .shake(self.doing.problem)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 6)
-        .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .glass(.rect(cornerRadius: Glass.Radius.sheet, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {
-        self.row("账号或邮箱", .account, height: 60) {
+        self.row("账号或邮箱", .account, height: 54) {
             TextField("", text: self.$account)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
@@ -90,8 +124,7 @@ struct SignInView: View {
                 .submitLabel(.next)
                 .onSubmit { self.typing = .password }
         }
-        RowDivider()
-        self.row("密码", .password, height: 60) {
+        self.row("密码", .password, height: 54) {
             SecureField("", text: self.$password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -102,7 +135,6 @@ struct SignInView: View {
     @ViewBuilder private var emailRows: some View {
         self.title("注册", back: .signIn)
         self.emailRow(next: true)
-        RowDivider()
         self.row("邀请码", .invite) {
             TextField("", text: self.$invite)
                 .keyboardType(.asciiCapable)
@@ -129,7 +161,6 @@ struct SignInView: View {
                     if clean != typed { self.code = clean }
                 }
         }
-        RowDivider()
         self.row("名字", .nickname) {
             TextField("选填", text: self.$nickname)
                 .textContentType(.name)
@@ -139,7 +170,6 @@ struct SignInView: View {
                     if typed.count > 20 { self.nickname = String(typed.prefix(20)) }
                 }
         }
-        RowDivider()
         self.row("密码", .newPassword) {
             SecureField("8–64 位", text: self.$newPassword)
                 // UI tests pass "-pinkie.noStrongPassword": the offered password covers the field and swallows typing.
@@ -172,7 +202,7 @@ struct SignInView: View {
             Button(left > 0 ? "\(left) 秒" : "重发", action: self.sendCode)
                 .font(.subheadline.weight(.semibold))
                 .buttonStyle(.plain)
-                .foregroundStyle(left > 0 ? Glass.inkSoft : Glass.ink)
+                .foregroundStyle(left > 0 ? Glass.inkSoft : Glass.accent)
                 .disabled(left > 0 || self.doing.busy)
                 .frame(minWidth: 40, minHeight: 44)
         }
@@ -189,7 +219,10 @@ struct SignInView: View {
                     self.go(.forgot)
                 }
             case .code:
-                Text("没收到？这个邮箱可能注册过").font(.footnote).foregroundStyle(Glass.inkSoft)
+                Text("没收到？这个邮箱可能注册过")
+                    .font(.footnote)
+                    .foregroundStyle(Glass.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 self.link("去登录") {
                     self.account = self.email
                     self.go(.signIn)
@@ -198,11 +231,25 @@ struct SignInView: View {
                 EmptyView()
             }
         }
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .padding(.horizontal, self.step == .code ? Glass.Space.l : 0)
+        .background {
+            if self.step == .code {
+                RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous).fill(Glass.paper)
+            }
+        }
     }
 
     private func link(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(text).font(.subheadline.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 40).contentShape(.rect) }
-            .buttonStyle(.plain)
+        Button(action: action) {
+            Text(text)
+                .font(.song(14, .semibold, relativeTo: .subheadline))
+                .foregroundStyle(Glass.accent)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 40)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The head of the steps that are not signing in: back, and what this is.
@@ -211,23 +258,27 @@ struct SignInView: View {
             Button { self.go(back) } label: { PocketGlyph("chevron.left", 15).font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上一步")
-            Text(text).font(.headline)
+            Text(text).font(.song(20, .bold, relativeTo: .headline)).foregroundStyle(Glass.ink)
             Spacer()
         }
+        .padding(.bottom, Glass.Space.xs)
     }
 
-    /// A line of the card: the label on the left, what is typed on the right.
-    private func row(_ label: String, _ target: Target, height: CGFloat = 50, trailing: AnyView? = nil, @ViewBuilder input: () -> some View) -> some View {
-        HStack(spacing: 16) {
+    /// A line of the card: the label on the left, what is typed on the right, over a gold rule.
+    private func row(_ label: String, _ target: Target, height: CGFloat = 48, trailing: AnyView? = nil, @ViewBuilder input: () -> some View) -> some View {
+        HStack(spacing: 14) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).accessibilityHidden(true)
             input()
-                .font(.title3)
+                .font(.body)
+                .foregroundStyle(Glass.ink)
+                .tint(Glass.accent)
                 .multilineTextAlignment(.trailing)
                 .focused(self.$typing, equals: target)
                 .accessibilityLabel(label)
             if let trailing { trailing }
         }
         .frame(minHeight: height)
+        .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold.opacity(0.55)).frame(height: 1) }
         .contentShape(.rect)
         .onTapGesture { self.typing = target }
     }
