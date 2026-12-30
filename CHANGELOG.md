@@ -2,6 +2,13 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.14
+
+### Changes
+
+- Whiteboard windows support dragging, resizing, and colored pen strokes. Generated shapes keep their corners.
+- Web collaboration can attach video files and clears only the submitted attachments after success.
+
 ## 2027.1.13
 
 ### Changes

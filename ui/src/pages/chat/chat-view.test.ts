@@ -3312,6 +3312,34 @@ describe("chat attachment picker", () => {
     expect(preview.querySelector(".chat-attachment-file__name")?.textContent).toBe("brief.pdf");
   });
 
+  it("accepts a video when this composer is attached to web collaboration", async () => {
+    const onAttachmentsChange = vi.fn();
+    const container = renderChatView({ onAttachmentsChange });
+    const input = container.querySelector<HTMLInputElement>(".agent-chat__file-input")!;
+    input.closest(".agent-chat__input")!.setAttribute("data-web-media", "");
+    Object.defineProperty(input, "files", {
+      value: [new File(["video"], "clip.mp4", { type: "video/mp4" })],
+    });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(onAttachmentsChange).toHaveBeenCalledOnce());
+    expect(onAttachmentsChange.mock.calls[0][0][0].mimeType).toBe("video/mp4");
+  });
+
+  it("releases only the exact web draft that was sent", () => {
+    const onAttachmentsChange = vi.fn();
+    const attachments = [{ id: "active", mimeType: "video/mp4", fileName: "clip.mp4" }];
+    const container = renderChatView({ attachments, onAttachmentsChange });
+    const input = container.querySelector<HTMLInputElement>(".agent-chat__file-input")!;
+    const sent = (id: string) =>
+      input.dispatchEvent(
+        new CustomEvent("pinkie-web-attachments-sent", { detail: [id], cancelable: true }),
+      );
+    expect(sent("stale")).toBe(true);
+    expect(onAttachmentsChange).not.toHaveBeenCalled();
+    expect(sent("active")).toBe(false);
+    expect(onAttachmentsChange).toHaveBeenCalledWith([]);
+  });
+
   it("filters video file attachments", () => {
     const onAttachmentsChange = vi.fn();
     const container = renderChatView({ onAttachmentsChange });
