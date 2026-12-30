@@ -55,12 +55,12 @@ jobs:
             python3 sp-$side/tools/ui-parity/bundle.py install --root sp-$side --control-ui core-$side/dist/control-ui
             node sp-$side/tools/assets/stamp.mjs --root sp-$side --control-ui core-$side/dist/control-ui
           done
-      - name: Measure a long streamed reply
+      - name: Width of a JSON-only reply with each Pinkie version
         run: |
-          run() { node sp-after/tools/perf/chat-perf-long.mjs --control-ui "$1/dist/control-ui" --label "$2" --mode long --out perf-out "${@:3}" | tee -a all.log; }
-          run core-after after-1
-          if grep -q NOSTREAM all.log; then echo "streaming bubble never appeared"; exit 1; fi
-          run core-before before-1
-          run core-after after-nocv --nocv 1
-          run core-before before-2
-          run core-after after-2
+          git clone --depth 1 --branch duet/json-bubble-width https://github.com/Cle0726/super-pinkie sp-fix
+          cp -r core-after/dist/control-ui ui-fix
+          python3 sp-fix/tools/ui-parity/bundle.py install --root sp-fix --control-ui ui-fix
+          node sp-fix/tools/assets/stamp.mjs --root sp-fix --control-ui ui-fix
+          for pair in before-1398:core-before/dist/control-ui main:core-after/dist/control-ui fixed:ui-fix; do
+            node sp-after/tools/perf/chat-perf-long.mjs --control-ui "${pair#*:}" --label "${pair%%:*}" --mode json --out perf-out
+          done

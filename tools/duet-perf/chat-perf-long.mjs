@@ -406,7 +406,27 @@ const mode = arg('mode', 'full');
 const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
-  if (mode === 'long') {
+  if (mode === 'json') {
+    // 整条回复只有一个 JSON 代码块时，气泡宽不宽。出字中量（代码块已闭合）。
+    const {context, page, errors} = await openChat(browser, server.origin, 2);
+    const runId = await startRun(page);
+    await page.evaluate((id) => {
+      const fake = window.__fake;
+      const full = '```json\n{"a": 1}\n```\n';
+      fake.state.activeRuns.add(id);
+      for (const socket of fake.state.sockets) socket._event('chat', {sessionKey: fake.SK, agentId: 'main', runId: id, seq: 0, state: 'delta', deltaText: full, message: {role: 'assistant', content: [{type: 'text', text: full}], timestamp: Date.now()}});
+    }, runId);
+    await page.waitForTimeout(2500);
+    console.log('JSONWIDTH ' + JSON.stringify({label, ...(await page.evaluate(() => {
+      const bubble = document.querySelector('.chat-bubble.streaming');
+      if (!bubble) return {found: false};
+      const text = bubble.querySelector('.chat-text');
+      return {found: true, bubble: Math.round(bubble.getBoundingClientRect().width), column: Math.round(bubble.closest('.chat-group-messages').getBoundingClientRect().width),
+        children: [...(text?.children || [])].map((c) => c.tagName + '.' + c.className)};
+    }))}));
+    if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
+    await context.close();
+  } else if (mode === 'long') {
     const reply = longReply(Number(arg('sections', '24')));
     for (const turns of [2, 40]) {
       const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
