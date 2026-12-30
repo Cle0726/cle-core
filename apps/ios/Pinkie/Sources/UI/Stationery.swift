@@ -92,6 +92,46 @@ struct PageTitle: View {
     }
 }
 
+/// Back key and the page's name; also the handle that pulls the page back to where it came from.
+struct LetterHeader: View {
+    let title: String
+    let english: String
+    let pull: PagePull
+    let onClose: @MainActor () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            RoundButton(icon: "chevron.left", label: "返回") { self.onClose() }
+            PageTitle(title: self.title, english: self.english).padding(.horizontal, Glass.Space.m)
+        }
+        .padding(.horizontal, Glass.Space.l)
+        .padding(.vertical, Glass.Space.s)
+        .contentShape(.rect)
+        .gesture(self.pull.handle)
+    }
+}
+
+/// Four faint lines while a page is being read.
+struct PageSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ForEach([0.72, 0.56, 0.64, 0.48], id: \.self) { share in
+                HStack(spacing: Glass.Space.m) {
+                    Circle().fill(Glass.fill).frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: Glass.Space.s) {
+                        Capsule().fill(Glass.fill).frame(width: 260 * share, height: 10)
+                        Capsule().fill(Glass.fill).frame(width: 160 * share, height: 8)
+                    }
+                }
+            }
+        }
+        .padding(Glass.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Glass.float.opacity(0.9), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+        .accessibilityLabel("读取中")
+    }
+}
+
 /// The ribbon's one stroke, drawn on a 190 x 18 strip.
 private struct Ribbon: Shape {
     func path(in rect: CGRect) -> Path {

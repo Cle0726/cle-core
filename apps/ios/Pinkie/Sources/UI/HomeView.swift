@@ -25,6 +25,9 @@ struct HomeView: View {
     @State private var todos: TodosAt?
     /// Asked for from a reminder card: it opens once the card has left.
     @State private var askedTodos: TodosAt?
+    /// The daily letters, grown out of the menu; `postbox` keeps the last one read for this computer.
+    @State private var post: GrowFrom?
+    @State private var postbox = Postbox()
     @State private var deck = Deck()
     @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
@@ -39,7 +42,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.todos == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
         GeometryReader { space in
@@ -119,6 +122,9 @@ struct HomeView: View {
                 MenuSheet(model: self.model, onTodos: { from in
                     self.menu = false
                     self.todos = TodosAt(from: from)
+                }, onBriefing: { from in
+                    self.menu = false
+                    self.post = from
                 }, onMemory: {
                     self.menu = false
                     self.deck.select(.memory)
@@ -138,7 +144,18 @@ struct HomeView: View {
                 }
             }
         }
-        .onChange(of: self.todos == nil) { _, closed in self.model.front.covered = !closed }
+        .overlay {
+            if let from = self.post {
+                GrowingPage(from: from, onClosed: { self.post = nil }) { pull, close in
+                    BriefingScreen(model: self.model, box: self.postbox, pull: pull, onClose: close, onConnect: {
+                        close()
+                        self.onComputers()
+                    })
+                }
+            }
+        }
+        .onChange(of: self.model.computerId) { self.postbox = Postbox() }
+        .onChange(of: self.todos != nil || self.post != nil) { _, open in self.model.front.covered = open }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card, onDismiss: {
             if let asked = self.askedTodos {
@@ -186,6 +203,7 @@ struct HomeView: View {
         self.plans = false
         self.menu = false
         self.todos = nil
+        self.post = nil
         self.sheet = nil
         self.card = nil
         self.model.front.isOpen = false
@@ -619,9 +637,11 @@ private struct MenuSheet: View {
     @State private var confirmExit = false
     let model: PinkieModel
     let onTodos: (GrowFrom) -> Void
+    let onBriefing: (GrowFrom) -> Void
     let onMemory: () -> Void
     let onPlans: () -> Void
     @State private var todoRow = CGRect.zero
+    @State private var briefingRow = CGRect.zero
     let onComputers: () -> Void
     let onClose: () -> Void
     @Environment(TimetableStore.self) private var timetable
@@ -716,7 +736,7 @@ private struct MenuSheet: View {
                 self.accessRow
                 if !self.profile {
                     RowDivider()
-                    self.switchRow("每日早晚报", on: self.model.cards.briefing) { try await self.model.cards.setBriefing($0) }
+                    self.briefingSwitch
                 }
             }
             .cell()
@@ -748,6 +768,31 @@ private struct MenuSheet: View {
             .cell()
             Problem(text: self.doing.problem)
         }
+    }
+
+    /// The words open the letters; the switch beside them turns them on and off.
+    private var briefingSwitch: some View {
+        let on = self.model.cards.briefing
+        return HStack {
+            Button { self.onBriefing(GrowFrom(rect: self.briefingRow, radius: Glass.Radius.cell)) } label: {
+                Text("每日早晚报 ›").frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(.rect)
+            }
+            .buttonStyle(RowPress())
+            .accessibilityLabel("打开早晚报")
+            if self.doing.busy, self.saving == "每日早晚报" { ProgressView().controlSize(.small).padding(.trailing, 6) }
+            if let on {
+                Toggle("每日早晚报", isOn: Binding(get: { on }, set: { next in
+                    self.saving = "每日早晚报"
+                    self.doing.run { try await self.model.cards.setBriefing(next) }
+                }))
+                .labelsHidden()
+                .tint(Glass.accent)
+                .disabled(self.doing.busy)
+                .sensoryFeedback(.selection, trigger: on)
+            }
+        }
+        .padding(.horizontal, 16)
+        .place(self.$briefingRow)
     }
 
     private var accessRow: some View {

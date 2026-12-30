@@ -96,7 +96,7 @@ struct TodoScreen: View {
             Glass.base.ignoresSafeArea()
             HomePaper(charm: false)
             VStack(spacing: 0) {
-                self.bar
+                LetterHeader(title: "待办", english: "To-do", pull: self.pull, onClose: self.onClose)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Glass.Space.m) {
                         if let lead {
@@ -149,18 +149,6 @@ struct TodoScreen: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { self.undo = nil }
         }
-    }
-
-    /// The bar is also the handle: pulled down, the page goes back to where it came from.
-    private var bar: some View {
-        HStack(spacing: 0) {
-            RoundButton(icon: "chevron.left", label: "返回") { self.onClose() }
-            PageTitle(title: "待办", english: "To-do").padding(.horizontal, Glass.Space.m)
-        }
-        .padding(.horizontal, Glass.Space.l)
-        .padding(.vertical, Glass.Space.s)
-        .contentShape(.rect)
-        .gesture(self.pull.handle)
     }
 
     private func card(_ rows: [Todo], showDay: Bool, faded: Bool) -> some View {

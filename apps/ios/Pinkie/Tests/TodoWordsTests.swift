@@ -42,6 +42,15 @@ private func item(_ title: String, _ due: Int64, done: Bool = false) -> Todo {
     #expect(groups.map(\.rows.count) == [1, 1, 1, 1, 1, 1])
 }
 
+@Test func theLatestDailyLetterIsReadFromTheChat() {
+    let history = #"{"messages":[{"role":"user","content":"[Tue 2026-12-29] 【每日早报】写一份"},{"role":"assistant","content":[{"type":"text","text":"今天两节课"}],"timestamp":1},{"role":"user","content":"随便聊聊"},{"role":"assistant","content":"好的"},{"role":"user","content":[{"type":"text","text":"【每日晚报】"}]},{"role":"assistant","content":""},{"role":"assistant","content":"明天没课","timestamp":2}]}"#
+    #expect(letterFromHistory(Data(history.utf8)) == DailyLetter(title: "晚报", body: "明天没课", time: 2))
+    #expect(letterFromHistory(Data("{}".utf8)) == nil)
+    #expect(deliveryClock("8", "5") == "08:05")
+    #expect(deliveryClock("24", "00") == nil)
+    #expect(deliveryClock("", "30") == nil)
+}
+
 @Test func aReminderCardFindsItsTodo() {
     let long = String(repeating: "长", count: 70)
     let rows = [item("交数学作业", 0), item(long, 0)]

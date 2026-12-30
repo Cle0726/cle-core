@@ -120,6 +120,24 @@ final class PinkieCards {
         self.briefing = try await self.briefing("set", jsonText(["enabled": on]))
     }
 
+    /// The delivery times are the computer's: they are read and set only while it is connected.
+    func briefingTimes() async throws -> DeliveryTimes {
+        try await JSONDecoder().decode(DeliveryTimes.self, from: self.request("pinkie.briefing.status", "{}", 12))
+    }
+
+    /// An empty value stops that one.
+    func setBriefingTime(_ slot: String, _ value: String) async throws -> DeliveryTimes {
+        try await JSONDecoder().decode(DeliveryTimes.self, from: self.request("pinkie.briefing.set", jsonText([slot: value]), 12))
+    }
+
+    func runBriefing(_ slot: String) async throws {
+        _ = try await self.request("pinkie.briefing.run", jsonText(["slot": slot]), 12)
+    }
+
+    func chatHistory(_ session: String) async throws -> Data {
+        try await self.request("chat.history", jsonText(["sessionKey": session, "limit": 100]), 12)
+    }
+
     private func briefing(_ method: String, _ params: String) async throws -> Bool {
         struct Reply: Decodable { var enabled: Bool }
         return try await JSONDecoder().decode(Reply.self, from: self.request("pinkie.briefing.\(method)", params, 20)).enabled
