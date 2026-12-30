@@ -36,7 +36,7 @@ function prefixes(doc: string, step: number): string[] {
     }
   }
   cuts.add(doc.length);
-  return [...cuts].sort((a, b) => a - b).map((end) => doc.slice(0, end));
+  return [...cuts].toSorted((a, b) => a - b).map((end) => doc.slice(0, end));
 }
 
 type Mismatch = { doc: string; at: number; incremental: string; scratch: string };
