@@ -345,10 +345,22 @@ function longReply(sections) {
   return parts.join('\n\n') + '\n\n以上就是全部。';
 }
 
-function streamText(page, text, size, everyMs) {
-  return page.evaluate(async ({text: all, size: step, everyMs: gap}) => {
+async function startRun(page) {
+  const sent = await page.evaluate(() => { window.__fake.setTransport({autoCompleteNormal: false}); return window.__fake.state.deliveries.length; });
+  const box = page.locator('.agent-chat__composer-combobox textarea').first();
+  await box.click();
+  await box.fill('帮我把这几个模块整体讲一遍');
+  await box.press('Enter');
+  await page.waitForFunction((n) => window.__fake.state.deliveries.length > n, sent, {timeout: 30_000});
+  await page.mouse.move(2, 2);
+  return page.evaluate(() => window.__fake.state.deliveries.at(-1).runId);
+}
+
+async function streamText(page, text, size, everyMs, onRun = null) {
+  const runId = await startRun(page);
+  if (onRun) await onRun();
+  return page.evaluate(async ({runId, text: all, size: step, everyMs: gap}) => {
     const fake = window.__fake;
-    const runId = 'perf-long-' + Date.now();
     const emit = (event, payload) => { for (const socket of fake.state.sockets) socket._event(event, {sessionKey: fake.SK, agentId: 'main', runId, seq: 0, ...payload}); };
     fake.state.activeRuns.add(runId);
     emit('agent', {stream: 'lifecycle', ts: Date.now(), data: {phase: 'start'}});
@@ -373,7 +385,7 @@ function streamText(page, text, size, everyMs) {
     emit('agent', {stream: 'lifecycle', ts: Date.now(), data: {phase: 'end'}});
     emit('chat', {state: 'final', stopReason: 'stop', message: {role: 'assistant', content: [{type: 'text', text: all}], timestamp: Date.now()}});
     return samples;
-  }, {text, size, everyMs});
+  }, {runId, text, size, everyMs});
 }
 
 // 只有一个 JSON 代码块的回复，看气泡宽不宽。
@@ -399,7 +411,9 @@ try {
     for (const turns of [2, 40]) {
       const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
       let samples = [];
+      if (arg('nocv', '')) await page.addStyleTag({content: '.chat-text > [data-cle-measured]{content-visibility:visible !important}'});
       const r = await measure(page, cdp, `long-reply-${turns}turns`, 1, async () => { samples = await streamText(page, reply, 60, 150); });
+      if (!samples.some((x) => x.streaming > 0)) console.log('NOSTREAM ' + JSON.stringify({label, turns}));
       console.log('LONG ' + JSON.stringify({label, turns, chars: reply.length, wall: r.wallSeconds, task: r.cpuMs.task, script: r.cpuMs.script, style: r.cpuMs.style, layout: r.cpuMs.layout,
         styleRecalcs: r.counts.styleRecalcs, longTasks: r.longTasks, frames: r.chat.frames, gapP50: r.chat.gapP50, gapP95: r.chat.gapP95, gapMax: r.chat.gapMax, over50ms: r.chat.over50ms, elements: r.size.elements}));
       console.log('SAMPLES ' + JSON.stringify({label, turns, samples: samples.filter((_, i) => i % 3 === 0 || i === samples.length - 1)}));
@@ -409,23 +423,6 @@ try {
       if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
       await context.close();
     }
-    // 很长的历史：每次滚动都找一遍「正在输出的气泡」要花多少。
-    for (const turns of [40, 120]) {
-      const {context, page} = await openChat(browser, server.origin, turns);
-      console.log('WALK ' + JSON.stringify({label, turns, ...(await page.evaluate(() => {
-        const inner = document.querySelector('.chat-thread-inner');
-        const start = performance.now();
-        let found = 0;
-        for (let i = 0; i < 200; i += 1) found += inner.querySelectorAll('.chat-bubble.streaming .chat-text').length;
-        return {elements: inner.getElementsByTagName('*').length, rows: inner.querySelectorAll(':scope > .chat-group').length, found, msPerWalk: Math.round((performance.now() - start) / 2) / 100};
-      }))}));
-      await context.close();
-    }
-    // 长回复出字时最费样式计算的选择器。
-    const {context, page, cdp} = await openChat(browser, server.origin, 40);
-    await streamText(page, reply.slice(0, 5000), 1000, 150);
-    console.log('SELECTORS ' + JSON.stringify({label, ...(await selectorStats(cdp, () => streamText(page, reply.slice(0, 1200), 60, 150)))}));
-    await context.close();
   } else if (mode === 'why') {
     // 回复出字时，样式为什么要重算、算了多少元素、页面根上的属性改了几次。
     const {context, page, cdp} = await openChat(browser, server.origin, 40);

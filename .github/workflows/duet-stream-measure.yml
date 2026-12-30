@@ -55,9 +55,12 @@ jobs:
             python3 sp-$side/tools/ui-parity/bundle.py install --root sp-$side --control-ui core-$side/dist/control-ui
             node sp-$side/tools/assets/stamp.mjs --root sp-$side --control-ui core-$side/dist/control-ui
           done
-      - name: Measure a long streamed reply, twice each
+      - name: Measure a long streamed reply
         run: |
-          for round in 1 2; do
-            node sp-after/tools/perf/chat-perf-long.mjs --control-ui core-before/dist/control-ui --label before-$round --mode long --out perf-out
-            node sp-after/tools/perf/chat-perf-long.mjs --control-ui core-after/dist/control-ui --label after-$round --mode long --out perf-out
-          done
+          run() { node sp-after/tools/perf/chat-perf-long.mjs --control-ui "$1/dist/control-ui" --label "$2" --mode long --out perf-out "${@:3}" | tee -a all.log; }
+          run core-after after-1
+          if grep -q NOSTREAM all.log; then echo "streaming bubble never appeared"; exit 1; fi
+          run core-before before-1
+          run core-after after-nocv --nocv 1
+          run core-before before-2
+          run core-after after-2
