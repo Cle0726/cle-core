@@ -116,6 +116,15 @@ final class SchoolWatch {
         self.memory.weekSent = ahead.week
     }
 
+    /// Records a school platform immediately after the user signs in, so scheduled background updates
+    /// still know where to revisit even if the user closes the browser before the first import finishes.
+    func rememberSignedInSite(_ school: LastSchool) {
+        guard self.memory.keep, school.address.hasPrefix("http") else { return }
+        if self.memory.last != school {
+            self.memory.last = school
+        }
+    }
+
     /// After the user signed in and the classes were read: everything there is known, and watching begins.
     func begin(_ school: LastSchool, notices: [String], table: String? = nil) {
         self.memory.last = school
@@ -157,12 +166,20 @@ final class SchoolWatch {
         self.memory.moved(moves, today: Day(Date()).text)
     }
 
-    /// The model read a page that changed; the saved classes stay until the user has looked.
+    /// The model read a page that changed; when the user has not imported any classes yet, save them
+    /// automatically so signing in alone is enough; otherwise keep old classes until the user checks.
     func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async {
         func classes(_ timetable: Timetable) -> Set<String> {
             Set(timetable.courses.filter { !$0.mine }.map { "\($0.name)|\($0.day)|\($0.from ?? 0)|\($0.to ?? 0)|\($0.start ?? "")|\($0.weeks)|\($0.room)" })
         }
         if classes(old) == classes(proposed) { return self.memory.read(table) }
+        if old.courses.isEmpty, !proposed.courses.isEmpty {
+            try? self.store.update { $0 = proposed }
+            self.memory.read(table)
+            self.settle(read: true)
+            await self.planWeek()
+            return
+        }
         let found = changes(from: old, to: proposed, today: Day(Date()))
         self.remember(found)
         let first = self.memory.differs(table)

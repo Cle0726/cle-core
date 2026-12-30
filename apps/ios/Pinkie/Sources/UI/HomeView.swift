@@ -157,6 +157,14 @@ struct HomeView: View {
         .onChange(of: self.connected) { _, isConnected in
             if isConnected { self.preferPhoneChat = false }
         }
+        // If the paired computer stays offline on launch, switch to standalone phone chat instead of spinning forever.
+        .task(id: self.model.computerId != nil && self.model.chat == nil && !self.connected && !self.preferPhoneChat) {
+            guard self.model.computerId != nil, self.model.chat == nil, !self.connected, !self.preferPhoneChat else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled, self.model.chat == nil, !self.connected {
+                self.preferPhoneChat = true
+            }
+        }
         .onChange(of: self.directMode, initial: true) { _, direct in self.model.front.directMode = direct }
         .onChange(of: self.model.front.menuAsked) { self.menu = true }
         .onChange(of: self.model.front.went) { self.deck.select(.chat) }

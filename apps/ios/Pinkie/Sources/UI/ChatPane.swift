@@ -181,7 +181,6 @@ struct ChatPane: View {
             .scrollTargetLayout()
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.8), value: self.rows.count)
             Color.clear.frame(height: 1).id(Self.end)
         }
         .task(id: self.chat.pendingRunCount > 0) {
@@ -199,8 +198,16 @@ struct ChatPane: View {
         // Where each conversation was left while reading further up, so it opens there again.
         .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.1) { visible in
             guard self.returning == nil, !self.chat.isLoading else { return }
-            let top = self.reading ? self.rows.first { visible.contains($0.id) }?.timestamp : nil
-            self.keeping?.places[self.chat.sessionKey] = top
+            if !self.reading {
+                if self.keeping?.places[self.chat.sessionKey] != nil {
+                    self.keeping?.places[self.chat.sessionKey] = nil
+                }
+                return
+            }
+            let top = self.rows.first { visible.contains($0.id) }?.timestamp
+            if self.keeping?.places[self.chat.sessionKey] != top {
+                self.keeping?.places[self.chat.sessionKey] = top
+            }
         }
         .onChange(of: self.chat.sessionKey) { self.returning = self.keeping?.places[self.chat.sessionKey] }
         .task(id: self.returning != nil && !self.rows.isEmpty) {
@@ -219,21 +226,21 @@ struct ChatPane: View {
         .onChange(of: self.chat.pendingRunCount) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
         .onChange(of: self.chat.streamingAssistantText) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
         .onScrollPhaseChange { _, phase in
-            self.scrolling = phase == .interacting || phase == .decelerating
-            if !self.scrolling, let amount = self.touch.fraction {
+            let nextScrolling = phase == .interacting || phase == .decelerating
+            if self.scrolling != nextScrolling { self.scrolling = nextScrolling }
+            if !nextScrolling, self.touch.fraction != nil {
                 self.touch.fraction = nil
-                self.reading = amount >= 0.5
-                self.folded = self.busy || self.reading || self.composing
             }
         }
-        .onScrollGeometryChange(for: Int.self) {
-            Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
-        } action: { _, value in
-            let zone = RibbonZone(distance: CGFloat(value))
-            if self.scrolling && !self.composing && !(self.busy && self.folded) { self.touch.fraction = RibbonDrag.travel(CGFloat(value)) }
+        .onScrollGeometryChange(for: RibbonZone.self) {
+            RibbonZone(distance: min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+        } action: { _, zone in
+            // Only switch at discrete zone boundaries so scrolling never resizes the bottom safeAreaInset per pixel.
             if zone == .end || (self.scrolling && zone == .far) {
-                self.reading = zone == .far
-                self.folded = self.busy || self.reading || self.composing
+                let nextReading = zone == .far
+                if self.reading != nextReading { self.reading = nextReading }
+                let nextFolded = self.busy || nextReading || self.composing
+                if self.folded != nextFolded { self.folded = nextFolded }
             }
         }
         .overlay(alignment: .bottom) {

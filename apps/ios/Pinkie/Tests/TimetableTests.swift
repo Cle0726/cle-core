@@ -168,4 +168,48 @@ struct TimetableImportTests {
         for adapter in schools.flatMap(\.adapters) { #expect(try SchoolScripts.runnable(adapter).count > 1000) }
         #expect(SchoolScripts.matching(schools, "重庆大学").first?.name == "重庆大学")
     }
+
+    @Test func browserAddressNormalizationAndSchoolScriptMatching() {
+        let bare = SchoolSite.normalizeURL("jwxt.demo.edu.cn/login")
+        #expect(bare?.url.absoluteString == "https://jwxt.demo.edu.cn/login")
+        #expect(bare?.assumedHTTPS == true)
+
+        let local = SchoolSite.normalizeURL("127.0.0.1:28765/other/")
+        #expect(local?.url.absoluteString == "http://127.0.0.1:28765/other/")
+        #expect(local?.assumedHTTPS == false)
+
+        let chinese = SchoolSite.normalizeURL("https://jwxt.demo.edu.cn/课表?a=1")
+        #expect(chinese?.url.host == "jwxt.demo.edu.cn")
+        #expect(chinese?.assumedHTTPS == false)
+
+        #expect(SchoolScripts.looksLikeURL("jwxt.demo.edu.cn"))
+        #expect(SchoolScripts.looksLikeURL("http://10.0.0.5:8080/jw"))
+        #expect(!SchoolScripts.looksLikeURL("清华大学"))
+
+        let demo = School(id: "demo", name: "测试大学", initial: "C", adapters: [
+            SchoolAdapter(name: "教务", script: "demo.js", url: "https://jwxt.demo.edu.cn/index", note: "", by: "test"),
+        ])
+        let generic = School(id: "any_jiaowu", name: "其他学校", initial: "Q", adapters: [
+            SchoolAdapter(name: "自动找课表", script: "PINKIE-any.js", url: "", note: "", by: "Pinkie"),
+        ])
+        let matched = SchoolScripts.matchAdapter(for: "https://jwxt.demo.edu.cn/kb/mine", in: [generic, demo])
+        #expect(matched?.school.id == "demo")
+        #expect(matched?.adapter.script == "demo.js")
+        #expect(SchoolScripts.matchAdapter(for: "https://unknown.example.edu.cn/", in: [generic, demo]) == nil)
+    }
+
+    @Test func rememberSignedInSiteAndAutoSaveInitialTimetable() async {
+        var blob: Data?
+        let memory = SchoolMemory(read: { blob }, write: { blob = $0 })
+        let store = TimetableStore(file: self.file) { _ in }
+        let watch = SchoolWatch(store: store, memory: memory, reader: NoticeReader { _, _ in "[]" })
+        let site = LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://jwxt.demo.edu.cn/login", page: "https://jwxt.demo.edu.cn/home")
+        watch.rememberSignedInSite(site)
+        #expect(memory.last == site)
+
+        let proposed = Timetable(courses: [Course(id: "c1", name: "高等数学", day: 1, from: 1, to: 2, weeks: [1, 2])])
+        await watch.consider(store.timetable, "fp-initial", proposed)
+        #expect(store.timetable.courses.map(\.name) == ["高等数学"])
+        #expect(watch.changed == false)
+    }
 }
