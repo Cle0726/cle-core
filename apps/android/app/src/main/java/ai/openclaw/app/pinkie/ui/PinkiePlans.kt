@@ -1,11 +1,14 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import ai.openclaw.app.pinkie.PinkieCodePreview
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieMembership
 import ai.openclaw.app.pinkie.PinkiePlan
+import ai.openclaw.app.pinkie.PinkieSession
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -31,8 +35,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -151,6 +158,12 @@ internal fun modelHighlight(
   }
 }
 
+private class ResetPrompt(
+  val code: String,
+  val session: PinkieSession,
+  val preview: PinkieCodePreview,
+)
+
 @Composable
 internal fun PlansScreen(
   member: PinkieMembership?,
@@ -163,20 +176,63 @@ internal fun PlansScreen(
   var code by remember { mutableStateOf("") }
   var note by remember { mutableStateOf<String?>(null) }
   val keyboard = LocalSoftwareKeyboardController.current
+  var prompt by remember { mutableStateOf<ResetPrompt?>(null) }
+  var restored by remember { mutableStateOf(false) }
+
+  suspend fun applyCode(typed: String, owner: PinkieSession) {
+    if (link.session.value != owner) return
+    link.redeem(typed)
+    if (link.session.value != owner) return
+    code = ""
+    val next = link.membership.value
+    restored = next?.resetApplied == true
+    note = if (restored) "本周额度已恢复。" else "已开通 " + next?.name.orEmpty()
+  }
+
   val redeem = {
     val typed = code.trim()
     note = if (typed.isEmpty()) "请填写兑换码" else null
     if (typed.isNotEmpty()) {
       keyboard?.hide()
       action.run {
-        link.redeem(typed)
-        code = ""
-        note = "已开通 " +
-          link.membership.value
-            ?.name
-            .orEmpty()
+        val owner = link.session.value ?: return@run
+        val preview = link.previewCode(typed)
+        if (link.session.value != owner) return@run
+        when {
+          preview == null || preview.kind == "membership" -> applyCode(typed, owner)
+          preview.alreadyFull && !preview.pending -> note = "本周额度尚未使用，无需重置，卡未消耗。"
+          else -> prompt = ResetPrompt(typed, owner, preview)
+        }
       }
     }
+  }
+  if (prompt != null || restored) {
+    val request = prompt
+    val pending = request?.preview?.pending == true
+    val dismiss = { prompt = null; restored = false }
+    AlertDialog(
+      onDismissRequest = dismiss,
+      icon = { Image(painterResource(R.drawable.pinkie_reset_card), null, Modifier.size(78.dp)) },
+      title = { Text(if (restored) "本周额度已恢复" else "周额度重置卡", fontFamily = songti) },
+      text = {
+        Text(
+          when {
+            request == null -> "本周已用额度已清零，会员权益不变。"
+            pending -> "只核实上次的结果，不会再次清零。"
+            else -> "${request.preview.planName} · 本周已用 ${request.preview.usedPercent}%\n清零本周已用额度，不改变档位、到期日和下次自然重置时间。"
+          },
+        )
+      },
+      dismissButton = { if (request != null) TextButton(onClick = dismiss) { Text("取消") } },
+      confirmButton = {
+        TextButton(onClick = {
+          dismiss()
+          if (request != null) action.run { applyCode(request.code, request.session) }
+        }) {
+          Text(if (restored) "知道了" else if (pending) "核实结果" else "确认重置")
+        }
+      },
+    )
   }
   Backdrop {
     Column(
@@ -216,7 +272,7 @@ internal fun PlansScreen(
         }
       }
       Text(
-        action.problem ?: note ?: "用兑换码开通",
+        action.problem ?: note ?: "输入会员卡或周额度重置卡兑换码",
         Modifier.fillMaxWidth().padding(vertical = Space.S),
         color = if (action.problem != null) MaterialTheme.colorScheme.error else colors.inkSoft,
         style = MaterialTheme.typography.bodySmall,

@@ -142,6 +142,10 @@ final class PinkieModel {
 
     func refreshMembership() async { try? await self.keepMembership { try await self.api.membership($0) } }
 
+    func previewCode(_ code: String) async throws -> PinkieCodePreview? {
+        try await self.signedIn { try await self.api.previewCode($0, code: code) }
+    }
+
     func redeem(_ code: String) async throws { try await self.keepMembership { try await self.api.redeem($0, code: code) } }
 
     private func keepMembership(_ ask: (PinkieSession) async throws -> PinkieMembership) async throws {

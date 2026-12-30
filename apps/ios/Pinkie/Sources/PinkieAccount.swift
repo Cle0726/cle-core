@@ -73,10 +73,29 @@ struct PinkieMembership: Codable, Equatable, Sendable {
     var resetsAt: Int64?
     var expiresAt: Int64?
     var plans: [PinkiePlan]
+    var resetApplied: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case plan, name, plans
+        case plan, name, plans, resetApplied = "reset_applied"
         case usedPercent = "used_percent", resetsAt = "resets_at", expiresAt = "expires_at"
+    }
+}
+
+struct PinkieCodePreview: Decodable, Equatable, Sendable {
+    enum Kind: String, Decodable, Sendable {
+        case membership
+        case weeklyReset = "weekly_reset"
+    }
+
+    var kind: Kind
+    var planName: String
+    var usedPercent: Int
+    var alreadyFull: Bool
+    var pending: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, pending
+        case planName = "plan_name", usedPercent = "used_percent", alreadyFull = "already_full"
     }
 }
 
@@ -169,7 +188,18 @@ struct PinkieAccountAPI: Sendable {
         try await self.read(PinkieMembership.self, "/pinkie/v1/membership", headers: Self.headers(session))
     }
 
-    /// Opens a tier with a code; a refusal comes back as a message already written for the user.
+    /// Only a missing route means the old service. BAD_CODE also uses 404.
+    func previewCode(_ session: PinkieSession, code: String) async throws -> PinkieCodePreview? {
+        let (status, data) = try await self.call(
+            "/pinkie/v1/membership/code/preview", headers: Self.headers(session), body: ["code": code])
+        if status == 404 {
+            let detail = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
+            if detail == nil || detail?.code == "NOT_FOUND" { return nil }
+        }
+        return try self.decode(PinkieCodePreview.self, status: status, data: data)
+    }
+
+    /// Redeems either kind of code via the original endpoint.
     func redeem(_ session: PinkieSession, code: String) async throws -> PinkieMembership {
         // Opening a tier asks the account service several times; a short limit would report a failure that did not happen.
         try await self.read(PinkieMembership.self, "/pinkie/v1/membership/redeem", headers: Self.headers(session), body: ["code": code], timeout: 45)
@@ -343,6 +373,10 @@ struct PinkieAccountAPI: Sendable {
 
     private func read<T: Decodable>(_: T.Type, _ path: String, query: [URLQueryItem] = [], headers: [String: String], body: [String: String]? = nil, timeout: TimeInterval = 20) async throws -> T {
         let (status, data) = try await self.call(path, query: query, headers: headers, body: body, timeout: timeout)
+        return try self.decode(T.self, status: status, data: data)
+    }
+
+    private func decode<T: Decodable>(_: T.Type, status: Int, data: Data) throws -> T {
         guard (200..<300).contains(status) else {
             let error = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
             throw PinkieProblem(text: error?.message ?? PinkieProblem.unavailable.text, signedOut: status == 401, code: error?.code)

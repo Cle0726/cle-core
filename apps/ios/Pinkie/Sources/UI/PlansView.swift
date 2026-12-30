@@ -100,6 +100,14 @@ struct UsageNotice: View {
 struct PlansView: View {
     let model: PinkieModel
     let onClose: () -> Void
+    private struct ResetPrompt: Identifiable {
+        let id = UUID()
+        let code: String
+        let owner: PinkieSession
+        let preview: PinkieCodePreview?
+    }
+
+    @State private var prompt: ResetPrompt?
     @State private var code = ""
     @State private var note: String?
     @State private var doing = Doing()
@@ -134,6 +142,46 @@ struct PlansView: View {
         .background { Backdrop() }
         .foregroundStyle(Paper.ink)
         .task { await self.model.refreshMembership() }
+        .sheet(item: self.$prompt) { item in
+            self.resetCard(item)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func resetCard(_ item: ResetPrompt) -> some View {
+        let checking = item.preview?.pending == true
+        return ScrollView {
+            VStack(spacing: 16) {
+                Image("ResetCard").resizable().scaledToFit().frame(width: 88, height: 88).accessibilityHidden(true)
+                Text(item.preview == nil ? "本周额度已恢复" : "周额度重置卡")
+                    .font(Paper.song(24)).foregroundStyle(Paper.roseInk)
+                if let preview = item.preview {
+                    Text("\(preview.planName) · 本周已用 \(preview.usedPercent)%").font(Paper.song(17))
+                    Text(checking ? "只核实上次的结果，不会再次清零。" : "清零本周已用额度，不改变档位、到期日和下次自然重置时间。")
+                        .font(Paper.song(15)).multilineTextAlignment(.center)
+                } else {
+                    Text("本周已用额度已清零，会员权益不变。").font(Paper.song(15))
+                }
+                HStack(spacing: 20) {
+                    if item.preview != nil {
+                        Button(action: { self.prompt = nil }) { Text("取消").font(Paper.song(16)) }
+                    }
+                    Button(action: {
+                        self.prompt = nil
+                        guard item.preview != nil else { return }
+                        self.doing.run { try await self.applyCode(item.code, owner: item.owner) }
+                    }) {
+                        Text(item.preview == nil ? "知道了" : (checking ? "核实结果" : "确认重置"))
+                            .font(Paper.song(16)).foregroundStyle(Paper.onRose)
+                            .padding(.horizontal, 22).padding(.vertical, 12).background(Paper.rose, in: .capsule)
+                    }
+                }.buttonStyle(.plain)
+            }
+            .padding(24).frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(Paper.ink)
+        .background { Backdrop() }
     }
 
     private func header(_ member: PinkieMembership) -> some View {
@@ -166,6 +214,7 @@ struct PlansView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit(self.redeem)
+                .disabled(self.doing.busy)
                 .focused(self.$typing)
                 .tint(Paper.roseInk)
                 .padding(.horizontal, 12)
@@ -186,10 +235,32 @@ struct PlansView: View {
     private func redeem() {
         let typed = self.code.trimmingCharacters(in: .whitespacesAndNewlines)
         self.note = typed.isEmpty ? "请填写兑换码。" : nil
-        guard !typed.isEmpty else { return }
+        guard !typed.isEmpty, let owner = self.model.session else { return }
+        self.typing = false
         self.doing.run {
-            try await self.model.redeem(typed)
-            self.code = ""
+            let preview = try await self.model.previewCode(typed)
+            guard owner == self.model.session else { return }
+            if let preview, preview.kind == .weeklyReset {
+                if preview.alreadyFull, preview.pending != true {
+                    self.note = "本周额度尚未使用，无需重置，卡未消耗。"
+                } else {
+                    self.prompt = ResetPrompt(code: typed, owner: owner, preview: preview)
+                }
+                return
+            }
+            try await self.applyCode(typed, owner: owner)
+        }
+    }
+
+    private func applyCode(_ typed: String, owner: PinkieSession) async throws {
+        guard owner == self.model.session else { return }
+        try await self.model.redeem(typed)
+        guard owner == self.model.session else { return }
+        self.code = ""
+        if self.model.membership?.resetApplied == true {
+            self.note = "本周额度已恢复。"
+            self.prompt = ResetPrompt(code: "", owner: owner, preview: nil)
+        } else {
             self.note = "已开通 \(self.model.membership?.name ?? "")。"
         }
     }

@@ -101,6 +101,16 @@ data class PinkieMembership(
   @SerialName("resets_at") val resetsAt: Long? = null,
   @SerialName("expires_at") val expiresAt: Long? = null,
   val plans: List<PinkiePlan> = emptyList(),
+  @SerialName("reset_applied") val resetApplied: Boolean = false,
+)
+
+@Serializable
+data class PinkieCodePreview(
+  val kind: String,
+  @SerialName("plan_name") val planName: String,
+  @SerialName("used_percent") val usedPercent: Int,
+  @SerialName("already_full") val alreadyFull: Boolean,
+  val pending: Boolean = false,
 )
 
 /** Account service (sign-in) and link service (devices, reminders, membership), which share one host. */
@@ -288,7 +298,20 @@ class PinkieAccountApi(
 
   suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
 
-  /** Opens a tier with a code; a refusal comes back as a message already written for the user. */
+  /** Only a missing route means the older service. BAD_CODE is also HTTP 404. */
+  suspend fun previewCode(
+    session: PinkieSession,
+    code: String,
+  ): PinkieCodePreview? {
+    val reply = call("/pinkie/v1/membership/code/preview", headers = session.link(), body = buildJsonObject { put("code", code) })
+    val error = reply.body?.get("error") as? JsonObject
+    if (reply.status == 404 && (error == null || error.text("code") == "NOT_FOUND")) return null
+    val preview = reply.requireOk<PinkieCodePreview>()
+    if (preview.kind !in setOf("membership", "weekly_reset")) throw PinkieException("无法识别兑换码类型。")
+    return preview
+  }
+
+  /** Redeems either kind of code via the original endpoint. */
   suspend fun redeem(
     session: PinkieSession,
     code: String,

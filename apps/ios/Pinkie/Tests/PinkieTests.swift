@@ -106,6 +106,25 @@ struct AccountTests {
         await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
     }
 
+    @Test func resetPreviewAndMissingRouteAreDistinctFromInvalidCodes() async throws {
+        let route = "POST /pinkie/v1/membership/code/preview"
+        let reset = #"{"kind":"weekly_reset","plan_name":"免费","used_percent":37,"already_full":false}"#
+        let api = FakeWeb.api([
+            route: (200, reset),
+            "POST /pinkie/v1/membership/redeem": (200, #"{"plan":"free","name":"免费","used_percent":0,"plans":[],"reset_applied":true}"#),
+        ])
+        let preview = try await api.previewCode(self.session, code: "ABC")
+        #expect(preview?.kind == .weeklyReset && preview?.usedPercent == 37 && preview?.alreadyFull == false)
+        #expect(FakeWeb.calls.count == 1 && FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
+        let result = try await api.redeem(self.session, code: "ABC")
+        #expect(result.resetApplied == true && result.usedPercent == 0)
+        let old = FakeWeb.api([route: (404, #"{"error":{"code":"NOT_FOUND"}}"#)])
+        let missing = try await old.previewCode(self.session, code: "old")
+        #expect(missing == nil)
+        let invalid = FakeWeb.api([route: (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对"}}"#)])
+        await #expect(throws: PinkieProblem(text: "兑换码不对")) { try await invalid.previewCode(self.session, code: "no") }
+    }
+
     @Test func signingUpAsksForACodeThenMakesTheAccount() async throws {
         let api = FakeWeb.api([
             "GET /pinkie/v1/signup": (200, #"{"open":true}"#),

@@ -164,6 +164,23 @@ class PinkieAccountApiTest {
     }
 
   @Test
+  fun resetPreviewIsReadOnlyAndOnlyMissingRouteFallsBack() =
+    runTest {
+      val route = "POST /pinkie/v1/membership/code/preview"
+      reply(route, """{"kind":"weekly_reset","plan_name":"免费","used_percent":37,"already_full":false}""")
+      val preview = api().previewCode(session, "ABC")
+      assertEquals(PinkieCodePreview("weekly_reset", "免费", 37, false), preview)
+      assertEquals("link", seen.single().getHeader("X-Pinkie-Link"))
+      assertEquals("""{"code":"ABC"}""", seen.single().body.readUtf8())
+      reply(route, """{"error":{"code":"NOT_FOUND"}}""", code = 404)
+      assertEquals(null, api().previewCode(session, "old"))
+      reply(route, """{"error":{"code":"BAD_CODE","message":"兑换码不对"}}""", code = 404)
+      assertEquals("BAD_CODE", problem { api().previewCode(session, "no") }.code)
+      reply("POST /pinkie/v1/membership/redeem", """{"plan":"free","name":"免费","used_percent":0,"reset_applied":true}""")
+      assertTrue(api().redeem(session, "ABC").resetApplied)
+    }
+
+  @Test
   fun joiningOnlyNeedsTheSignedInPhone() =
     runTest {
       val random = SecureRandom()

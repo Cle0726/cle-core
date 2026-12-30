@@ -76,6 +76,8 @@ class PinkieLink(
 
   suspend fun refreshMembership() = keepMembership { api.membership(it) }
 
+  suspend fun previewCode(code: String): PinkieCodePreview? = signedIn { api.previewCode(it, code) }
+
   suspend fun redeem(code: String) = keepMembership { api.redeem(it, code) }
 
   private suspend fun keepMembership(ask: suspend (PinkieSession) -> PinkieMembership) =
