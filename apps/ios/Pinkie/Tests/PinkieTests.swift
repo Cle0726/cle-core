@@ -13,13 +13,39 @@ final class FakeWeb: URLProtocol, @unchecked Sendable {
 
     nonisolated(unsafe) static var calls: [Call] = []
     nonisolated(unsafe) static var answers: [String: (Int, String)] = [:]
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest, String) throws -> (Int, String))?
 
     static func api(_ answers: [String: (Int, String)]) -> PinkieAccountAPI {
         self.calls = []
         self.answers = answers
+        self.handler = nil
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FakeWeb.self]
-        return PinkieAccountAPI(base: URL(string: "https://pinkie.test")!, session: URLSession(configuration: configuration))
+        return PinkieAccountAPI(base: URL(string: "https://pinkie.test")!, session: URLSession(configuration: configuration), retryDelayNs: 10_000_000)
+    }
+
+    static func scripted(_ handler: @escaping @Sendable (URLRequest, String) throws -> (Int, String)) -> PinkieAccountAPI {
+        self.calls = []
+        self.answers = [:]
+        self.handler = handler
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeWeb.self]
+        return PinkieAccountAPI(base: URL(string: "https://pinkie.test")!, session: URLSession(configuration: configuration), retryDelayNs: 10_000_000)
+    }
+
+    private static func readBody(of request: URLRequest) -> String {
+        if let body = request.httpBody { return String(decoding: body, as: UTF8.self) }
+        guard let stream = request.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     override class func canInit(with _: URLRequest) -> Bool { true }
@@ -28,10 +54,19 @@ final class FakeWeb: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let line = "\(self.request.httpMethod ?? "GET") \(self.request.url!.path())"
         Self.calls.append(Call(line: line, headers: self.request.allHTTPHeaderFields ?? [:]))
-        let (status, text) = Self.answers[line] ?? (404, "{}")
-        self.client?.urlProtocol(self, didReceive: HTTPURLResponse(url: self.request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        self.client?.urlProtocol(self, didLoad: Data(text.utf8))
-        self.client?.urlProtocolDidFinishLoading(self)
+        do {
+            let (status, text): (Int, String)
+            if let handler = Self.handler {
+                (status, text) = try handler(self.request, Self.readBody(of: self.request))
+            } else {
+                (status, text) = Self.answers[line] ?? (404, "{}")
+            }
+            self.client?.urlProtocol(self, didReceive: HTTPURLResponse(url: self.request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: Data(text.utf8))
+            self.client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            self.client?.urlProtocol(self, didFailWithError: error)
+        }
     }
 }
 
@@ -91,6 +126,88 @@ struct AccountTests {
         #expect(try await api.ask(self.session, system: "s", user: "u") == "你好")
         #expect(FakeWeb.calls[0].headers["Authorization"] == "Bearer key")
         await #expect(throws: PinkieProblem.self) { try await FakeWeb.api([:]).ask(self.session, system: "s", user: "u") }
+    }
+
+    @Test func chatStreamReconnectsAndDegradesThroughLightweightChainOnly() async throws {
+        let heavyTokens = ["claude-", "opus", "sonnet", "gpt-6", "gpt-5.", "qwen4-max", "deepseek-v4-pro", "gemini-4-", "dot-", "cue-", "muse-", "hark-"]
+        #expect(PinkieAccountAPI.phoneLightModels.count >= 10)
+        #expect(PinkieAccountAPI.phoneLightModels.first == "hy4-flash")
+        for model in PinkieAccountAPI.phoneLightModels {
+            let lower = model.lowercased()
+            #expect(heavyTokens.allSatisfy { !lower.contains($0) })
+        }
+
+        final class Recorder: @unchecked Sendable {
+            var models: [String] = []
+            var hy4Attempts = 0
+            var deltas: [String] = []
+        }
+        struct BodyModel: Decodable { var model: String }
+        let rec = Recorder()
+        let api = FakeWeb.scripted { _, body in
+            let model = (try? JSONDecoder().decode(BodyModel.self, from: Data(body.utf8)))?.model ?? ""
+            rec.models.append(model)
+            switch model {
+            case "hy4-flash":
+                rec.hy4Attempts += 1
+                if rec.hy4Attempts == 1 {
+                    throw URLError(.networkConnectionLost)
+                }
+                return (503, #"{"error":{"message":"upstream busy"}}"#)
+            case "deepseek-v4-flash":
+                return (200, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n")
+            case "qwen3.7-flash":
+                return (
+                    200,
+                    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"思考过程\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"降级\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"成功\"}}]}\n\n"
+                        + "data: [DONE]\n\n"
+                )
+            default:
+                return (502, "{}")
+            }
+        }
+        let reply = try await api.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "你好")]) { chunk in
+            rec.deltas.append(chunk)
+        }
+        #expect(reply == "降级成功")
+        #expect(rec.deltas == ["降级", "成功"])
+        #expect(rec.models == ["hy4-flash", "hy4-flash", "deepseek-v4-flash", "qwen3.7-flash"])
+    }
+
+    @Test func chatStreamFailsFastOnUnauthorizedAndQuotaAndSafeGetRetries() async throws {
+        final class Counter: @unchecked Sendable { var hits = 0 }
+        let unauthHits = Counter()
+        let unauthApi = FakeWeb.scripted { _, _ in
+            unauthHits.hits += 1
+            return (401, #"{"error":{"message":"Invalid token"}}"#)
+        }
+        let gone = await #expect(throws: PinkieProblem.self) {
+            try await unauthApi.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "hi")], onDelta: { _ in })
+        }
+        #expect(gone?.signedOut == true)
+        #expect(unauthHits.hits == 1)
+
+        let quotaHits = Counter()
+        let quotaApi = FakeWeb.scripted { _, _ in
+            quotaHits.hits += 1
+            return (429, #"{"error":{"code":"insufficient_user_quota","message":"本周额度已用完"}}"#)
+        }
+        let quota = await #expect(throws: PinkieProblem.self) {
+            try await quotaApi.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "hi")], onDelta: { _ in })
+        }
+        #expect(quota?.code == "insufficient_user_quota")
+        #expect(quotaHits.hits == 1)
+
+        let getHits = Counter()
+        let retryApi = FakeWeb.scripted { _, _ in
+            getHits.hits += 1
+            if getHits.hits == 1 { throw URLError(.networkConnectionLost) }
+            return (200, #"{"devices":[{"id":"pc","name":"PC","platform":"windows","online":true}]}"#)
+        }
+        #expect(try await retryApi.computers(self.session).map(\.id) == ["pc"])
+        #expect(getHits.hits == 2)
     }
 
     @Test func membershipIsReadAndACodeOpensATier() async throws {
