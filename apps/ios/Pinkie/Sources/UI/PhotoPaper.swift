@@ -60,6 +60,8 @@ private final class PaperStore {
 }
 
 struct HomePaper: View {
+    /// The wallpaper's little ornament; off on pages with a title in the upper left.
+    var charm = true
     @Environment(\.colorScheme) private var scheme
     @AppStorage("pinkie.fog") private var fog = 0.42
     private let store = PaperStore.shared
@@ -79,7 +81,7 @@ struct HomePaper: View {
                                        startPoint: .top, endPoint: .bottom)
                     }
             } else {
-                Backdrop()
+                Backdrop(charm: self.charm)
             }
         }
         .ignoresSafeArea()

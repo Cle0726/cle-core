@@ -58,10 +58,9 @@ struct DeskView: View {
                 }
                 self.controls
             }
-            .background(Glass.pane, in: .rect(cornerRadius: Glass.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(
-                LinearGradient(colors: [.white.opacity(0.65), Glass.edge, .white.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-            .shadow(color: Glass.shadow, radius: 12, y: 7)
+            .background(Glass.float.opacity(0.94), in: .rect(cornerRadius: Glass.Radius.card, style: .continuous))
+            .topLight(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous))
+            .lift(.resting)
             .offset(y: self.still ? 0 : self.drag)
             .simultaneousGesture(self.pull)
             .task(id: self.watching && self.expanded && self.open ? (self.operating ? 2 : 1) : 0) {

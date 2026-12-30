@@ -13,6 +13,8 @@ struct RoomHere {
 @Observable
 final class RoomFront {
     var isOpen = false
+    /// A page of its own lies on the home screen: the left edge belongs to it, not to the side chats.
+    var covered = false
     /// The home screen is chatting straight to the model, without the computer.
     var directMode = false
     /// Counts up: the menu row at the foot of the drawer was tapped.
@@ -75,7 +77,7 @@ struct RoomShell<Page: View>: View {
     var body: some View {
         let store = self.model.rooms
         let front = self.model.front
-        RoomDrawerHost(isOpen: front.isOpen, canPull: self.model.roomsEntry && self.model.roomHere == nil, onOpen: { front.isOpen = true }, onClose: { front.isOpen = false }) {
+        RoomDrawerHost(isOpen: front.isOpen, canPull: self.model.roomsEntry && self.model.roomHere == nil && !front.covered, onOpen: { front.isOpen = true }, onClose: { front.isOpen = false }) {
             RoomDrawer(
                 store: store,
                 directMode: front.directMode,
@@ -147,9 +149,17 @@ private struct RoomMenuRow: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: self.action) {
-            Text("菜单").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).padding(.horizontal, 14).contentShape(.rect)
+        VStack(spacing: 0) {
+            StitchLine()
+            Button(action: self.action) {
+                Text("菜单")
+                    .font(.song(15, .semibold, relativeTo: .body))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(Jelly(down: 0.97))
         }
-        .buttonStyle(Jelly(down: 0.97))
     }
 }

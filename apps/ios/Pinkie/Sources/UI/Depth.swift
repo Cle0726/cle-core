@@ -44,11 +44,49 @@ extension View {
     /// The two shadows of a level. Put it on the filled shape itself.
     func lift(_ level: Lift = .resting, tone: Color? = nil) -> some View { self.modifier(Lifted(level: level, tone: tone)) }
 
+    /// Set into its surface rather than lying on it: shade under the top lip, light on the bottom one.
+    func well(_ shape: some InsettableShape) -> some View {
+        self.overlay(
+            shape.strokeBorder(
+                LinearGradient(stops: [.init(color: Glass.wellShade, location: 0), .init(color: .clear, location: 0.45), .init(color: Glass.wellLip, location: 1)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 1)
+                .allowsHitTesting(false))
+    }
+
+    /// A key with a body. The face stands `depth` above its edge; a finger pushes it down into it, and
+    /// letting go springs it back. Every press ticks.
+    func keyCap(_ shape: some Shape, edge: Color, depth: CGFloat = 4, pressed: Bool, raised: Bool = true, tone: Color? = nil) -> some View {
+        self.modifier(KeyCap(shape: shape, edge: edge, depth: depth, pressed: pressed, raised: raised, tone: tone))
+    }
+
     /// A thread of light along the top edge, in place of a grey outline.
     func topLight(_ shape: some InsettableShape) -> some View {
         self.overlay(
             shape.strokeBorder(LinearGradient(colors: [Glass.light, .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
                 .allowsHitTesting(false))
+    }
+}
+
+private struct KeyCap<Face: Shape>: ViewModifier {
+    let shape: Face
+    let edge: Color
+    let depth: CGFloat
+    let pressed: Bool
+    let raised: Bool
+    let tone: Color?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: self.raised && self.pressed ? self.depth : 0)
+            .background {
+                if self.raised {
+                    self.shape.fill(self.edge).lift(self.pressed ? .pressed : .resting, tone: self.tone).offset(y: self.depth)
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(self.still ? nil : (self.pressed ? .easeOut(duration: 0.06) : .spring(response: 0.25, dampingFraction: 0.42)), value: self.pressed)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: self.pressed) { _, now in now }
     }
 }
 

@@ -49,7 +49,7 @@ struct TimetableView: View {
             HStack(spacing: 12) {
                 RoundButton(icon: "chevron.left", label: "返回", action: self.onClose)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("课表").font(.title2.weight(.semibold))
+                    Text("课表").font(.song(22, .bold, relativeTo: .title2)).foregroundStyle(Glass.ink)
                     if self.watch.lostSignIn {
                         Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
                     } else if self.watch.changed {
@@ -181,10 +181,14 @@ struct TimetableView: View {
                     HStack {
                         self.step("chevron.left", "上一周", week > 1) { self.week = week - 1 }
                         Button(week == thisWeek ? "第 \(week) 周 · 本周" : "第 \(week) 周") { self.week = nil }
-                            .buttonStyle(.plain).font(.headline).frame(width: 150).accessibilityHint("回到本周")
+                            .buttonStyle(.plain)
+                            .font(.song(17, .bold, relativeTo: .headline))
+                            .foregroundStyle(Glass.ink)
+                            .frame(width: 150)
+                            .accessibilityHint("回到本周")
                         self.step("chevron.right", "下一周", week < table.totalWeeks) { self.week = week + 1 }
                     }
-                    WeekGrid(table: table, week: week, today: now.day) { self.panel = .details($0) }
+                    WeekGrid(table: table, week: week, today: now.day, light: self.light) { self.panel = .details($0) }
                         // Past this size a name no longer fits a column. Opening a class shows it full size.
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }
@@ -196,12 +200,12 @@ struct TimetableView: View {
     }
 
     private func step(_ icon: String, _ label: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { PocketGlyph(icon, 22).frame(width: 44, height: 44).contentShape(.rect) }
-            .buttonStyle(.plain).disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel(label)
+        Button(action: action) { PocketGlyph(icon, 22).foregroundStyle(Glass.accent).frame(width: 44, height: 44).contentShape(.rect) }
+            .buttonStyle(.plain).disabled(!on).opacity(on ? 1 : 0.32).accessibilityLabel(label)
     }
 }
 
-/// Where to be next, in the largest type on the page.
+/// Where to be next, as a split stationery ticket, matching Android.
 struct NextLessonCard: View {
     let lesson: Lesson
     let now: Moment
@@ -214,18 +218,53 @@ struct NextLessonCard: View {
     }
 
     var body: some View {
+        let who = [self.lesson.room.isEmpty ? "" : self.lesson.course.name, self.lesson.course.teacher]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
         Button(action: self.action) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(self.line).font(.subheadline.weight(.medium)).foregroundStyle(Glass.accent)
-                Text(self.lesson.room.isEmpty ? self.lesson.course.name : self.lesson.room).font(.title2.weight(.semibold))
-                if !self.lesson.room.isEmpty { Text(self.lesson.course.name).font(.subheadline).foregroundStyle(Glass.inkSoft) }
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: Glass.Space.xs) {
+                    Text(self.line)
+                        .font(.song(14, .bold, relativeTo: .subheadline))
+                        .tracking(1)
+                        .foregroundStyle(Glass.accent)
+                    Text(self.lesson.room.isEmpty ? self.lesson.course.name : self.lesson.room)
+                        .songLine(self.lesson.room.isEmpty ? self.lesson.course.name : self.lesson.room, 24, .bold, relativeTo: .title2)
+                        .foregroundStyle(Glass.ink)
+                    if !who.isEmpty {
+                        Text(who).font(.footnote).foregroundStyle(Glass.inkSoft)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, Glass.Space.l)
+
+                VStack(spacing: 2) {
+                    Text("\(self.lesson.day.parts.day ?? 0)")
+                        .font(.song(28, .bold, relativeTo: .title))
+                        .foregroundStyle(Glass.accent)
+                    Text(dayName(self.lesson.day))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Glass.inkSoft)
+                }
+                .frame(width: 76)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .leading) {
+                    Canvas { context, size in
+                        var dash = Path()
+                        dash.move(to: CGPoint(x: 0.5, y: Glass.Space.s))
+                        dash.addLine(to: CGPoint(x: 0.5, y: max(Glass.Space.s, size.height - Glass.Space.s)))
+                        context.stroke(dash, with: .color(Glass.gold.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    }
+                    .frame(width: 1)
+                    .accessibilityHidden(true)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.card, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            .letterPaper()
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Jelly(down: 0.98))
     }
 }
 
@@ -261,14 +300,29 @@ private struct WeekGrid: View {
     let table: Timetable
     let week: Int
     let today: Day
+    let light: LensLight
     let onOpen: (Lesson) -> Void
     /// Grows with the text size chosen on the phone, so that two lines of a name still fit one section.
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 66
 
+    // Blue, rose, leaf, lilac, sand and sea: same stationery palette and top accent edge as Android.
     private static let tints: [Color] = [
-        Glass.both(0xF9C6D9, 0x6B2F4C), Glass.both(0xDCD2F7, 0x453A70), Glass.both(0xFFDCC4, 0x6B4530),
-        Glass.both(0xCBE9DA, 0x2C5747), Glass.both(0xCADFF7, 0x2D4A6B), Glass.both(0xF8E6B0, 0x5E5024),
+        Glass.both(0xD6E1EE, 0x3E4F63), Glass.both(0xEED6DB, 0x63404A), Glass.both(0xDBEDD4, 0x46603F),
+        Glass.both(0xDFD6EF, 0x4E4068), Glass.both(0xECDFD3, 0x5E4D41), Glass.both(0xD5E9EE, 0x385863),
     ]
+    private static let edges: [Color] = [
+        Glass.both(0x7FA3C8, 0x7FA3C8), Glass.both(0xC4808F, 0xC4808F), Glass.both(0x8FBF7E, 0x8FBF7E),
+        Glass.both(0x9A84C9, 0x9A84C9), Glass.both(0xBE9B80, 0xBE9B80), Glass.both(0x7FB5C2, 0x7FB5C2),
+    ]
+
+    private var firstTint: Int {
+        switch self.light {
+        case .folio: 0
+        case .mist: 3
+        case .pine: 5
+        case .iris: 1
+        }
+    }
 
     var body: some View {
         let days = self.table.days(of: self.week)
@@ -277,31 +331,41 @@ private struct WeekGrid: View {
         let slots = self.table.slots(on: days.first ?? self.today)
         let covered = days.flatMap { self.table.lessons(on: $0) + self.table.cancelled(on: $0) }.map { rows(of: $0, in: self.table).upperBound }
         let count = max(slots.map(\.number).max() ?? 0, covered.max() ?? 0, 1)
-        VStack(spacing: 6) {
+        VStack(spacing: Glass.Space.xs) {
             HStack(spacing: 0) {
-                Color.clear.frame(width: 40, height: 1)
+                Color.clear.frame(width: 34, height: 1)
                 ForEach(shown, id: \.self) { day in
+                    let isToday = day == self.today
                     VStack(spacing: 1) {
-                        Text(dayName(day)).font(.caption.weight(day == self.today ? .bold : .medium))
-                        Text(shortDate(day)).font(.caption2)
+                        Text(dayName(day).replacingOccurrences(of: "周", with: ""))
+                            .font(.song(12, .bold, relativeTo: .caption))
+                        Text(shortDate(day)).font(.system(size: 11))
                     }
-                    .foregroundStyle(day == self.today ? Glass.accent : Glass.inkSoft)
+                    .foregroundStyle(isToday ? Glass.onPrimary : Glass.inkSoft)
+                    .padding(.vertical, Glass.Space.xs)
                     .frame(maxWidth: .infinity)
+                    .background(isToday ? Glass.accent : .clear, in: .rect(cornerRadius: Glass.Radius.paper, style: .continuous))
+                    .padding(.horizontal, 1.5)
                 }
             }
             HStack(alignment: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ForEach(1...count, id: \.self) { row in
                         VStack(spacing: 1) {
-                            Text("\(row)").font(.caption.weight(.medium))
-                            if let slot = slots.first(where: { $0.number == row }) { Text(slot.start).font(.caption2).foregroundStyle(Glass.inkSoft) }
+                            Text("\(row)").font(.caption.weight(.medium)).foregroundStyle(Glass.ink)
+                            if let slot = slots.first(where: { $0.number == row }) {
+                                Text(slot.start).font(.system(size: 9)).foregroundStyle(Glass.inkSoft).lineLimit(1)
+                            }
                         }
-                        .frame(width: 40, height: self.height)
+                        .frame(width: 34, height: self.height)
                     }
                 }
                 ForEach(shown, id: \.self) { day in self.column(day, count) }
             }
         }
+        .padding(.horizontal, Glass.Space.xs)
+        .padding(.vertical, Glass.Space.s)
+        .letterPaper()
     }
 
     private func column(_ day: Day, _ count: Int) -> some View {
@@ -320,23 +384,34 @@ private struct WeekGrid: View {
         .padding(.horizontal, 1.5)
         .frame(maxWidth: .infinity)
         .frame(height: CGFloat(count) * self.height)
+        .background(day == self.today ? Glass.accent.opacity(0.06) : .clear, in: .rect(cornerRadius: Glass.Radius.paper, style: .continuous))
     }
 
     private func cell(_ lesson: Lesson, _ rows: ClosedRange<Int>, off: Bool) -> some View {
         var names: [String] = []
         for course in self.table.courses where !names.contains(course.name) { names.append(course.name) }
-        let tint = Self.tints[(names.firstIndex(of: lesson.course.name) ?? 0) % Self.tints.count]
+        let at = ((names.firstIndex(of: lesson.course.name) ?? 0) + self.firstTint) % Self.tints.count
+        let tint = Self.tints[at]
+        let edge = Self.edges[at]
         return Button { self.onOpen(lesson) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(lesson.course.name).font(.caption.weight(.semibold)).lineLimit(rows.count == 1 ? 2 : 4)
-                Text(lesson.room).font(.caption2).lineLimit(rows.count == 1 ? 1 : 3)
+                Text(lesson.course.name)
+                    .songLine(lesson.course.name, 12, .bold, relativeTo: .caption)
+                    .foregroundStyle(Glass.ink)
+                    .lineLimit(rows.count == 1 ? 2 : 4)
+                Text(lesson.room)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Glass.ink.opacity(0.82))
+                    .lineLimit(rows.count == 1 ? 1 : 3)
             }
             .strikethrough(off)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 5)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(tint, in: .rect(cornerRadius: 12, style: .continuous))
+            .background(tint)
+            .overlay(alignment: .top) { Rectangle().fill(edge).frame(height: 2) }
+            .clipShape(.rect(cornerRadius: 3, style: .continuous))
             .opacity(off ? 0.45 : 1)
         }
         .buttonStyle(.plain)

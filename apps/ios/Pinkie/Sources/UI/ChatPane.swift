@@ -21,7 +21,7 @@ struct ChatPane: View {
     let cards: PinkieCards
     let memory: PinkieMemory
     var member: PinkieMembership?
-    var onPlans: () -> Void = {}
+    var onPlans: (GrowFrom) -> Void = { _ in }
     let onOpen: (PinkieCard) -> Void
     let onChats: () -> Void
     let onSchedule: () -> Void
@@ -29,6 +29,7 @@ struct ChatPane: View {
     var controlLabel: String? = nil
     private var busy: Bool { self.operating || self.chat.pendingRunCount > 0 }
     @State private var touch = RibbonDrag()
+    @State private var flights = SendFlights()
     @State private var reading = false
     @Environment(\.roomKeeping) private var keeping
     @Environment(\.roomLinks) private var links
@@ -55,21 +56,18 @@ struct ChatPane: View {
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
-    /// Its name, and a first line that is sent as it reads. Not offered over something already typed.
+    /// A fresh side chat. Its first line is not offered over something already typed.
     private func opening(_ room: PinkieRoom) -> some View {
-        let opener = "帮我理一下下一步"
-        return VStack(spacing: 16) {
-            Text(room.title).font(.title2.weight(.semibold)).foregroundStyle(Glass.ink).multilineTextAlignment(.center)
-            if self.chat.input.isEmpty, self.chat.attachments.isEmpty {
-                Button(opener) {
-                    self.chat.input = opener
-                    self.refusal = sendDraft(self.chat)
-                }
-                .buttonStyle(QuietPill())
-            }
+        let clear = self.chat.input.isEmpty && self.chat.attachments.isEmpty
+        let send: (String) -> Void = { words in
+            self.chat.input = words
+            self.refusal = sendDraft(self.chat)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        return ScrollView {
+            RoomEmpty(room: room, onOpener: clear ? send : nil)
+        }
+        .contentMargins(.top, self.underBar, for: .scrollContent)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     var body: some View {
@@ -113,7 +111,7 @@ struct ChatPane: View {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }.id(card.id).arrives(still: self.still).onPage(.chat)
                 }
                 RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onSchedule: self.onSchedule) {
-                    Composer(chat: self.chat, memory: self.memory, refusal: self.$refusal, composing: self.$composing)
+                    Composer(chat: self.chat, memory: self.memory, flights: self.flights, refusal: self.$refusal, composing: self.$composing)
                 }
             }
             .padding(.horizontal, 14)
@@ -121,6 +119,11 @@ struct ChatPane: View {
             // Whatever comes or goes here moves its neighbours instead of jumping them.
             .animation(self.still ? Motion.fade : Motion.travel, value: self.standing)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
+        }
+        .flightOverlay(self.flights)
+        // Outside the thread: the first message of a new conversation brings the thread with it.
+        .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) {
+            self.flights.claim(self.rows.last { $0.role.lowercased() == "user" }?.id.uuidString)
         }
     }
 
@@ -156,20 +159,23 @@ struct ChatPane: View {
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
                 ForEach(self.rows) { message in
-                    MessageRow(message: message)
+                    MessageRow(message: message, flights: self.flights)
                         .id(message.id)
-                        .transition(message.role.lowercased() == "user" ? self.rise : .identity)
+                        // A message that flew in is already in place.
+                        .transition(message.role.lowercased() == "user" && !self.flights.flying ? self.rise : .identity)
                 }
                 if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise) }
                 if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel) {
-                    HStack(spacing: 8) {
-                        if !self.chat.pendingToolCalls.isEmpty {
-                            Circle().fill(Glass.good).frame(width: 7, height: 7)
+                    ReplyPaper {
+                        HStack(spacing: 8) {
+                            if !self.chat.pendingToolCalls.isEmpty {
+                                Circle().fill(Glass.good).frame(width: 7, height: 7)
+                            }
+                            Text(status).foregroundStyle(Glass.inkSoft)
                         }
-                        Text(status).foregroundStyle(Glass.inkSoft)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(self.rise)
+                    .bubbleRow(mine: false)
+                    .transition(self.still ? .opacity : .scale(scale: 0.88, anchor: UnitPoint(x: 0.15, y: 0)).combined(with: .opacity))
                 }
             }
             .scrollTargetLayout()
@@ -329,12 +335,48 @@ private func pictures(_ message: OpenClawChatMessage) -> [Data] {
     message.content.filter { $0.type == "image" }.compactMap { ($0.content?.value as? String).flatMap { Data(base64Encoded: $0) } }
 }
 
-/// The reply still being written, or nil. The computer can save it to the conversation before the run ends,
-/// and it must not show twice.
+/// The reply still being written, or nil. The computer saves a turn's sentences one by one, before the
+/// run ends, while the live text keeps adding them up: none of them may show twice.
 func liveReply(_ streaming: String?, after messages: [OpenClawChatMessage]) -> String? {
     guard let streaming, !streaming.isEmpty else { return nil }
-    if let last = messages.last, last.role.lowercased() == "assistant", words(last).hasPrefix(PinkieChatText.clean(streaming)) { return nil }
-    return streaming
+    let turn = messages.reversed().prefix { $0.role.lowercased() != "user" }.reversed()
+    let saved = turn.filter { $0.role.lowercased() == "assistant" }.map { words($0) }
+    let live = PinkieChatText.clean(streaming)
+    let rest = withoutSavedNarration(live, saved: saved)
+    if rest == live { return streaming }
+    return rest.isEmpty ? nil : rest
+}
+
+/// What is left of live text once the sentences already saved are taken out. The live copy can hold one
+/// sentence, every sentence so far, or the part of the newest one that has arrived, so any run of saved
+/// sentences may be the match. Spaces and line breaks are ignored: the two copies join sentences
+/// differently. The same as `withoutSavedNarration` in the web chat.
+func withoutSavedNarration(_ text: String, saved: [String]) -> String {
+    func dense(_ value: String) -> [Unicode.Scalar] { Array(value.unicodeScalars).filter { !$0.properties.isWhitespace } }
+    let live = dense(text)
+    let lines = saved.map { dense($0) }.filter { !$0.isEmpty }
+    guard !live.isEmpty, !lines.isEmpty else { return text }
+    for first in lines.indices {
+        var run: [Unicode.Scalar] = []
+        for last in first..<lines.count {
+            run += lines[last]
+            let newest = last == lines.count - 1
+            if run == live || ((first == 0 || newest) && run.starts(with: live)) { return "" }
+            if !live.starts(with: run) { break }
+            if newest {
+                // New words follow: skip exactly the saved characters, spaces aside.
+                var left = run.count
+                var cut = text.unicodeScalars.startIndex
+                while left > 0, cut < text.unicodeScalars.endIndex {
+                    if !text.unicodeScalars[cut].properties.isWhitespace { left -= 1 }
+                    text.unicodeScalars.formIndex(after: &cut)
+                }
+                let tail = text.unicodeScalars[cut...].drop { $0.properties.isWhitespace }
+                return String(String.UnicodeScalarView(tail))
+            }
+        }
+    }
+    return text
 }
 
 /// Messages the computer itself wrote into the chat, e.g. "a watched window changed".
@@ -477,8 +519,8 @@ private func toolDetail(_ name: String, args: [String: Any]) -> String? {
 }
 
 private struct MessageRow: View {
-    @AppStorage("pinkie.light") private var light = LensLight.folio
     let message: OpenClawChatMessage
+    let flights: SendFlights
 
     var body: some View {
         let files = sentFiles(self.message)
@@ -489,31 +531,18 @@ private struct MessageRow: View {
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
                 ForEach(Array(pictures(self.message).enumerated()), id: \.offset) { _, data in
-                    if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: Glass.Radius.cell)) }
+                    if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 260).clipShape(.rect(cornerRadius: 10)) }
                 }
-                ForEach(Array(files.enumerated()), id: \.offset) { _, name in
-                    Label(name, image: "Pocket-paperclip")
-                        .font(.subheadline)
-                        .foregroundStyle(Glass.ink)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell))
-                }
+                ForEach(Array(files.enumerated()), id: \.offset) { _, name in ParcelTag(name: name) }
                 if !text.isEmpty {
                     if mine {
-                        Text(text)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .foregroundStyle(Glass.ink)
-                            .background(self.light.accent.opacity(0.12), in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                        MyWords(text: text).flightTarget(self.flights, row: self.message.id.uuidString)
                     } else {
                         RoomReply(text: text) { Said(text: $0, done: true) }
                     }
                 }
             }
-            .padding(mine ? .leading : .trailing, 44)
-            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            .bubbleRow(mine: mine)
         }
     }
 }
@@ -523,14 +552,14 @@ struct Said: View {
     let done: Bool
 
     var body: some View {
-        PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
-            .textSelection(.enabled)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 7)
-            .overlay(alignment: .bottomTrailing) {
-                if !self.done { HandoffMark().frame(width: 23, height: 23).offset(x: 8, y: 6) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        ReplyPaper {
+            PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
+                .textSelection(.enabled)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !self.done { HandoffMark().frame(width: 23, height: 23).offset(x: 8, y: 6) }
+        }
+        .bubbleRow(mine: false)
     }
 }
 
@@ -558,8 +587,10 @@ private struct SendProblem: View {
 private struct Composer: View {
     @Bindable var chat: OpenClawChatViewModel
     let memory: PinkieMemory
+    let flights: SendFlights
     @Binding var refusal: String?
     let composing: FocusState<Bool>.Binding
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var preparing = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingPictures = false
@@ -610,11 +641,13 @@ private struct Composer: View {
                 .accessibilityLabel("加图片或文件")
                 .disabled(self.preparing)
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).focused(self.composing).lineLimit(1...6).padding(.vertical, 12)
-                SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.refusal = sendDraft(self.chat) } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.field = $0 }
+                SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.send() } }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.shell = $0 }
         .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)
@@ -657,6 +690,13 @@ private struct Composer: View {
                 self.refusal = addFiles(read, to: self.chat)
             }
         }
+    }
+
+    /// Words alone fly; files stay in the field until the computer has them.
+    private func send() {
+        if !self.still, self.chat.attachments.isEmpty { self.flights.launch(self.chat.input) }
+        self.refusal = sendDraft(self.chat)
+        if self.refusal != nil { self.flights.cancel() }
     }
 
     private func remove(_ id: OpenClawPendingAttachment.ID) {

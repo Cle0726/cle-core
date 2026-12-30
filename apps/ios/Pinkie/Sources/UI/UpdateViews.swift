@@ -160,35 +160,121 @@ private struct UpdateSheet: View {
     @Environment(\.openURL) fileprivate var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("新版本 \(self.release.version)").font(.title3.weight(.semibold)).foregroundStyle(Glass.ink)
-            if !self.release.notes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(self.release.notes.enumerated()), id: \.offset) { _, note in
-                        Text(note).font(.callout).foregroundStyle(Glass.ink)
-                    }
+        ZStack {
+            Glass.base.ignoresSafeArea()
+            HomePaper(charm: false)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    RoundButton(icon: "chevron.left", label: "返回") { self.dismiss() }
+                    PageTitle(title: "更新", english: "Parcel")
+                        .padding(.horizontal, Glass.Space.m)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .cell()
-            }
-            Text("当前 \(self.installed)").font(.footnote).foregroundStyle(Glass.inkSoft)
-            HStack(spacing: 10) {
-                Button {
-                    self.onDone()
-                    self.dismiss()
-                } label: { Text("以后再说").frame(maxWidth: .infinity) }
-                    .buttonStyle(QuietPill())
-                Button {
-                    self.openURL(self.page)
-                    self.onDone()
-                    self.dismiss()
-                } label: { Text("打开下载页").frame(maxWidth: .infinity) }
-                    .buttonStyle(MainPill())
+                .padding(.horizontal, Glass.Space.l)
+                .padding(.top, Glass.Space.m)
+                .padding(.bottom, Glass.Space.s)
+
+                ScrollView {
+                    VStack(spacing: Glass.Space.xl) {
+                        UpdateParcel(version: self.release.version)
+                        VStack(alignment: .leading, spacing: Glass.Space.s) {
+                            Text("新版本 \(self.release.version)")
+                                .font(.song(20, .bold, relativeTo: .title3))
+                                .foregroundStyle(Glass.ink)
+                            Text("当前 \(self.installed)")
+                                .font(.footnote)
+                                .foregroundStyle(Glass.inkSoft)
+                            if !self.release.notes.isEmpty {
+                                StitchLine().padding(.vertical, Glass.Space.xs)
+                                ForEach(Array(self.release.notes.enumerated()), id: \.offset) { _, note in
+                                    Text("· \(note)")
+                                        .font(.song(15, relativeTo: .callout))
+                                        .foregroundStyle(Glass.ink)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                        .letterPaper()
+
+                        HStack(spacing: 10) {
+                            Button {
+                                self.onDone()
+                                self.dismiss()
+                            } label: { Text("以后再说").frame(maxWidth: .infinity) }
+                                .buttonStyle(QuietPill())
+                            Button {
+                                self.openURL(self.page)
+                                self.onDone()
+                                self.dismiss()
+                            } label: { Text("打开下载页").frame(maxWidth: .infinity) }
+                                .buttonStyle(MainPill())
+                        }
+                    }
+                    .padding(.horizontal, Glass.Space.l)
+                    .padding(.vertical, Glass.Space.l)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .padding(20)
-        .presentationDetents([.medium])
+        .presentationDetents([.fraction(0.78), .large])
         .presentationDragIndicator(.visible)
+    }
+}
+
+/// The wrapped kraft parcel tied with a ribbon bow and a tilted address label, as on Android.
+private struct UpdateParcel: View {
+    let version: String
+
+    var body: some View {
+        let kraft = Glass.both(0xEBD5B8, 0x705565)
+        let shape = RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            shape.fill(kraft).lift(.resting)
+            Canvas { context, size in
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let tied = Glass.primary.opacity(0.8)
+                var across = Path()
+                across.move(to: CGPoint(x: 0, y: center.y))
+                across.addLine(to: CGPoint(x: size.width, y: center.y))
+                context.stroke(across, with: .color(tied), lineWidth: 5)
+
+                var down = Path()
+                down.move(to: CGPoint(x: center.x, y: 0))
+                down.addLine(to: CGPoint(x: center.x, y: size.height))
+                context.stroke(down, with: .color(tied), lineWidth: 5)
+
+                for side in [-1.0, 1.0] {
+                    let s = CGFloat(side)
+                    var loop = Path()
+                    loop.move(to: center)
+                    loop.addCurve(
+                        to: center,
+                        control1: CGPoint(x: center.x + 34 * s, y: center.y - 34),
+                        control2: CGPoint(x: center.x + 45 * s, y: center.y + 20))
+                    loop.addLine(to: CGPoint(x: center.x + 13 * s, y: center.y + 22))
+                    context.stroke(loop, with: .color(Glass.primary), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                }
+            }
+            .clipShape(shape)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("SUPER PINKIE")
+                    .font(.system(size: 10, weight: .medium))
+                    .tracking(0.6)
+                    .foregroundStyle(Glass.inkSoft)
+                Text(self.version)
+                    .font(.song(15, .bold, relativeTo: .subheadline))
+                    .foregroundStyle(Glass.ink)
+            }
+            .padding(Glass.Space.s)
+            .frame(maxWidth: 124, alignment: .leading)
+            .letterPaper()
+            .rotationEffect(.degrees(-5))
+            .padding(Glass.Space.l)
+        }
+        .frame(maxWidth: 280)
+        .aspectRatio(1.28, contentMode: .fit)
     }
 }

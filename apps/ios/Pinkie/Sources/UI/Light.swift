@@ -1,4 +1,24 @@
 import SwiftUI
+import UIKit
+
+/// The chosen paper travels with the screen's traits, so every colour follows it the moment it changes.
+struct LensLightTrait: UITraitDefinition {
+    static let defaultValue = LensLight.folio
+    static let affectsColorAppearance = true
+}
+
+struct LensLightKey: UITraitBridgedEnvironmentKey {
+    static let defaultValue = LensLight.folio
+    static func read(from traitCollection: UITraitCollection) -> LensLight { traitCollection[LensLightTrait.self] }
+    static func write(to mutableTraits: inout UIMutableTraits, value: LensLight) { mutableTraits[LensLightTrait.self] = value }
+}
+
+extension EnvironmentValues {
+    var lensLight: LensLight {
+        get { self[LensLightKey.self] }
+        set { self[LensLightKey.self] = newValue }
+    }
+}
 
 enum LensLight: String, CaseIterable, Identifiable {
     case folio, mist, pine, iris
@@ -13,6 +33,8 @@ enum LensLight: String, CaseIterable, Identifiable {
         case .iris: "pinkie_iris"
         }
     }
+    /// A bundled file, not an asset: the same picture Android ships.
+    var nightArtwork: String { self.artwork + "_night.webp" }
     // Normalized to the artwork bounds, not the conversation viewport.
     var charm: (asset: String, rect: CGRect)? {
         switch self {
@@ -25,7 +47,11 @@ enum LensLight: String, CaseIterable, Identifiable {
 
     var ink: Color { Glass.both(self.values.ink, self.values.ink) }
     var accent: Color { Glass.both(self.values.accent, self.values.glint) }
-    var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.both(self.middle, 0x121923), Glass.both(self.values.ground, self.values.night)] }
+    var sky: [Color] { [Glass.both(self.values.sky, self.veil), Glass.both(self.middle, Glass.mix(self.veil, self.floor, 0.5)), Glass.both(self.values.ground, self.floor)] }
+
+    /// The page after dark, head and foot; cards and panels keep their tint from the dusk.
+    private var veil: UInt32 { self == .folio ? 0x3E3841 : self.values.dusk }
+    private var floor: UInt32 { self == .folio ? 0x342C34 : self.values.night }
 
     private var middle: UInt32 {
         switch self {
@@ -36,7 +62,7 @@ enum LensLight: String, CaseIterable, Identifiable {
         }
     }
 
-    private var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
+    var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
         switch self {
         case .folio: ("花笺", 0xCADCEA, 0xF6D2B7, 0x742741, 0x822744, 0xFFBACB, 0x2D2632, 0x362229)
         case .mist: ("海风", 0xBDD8EF, 0xF9E6D6, 0x233552, 0x345E92, 0xA3CEFF, 0x16283F, 0x262334)
@@ -46,39 +72,59 @@ enum LensLight: String, CaseIterable, Identifiable {
     }
 }
 
+/// The four writing papers, as envelopes; the one in use is sealed.
 struct SkinRow: View {
     @AppStorage("pinkie.light") private var light = LensLight.folio
 
     var body: some View {
         HStack(spacing: 2) {
-            Text(self.light.title).font(.body)
+            Text(self.light.title).font(.song(16))
             Spacer(minLength: 0)
             ForEach(LensLight.allCases) { choice in
+                let selected = self.light == choice
                 Button { self.light = choice } label: {
-                    let selected = self.light == choice
-                    Image(choice.artwork)
-                        .resizable()
-                        .frame(width: 34, height: 46)
-                        .clipShape(.rect(cornerRadius: Glass.Radius.tag, style: .continuous))
-                        .overlay(alignment: .bottomTrailing) {
-                            if selected {
-                                PocketGlyph("checkmark", 12).foregroundStyle(.white)
-                                    .frame(width: 17, height: 17).background(choice.ink, in: .circle).padding(3)
-                            }
-                        }
-                        .padding(2)
-                        .overlay(RoundedRectangle(cornerRadius: Glass.Radius.tag).strokeBorder(choice.ink.opacity(selected ? 1 : 0), lineWidth: 1.5))
-                        .frame(width: 44, height: 58)
+                    Envelope(choice: choice, sealed: selected)
+                        .frame(width: 50, height: 48)
                         .contentShape(.rect)
                 }
                 .buttonStyle(Jelly())
                 .accessibilityLabel("配色 · \(choice.title)")
-                .accessibilityAddTraits(self.light == choice ? .isSelected : [])
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .sensoryFeedback(.selection, trigger: self.light)
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .frame(minHeight: 66)
+    }
+}
+
+private struct Envelope: View {
+    let choice: LensLight
+    let sealed: Bool
+
+    var body: some View {
+        let values = self.choice.values
+        // Paper stays paper after dark.
+        let paper = [Glass.both(values.sky, values.sky), Glass.both(values.ground, values.ground)]
+        let shape = RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous)
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(Gradient(colors: paper), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            let middle = CGPoint(x: size.width / 2, y: size.height * 0.62)
+            var fold = Path()
+            fold.move(to: .zero)
+            fold.addLine(to: middle)
+            fold.addLine(to: CGPoint(x: size.width, y: 0))
+            context.stroke(fold, with: .color(.white.opacity(0.8)), lineWidth: 1)
+            if self.sealed {
+                context.fill(Path(ellipseIn: CGRect(x: middle.x - 6, y: middle.y - 6, width: 12, height: 12)), with: .color(Color(uiColor: UIColor(red: 1, green: 0.953, blue: 0.918, alpha: 1))))
+                context.fill(Path(ellipseIn: CGRect(x: middle.x - 4.5, y: middle.y - 4.5, width: 9, height: 9)), with: .color(self.choice.accent))
+            }
+        }
+        .clipShape(shape)
+        .padding(3)
+        .frame(width: 46, height: 36)
+        .overlay(shape.strokeBorder(self.choice.accent.opacity(self.sealed ? 1 : 0), lineWidth: 1.5))
+        .accessibilityHidden(true)
     }
 }

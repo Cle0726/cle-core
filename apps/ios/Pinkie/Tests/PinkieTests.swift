@@ -285,6 +285,13 @@ struct AccountTests {
         let old = FakeWeb.api([route: (404, #"{"error":{"code":"NOT_FOUND"}}"#)])
         let missing = try await old.previewCode(self.session, code: "old")
         #expect(missing == nil)
+        let oldAuth = FakeWeb.api([route: (401, #"{"error":{"code":"UNAUTHORIZED","message":"请先登录。"}}"#)])
+        let missingAuth = try await oldAuth.previewCode(self.session, code: "old")
+        #expect(missingAuth == nil)
+        let revoked = FakeWeb.api([route: (401, #"{"error":{"code":"UNAUTHORIZED","message":"这台设备已下线，请重新登录。"}}"#)])
+        await #expect(throws: PinkieProblem(text: "这台设备已下线，请重新登录。", signedOut: true, code: "UNAUTHORIZED")) {
+            try await revoked.previewCode(self.session, code: "old")
+        }
         let invalid = FakeWeb.api([route: (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对"}}"#)])
         await #expect(throws: PinkieProblem(text: "兑换码不对")) { try await invalid.previewCode(self.session, code: "no") }
     }
@@ -690,6 +697,31 @@ struct LiveReplyTests {
         #expect(liveReply("已经发到你手机上了，等你点头。", after: said) == nil)
         #expect(liveReply("已经发到", after: said) == nil)
         #expect(liveReply("作品已经发出去了。", after: said) == "作品已经发出去了。")
+    }
+
+    /// Two sentences saved one by one with a tool in between, as the computer does.
+    private var narrated: [OpenClawChatMessage] {
+        [
+            self.message("user", "学习通的窗口化技术是什么"), self.message("assistant", "我先查一下。"),
+            self.message("toolResult", "ok"), self.message("assistant", "查到两篇资料，接着看。"),
+        ]
+    }
+
+    @Test func aSecondSentenceStillArrivingIsNotShownTwice() {
+        #expect(liveReply("我先查一下。查到两篇资料", after: self.narrated) == nil)
+    }
+
+    @Test func twoSavedSentencesAddedUpAreNotShownTwice() {
+        #expect(liveReply("我先查一下。查到两篇资料，接着看。", after: self.narrated) == nil)
+        #expect(liveReply("我先查一下。\n\n查到两篇资料，接着看。", after: self.narrated) == nil)
+    }
+
+    @Test func onlyTheNewWordsShowAfterSavedSentences() {
+        #expect(liveReply("我先查一下。\n查到两篇资料，接着看。\n\n结论是这样。", after: self.narrated) == "结论是这样。")
+    }
+
+    @Test func differentWordsStayAsTheyAre() {
+        #expect(liveReply("换个说法：这个问题不用查。", after: self.narrated) == "换个说法：这个问题不用查。")
     }
 
     @Test func theSameWordsAsAnEarlierTurnStillShow() {
