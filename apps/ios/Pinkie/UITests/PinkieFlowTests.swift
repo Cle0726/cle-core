@@ -216,6 +216,113 @@ final class PinkieFlowTests: XCTestCase {
         self.empty("账号或邮箱")
     }
 
+    /// Runs after the walk-through (by name) and only takes pictures of the letter pages, with the same
+    /// things written down as in the Android pictures.
+    func testZLetterPages() throws {
+        self.app.launchArguments += ["-pinkie.noStrongPassword", "YES", "-pinkie.letter.read", "YES", "-pinkie.light", "folio"]
+        self.app.launch()
+        let name = self.app.textFields["账号或邮箱"]
+        if name.waitForExistence(timeout: 20) {
+            Thread.sleep(forTimeInterval: 3)
+            name.tap()
+            name.typeText("studio")
+            let password = self.app.secureTextFields["密码"]
+            password.tap()
+            password.typeText("e2e-password\n")
+            self.dismissSavePassword(5)
+        }
+        _ = self.see("电脑在线", 90)
+        _ = self.app.activityIndicators.firstMatch.waitForNonExistence(timeout: 90)
+        self.app.tap()
+        self.dismissSavePassword(3)
+
+        self.openMenu()
+        let entry = self.app.buttons["待办"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30), "菜单里没有待办")
+        self.shot("t0-menu")
+        entry.tap()
+        XCTAssertTrue(self.app.buttons["返回"].waitForExistence(timeout: 30), "待办页没打开")
+        self.clearTodos()
+        Thread.sleep(forTimeInterval: 2)
+        self.shot("t1-empty")
+
+        self.tapWhenThere("记一件")
+        XCTAssertTrue(self.app.buttons["保存"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
+        self.shot("t2-new")
+        self.write("Math homework", day: "今天")
+        for (title, day) in [("Pay dorm fee", "明天"), ("Physics lab report with all raw data tables and the error analysis part", "明天"), ("Club signup form", "明天"), ("Return library book", nil)] {
+            self.tapWhenThere("记一件")
+            self.write(title, day: day)
+        }
+        Thread.sleep(forTimeInterval: 2)
+        self.shot("t3-list")
+
+        self.tapWhenThere("做完了")
+        XCTAssertTrue(self.app.buttons["撤销"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
+        self.shot("t4-done")
+        self.tapWhenThere("撤销")
+        Thread.sleep(forTimeInterval: 2)
+
+        self.app.buttons["todo-lead"].tap()
+        XCTAssertTrue(self.app.buttons["删除"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1)
+        self.shot("t5-edit")
+        self.app.buttons["保存"].tap()
+        XCTAssertTrue(self.app.buttons["删除"].waitForNonExistence(timeout: 30))
+
+        // Left as it was found, and told to the computer, so the next run starts from an empty page.
+        self.clearTodos()
+        Thread.sleep(forTimeInterval: 40)
+        self.app.buttons["返回"].tap()
+        XCTAssertTrue(self.app.buttons["返回"].waitForNonExistence(timeout: 30), "待办页没关上")
+        self.shot("t6-back")
+    }
+
+    private func tapWhenThere(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = self.app.buttons[label].firstMatch
+        let there = button.waitForExistence(timeout: 30)
+        if !there { self.shot("failed") }
+        XCTAssertTrue(there, "没等到按钮：\(label)", file: file, line: line)
+        button.tap()
+    }
+
+    /// Fills the open editor and saves it.
+    private func write(_ title: String, day: String?) {
+        XCTAssertTrue(self.app.buttons["保存"].waitForExistence(timeout: 30), "编辑卡没打开")
+        let field = self.app.textFields["什么事"].exists ? self.app.textFields["什么事"] : self.app.textViews["什么事"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "没有输入框")
+        field.tap()
+        field.typeText(title)
+        if let day { self.tapWhenThere(day) }
+        self.tapWhenThere("保存")
+        XCTAssertTrue(self.app.buttons["保存"].waitForNonExistence(timeout: 30), "编辑卡没关上")
+    }
+
+    /// Finished ones are put back first: only an open one can be opened and deleted.
+    private func clearTodos() {
+        let done = self.app.buttons["todo-done-head"]
+        for _ in 0..<40 {
+            let lead = self.app.buttons["todo-lead"]
+            if lead.exists {
+                lead.tap()
+                self.tapWhenThere("删除")
+                XCTAssertTrue(self.app.buttons["删除"].waitForNonExistence(timeout: 30))
+                continue
+            }
+            let back = self.app.buttons.matching(NSPredicate(format: "label BEGINSWITH '放回去 '")).firstMatch
+            if back.exists {
+                back.tap()
+            } else if done.exists {
+                done.tap()
+            } else {
+                return
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     func testSignInCardsAndTakingOver() throws {
         self.app.launchArguments += ["-pinkie.noStrongPassword", "YES"]
         self.app.launch()

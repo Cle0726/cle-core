@@ -16,6 +16,8 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans = false
     @State private var menu = false
+    /// The to-do page, grown out of what was tapped to open it.
+    @State private var todos: GrowFrom?
     @State private var deck = Deck()
     @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
@@ -30,7 +32,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.todos == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
         GeometryReader { space in
@@ -107,7 +109,10 @@ struct HomeView: View {
         }
         .overlay {
             SideDrawer(open: self.$menu) {
-                MenuSheet(model: self.model, onMemory: {
+                MenuSheet(model: self.model, onTodos: { from in
+                    self.menu = false
+                    self.todos = from
+                }, onMemory: {
                     self.menu = false
                     self.deck.select(.memory)
                 }, onPlans: {
@@ -119,6 +124,14 @@ struct HomeView: View {
                 }, onClose: { self.menu = false })
             }
         }
+        .overlay {
+            if let from = self.todos {
+                GrowingPage(from: from, onClosed: { self.todos = nil }) { pull, close in
+                    TodoScreen(todos: self.model.todos, pull: pull, onClose: close)
+                }
+            }
+        }
+        .onChange(of: self.todos == nil) { _, closed in self.model.front.covered = !closed }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
@@ -158,6 +171,7 @@ struct HomeView: View {
         self.takeOnOpen = false
         self.plans = false
         self.menu = false
+        self.todos = nil
         self.sheet = nil
         self.card = nil
         self.model.front.isOpen = false
@@ -581,8 +595,10 @@ private struct MenuSheet: View {
     @State private var profile = false
     @State private var confirmExit = false
     let model: PinkieModel
+    let onTodos: (GrowFrom) -> Void
     let onMemory: () -> Void
     let onPlans: () -> Void
+    @State private var todoRow = CGRect.zero
     let onComputers: () -> Void
     let onClose: () -> Void
     @Environment(TimetableStore.self) private var timetable
@@ -682,6 +698,9 @@ private struct MenuSheet: View {
             }
             .cell()
             VStack(spacing: 0) {
+                Row(title: "待办", grouped: true) { self.onTodos(GrowFrom(rect: self.todoRow, radius: Glass.Radius.cell)) }
+                    .place(self.$todoRow)
+                RowDivider()
                 Row(title: "手机记忆", grouped: true, action: self.onMemory)
                 if !self.profile {
                     RowDivider()

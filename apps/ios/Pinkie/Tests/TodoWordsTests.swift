@@ -1,0 +1,64 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import Pinkie
+
+private let shanghai: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+    return calendar
+}()
+
+private func at(_ text: String) throws -> Int64 { try TodoTime.parse(text, calendar: shanghai).0 }
+
+private func item(_ title: String, _ due: Int64, done: Bool = false) -> Todo {
+    Todo(fields: TodoFields(title: title, due: due, timed: due > 0, doneAt: done ? 1 : 0), createdAt: 1)
+}
+
+@Test func todoDaysAreSaidAsAPersonWould() throws {
+    let now = TodoTime.date(try at("2026-12-29 10:00"))
+    func say(_ text: String, timed: Bool = false) throws -> String { todoWhen(try at(text), timed: timed, now: now, calendar: shanghai) }
+    #expect(todoWhen(0, timed: false, now: now, calendar: shanghai) == "")
+    #expect(try say("2026-12-29") == "今天")
+    #expect(try say("2026-12-30 18:00", timed: true) == "明天 18:00")
+    #expect(try say("2026-12-28") == "昨天")
+    // A Friday three days on.
+    #expect(try say("2027-01-01") == "周五")
+    #expect(try say("2027-01-05") == "1月5日")
+    #expect(todoRowWhen("明天 18:00", showDay: false) == "18:00")
+    #expect(todoRowWhen("明天", showDay: false) == "")
+    #expect(todoRowWhen("周五", showDay: true) == "周五")
+}
+
+@Test func todoGroupsReadSoonestFirst() throws {
+    let now = TodoTime.date(try at("2026-12-29 10:00"))
+    let rows = [
+        item("late", try at("2026-12-29 09:00")), item("tonight", try at("2026-12-29 20:00")),
+        item("tomorrow", try at("2026-12-30 09:00")), item("soon", try at("2027-01-02 09:00")),
+        item("far", try at("2027-02-01 09:00")), item("whenever", 0),
+    ]
+    let groups = groupTodos(rows, now: now, calendar: shanghai)
+    #expect(groups.map(\.label) == ["过期了", "今天", "明天", "这几天", "以后", "没定时间"])
+    #expect(groups.map(\.rows.count) == [1, 1, 1, 1, 1, 1])
+}
+
+@Test func todoEditorReadsBackWhatItWrote() throws {
+    var draft = TodoDraft()
+    #expect(draft.due(calendar: shanghai) == "")
+    draft.date = shanghai.startOfDay(for: TodoTime.date(try at("2026-12-30 12:00")))
+    #expect(draft.due(calendar: shanghai) == "2026-12-30")
+    draft.time = 8 * 60 + 5
+    #expect(draft.due(calendar: shanghai) == "2026-12-30 08:05")
+    let again = TodoDraft(item("x", try at("2026-12-30 08:05")), calendar: shanghai)
+    #expect(again.date == draft.date && again.time == draft.time)
+}
+
+@MainActor @Test func letterPapersHaveWhatTheyNeed() {
+    for choice in LensLight.allCases {
+        #expect(UIImage(named: choice.nightArtwork) != nil, "夜间底图没有打进包：\(choice.nightArtwork)")
+    }
+    let song = UIFont.familyNames.filter { $0.localizedCaseInsensitiveContains("song") }
+    print("PINKIE-FONTS song faces: \(song)")
+    #expect(Font.hasSong, "系统里没有宋体，中文标题会退回黑体。Song faces found: \(song)")
+    #expect(UIFont(name: "CormorantGaramondLight-MediumItalic", size: 17) != nil)
+}
