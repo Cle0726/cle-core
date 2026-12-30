@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startCleStage, type CleStageTarget } from "./cle-stage-boot.ts";
 
 describe("C.le. stage split pane context", () => {
@@ -31,6 +31,8 @@ describe("C.le. stage split pane context", () => {
       }
       const foreign = pane("agent:main:beta", 2);
       const selected = pane("agent:main:alpha", 1);
+      const history = selected.querySelector(".chat-group")!;
+      history.before(...Array.from({ length: 39 }, () => history.cloneNode(true)));
       const target: CleStageTarget = {
         document,
         location: window.location,
@@ -38,15 +40,31 @@ describe("C.le. stage split pane context", () => {
         removeEventListener: () => {},
       };
       const controller = startCleStage(target, { loadThree: async () => null });
+      const queries = vi.spyOn(selected, "querySelectorAll");
       try {
         controller!.scan();
         expect(foreign.querySelector(".cle-status")).toBeNull();
         if (session === "agent:main:alpha") {
-          expect(selected.querySelector(".cle-status")?.textContent).toContain("已发起 1 张");
+          expect(
+            queries.mock.calls.filter(
+              ([selector]) => selector === ".chat-group--process details.pinkie-process",
+            ),
+          ).toHaveLength(1);
+          const labels = selected.querySelectorAll(".cle-status");
+          expect(labels).toHaveLength(40);
+          expect(labels[0].textContent).not.toContain("已发起");
+          expect(labels[39].textContent).toContain("已发起 1 张");
+          const mutations = new MutationObserver(() => {});
+          mutations.observe(selected, { subtree: true, attributes: true, childList: true });
+          controller!.scan();
+          const changes = mutations.takeRecords();
+          mutations.disconnect();
+          expect(changes).toEqual([]);
         } else {
           expect(selected.querySelector(".cle-status")).toBeNull();
         }
       } finally {
+        queries.mockRestore();
         controller?.dispose();
         foreign.remove();
         selected.remove();
@@ -55,4 +73,49 @@ describe("C.le. stage split pane context", () => {
       }
     },
   );
+});
+
+it("coalesces command label updates without reading layout and re-arms after animation", () => {
+  const group = document.createElement("div");
+  group.className = "chat-group chat-group--process";
+  group.innerHTML =
+    '<details class="pinkie-process" data-live="1"><summary class="pinkie-process__summary"></summary><div class="pinkie-process__rows"></div></details>';
+  document.body.append(group);
+  const rows = group.querySelector(".pinkie-process__rows")!;
+  const controller = startCleStage(
+    {
+      document,
+      location: window.location,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    { loadThree: async () => null },
+  );
+  const append = () => {
+    rows.insertAdjacentHTML(
+      "beforeend",
+      '<div class="chat-group tool"><button class="chat-tool-msg-summary" data-tool-kind="exec">pwd</button></div>',
+    );
+    controller!.scan();
+  };
+  try {
+    append();
+    const button = rows.querySelector(".cle-run")!;
+    const layout = vi.fn(() => 0);
+    Object.defineProperty(button, "offsetWidth", { get: layout });
+    append();
+    append();
+    expect(layout).not.toHaveBeenCalled();
+    expect(button.hasAttribute("data-bump")).toBe(true);
+    const label = button.querySelector("b")!;
+    label.dispatchEvent(new Event("animationend"));
+    expect(button.hasAttribute("data-bump")).toBe(false);
+    append();
+    expect(button.hasAttribute("data-bump")).toBe(true);
+    label.dispatchEvent(new Event("animationcancel"));
+    expect(button.hasAttribute("data-bump")).toBe(false);
+  } finally {
+    controller?.dispose();
+    group.remove();
+  }
 });
