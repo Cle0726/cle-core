@@ -11,6 +11,7 @@ import {
   toSanitizedMarkdownHtml,
   toStreamingMarkdownHtml,
   toStreamingMarkdownParts,
+  streamingMarkdownChunks,
   toStreamingPlainTextHtml,
 } from "./markdown.ts";
 
@@ -1310,6 +1311,34 @@ describe("toStreamingMarkdownParts", () => {
     for (let end = 1; end <= reply.length; end += 1) {
       const markdown = reply.slice(0, end);
       const shown = draw(host, markdown).innerHTML.replace(/<!--.*?-->/g, "");
+      expect(shown).toBe(htmlFragment(toStreamingMarkdownHtml(markdown)).innerHTML);
+    }
+  });
+
+  it("updates the live tail without replacing its text node or interpreting markup", () => {
+    const host = document.createElement("div");
+    const show = (value: string) => {
+      render(
+        litHtml`<div>${streamingMarkdownChunks(value).map((part) =>
+          "text" in part
+            ? litHtml`<div class="markdown-plain-text-fallback">${part.text}</div>`
+            : unsafeHTML(part.html),
+        )}</div>`,
+        host,
+      );
+      return host.querySelector(".markdown-plain-text-fallback")!;
+    };
+    const text = "a < b & <em>still typing</em>";
+    const tail = show(text);
+    const node = tail.lastChild;
+    expect(node?.nodeType).toBe(3);
+    expect(show(text + " more").lastChild).toBe(node);
+    expect(tail.textContent).toBe(text + " more");
+    expect(tail.querySelector("em")).toBeNull();
+    for (let end = 1; end <= reply.length; end += 1) {
+      const markdown = reply.slice(0, end);
+      show(markdown);
+      const shown = host.firstElementChild!.innerHTML.replace(/<!--.*?-->/g, "");
       expect(shown).toBe(htmlFragment(toStreamingMarkdownHtml(markdown)).innerHTML);
     }
   });
