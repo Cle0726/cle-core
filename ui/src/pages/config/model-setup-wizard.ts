@@ -407,7 +407,7 @@ export function openModelSetupWizard(
         "span",
         "",
         everywhereRow,
-        "除无限制模式外，其他模式都一起换（之后可在模型匣里单独换）",
+        "单独设过模型的模式也一起换，无限制模式除外（之后可在模型匣里单独换）",
       );
 
       function syncDefault(): void {
