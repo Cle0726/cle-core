@@ -45,7 +45,11 @@ class LocalMemory(
   private val now: () -> Long = System::currentTimeMillis,
 ) {
   private val disk = AtomicFile(file)
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private val lock = Mutex()
   private var rows: List<MemoryRow> = emptyList()
   private val visible = MutableStateFlow<List<PhoneMemoryRecord>>(emptyList())

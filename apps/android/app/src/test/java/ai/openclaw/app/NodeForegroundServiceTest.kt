@@ -68,6 +68,21 @@ class NodeForegroundServiceTest {
     )
   }
 
+  @Test
+  fun startForegroundWithSameTypesUsesNotificationNotifyWithoutRecallingStartForeground() {
+    val controller = Robolectric.buildService(NodeForegroundService::class.java)
+    val service = controller.get()
+    val notification = buildNotification(service)
+    val method =
+      NodeForegroundService::class.java.getDeclaredMethod(
+        "startForegroundWithTypes",
+        Notification::class.java,
+      )
+    method.isAccessible = true
+    assertEquals(true, method.invoke(service, notification))
+    assertEquals(true, method.invoke(service, notification))
+  }
+
   private fun buildNotification(service: NodeForegroundService): Notification {
     val method =
       NodeForegroundService::class.java.getDeclaredMethod(

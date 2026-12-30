@@ -72,7 +72,11 @@ class PinkieLiveScreen(
     const val RETRY_MS = 2_000L
   }
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private val pictures = PinkiePictureQuality()
 
   /** Milliseconds that only go forward; tests supply their own. */

@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -126,10 +127,14 @@ internal fun RoomShell(
         try {
           app.pinkieRooms.refresh()
           null
+        } catch (err: CancellationException) {
+          throw err
         } catch (err: PinkieException) {
           err.message
         } catch (_: IllegalStateException) {
           "电脑没有连上"
+        } catch (_: Exception) {
+          "暂时没读到子聊天"
         }
       delay(ROOM_POLL_MS)
     }

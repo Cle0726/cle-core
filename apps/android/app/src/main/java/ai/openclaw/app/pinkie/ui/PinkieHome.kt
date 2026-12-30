@@ -15,6 +15,7 @@ import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -536,10 +537,15 @@ private suspend fun quietlyAny(block: suspend () -> Unit) {
 internal suspend fun quietly(block: suspend () -> Unit) {
   try {
     block()
-  } catch (_: PinkieException) {
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: PinkieException) {
     // Shown elsewhere or retried by the caller.
+    Log.d("PinkieHome", "quietly ignored PinkieException: ${e.message}")
   } catch (_: IllegalStateException) {
     // Not connected right now.
+  } catch (e: Exception) {
+    Log.w("PinkieHome", "quietly ignored ${e.javaClass.simpleName}: ${e.message}")
   }
 }
 

@@ -29,13 +29,19 @@ private class PinkieHaptics(
       fallback.performHapticFeedback(hapticFeedbackType)
       return
     }
-    @Suppress("DEPRECATION")
-    if (Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
-    val effect = VibrationEffect.createPredefined(effectFor(hapticFeedbackType))
-    if (android.os.Build.VERSION.SDK_INT >= 33) {
-      motor.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-    } else {
-      motor.vibrate(effect)
+    val enabled =
+      runCatching {
+        @Suppress("DEPRECATION")
+        Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
+      }.getOrDefault(true)
+    if (!enabled) return
+    runCatching {
+      val effect = VibrationEffect.createPredefined(effectFor(hapticFeedbackType))
+      if (android.os.Build.VERSION.SDK_INT >= 33) {
+        motor.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+      } else {
+        motor.vibrate(effect)
+      }
     }
   }
 }

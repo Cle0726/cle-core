@@ -54,14 +54,16 @@ class ClassReminders(
     val week = timetable().weekAhead(now.toLocalDate())?.at?.takeIf { it.isAfter(now) }
     val next = listOfNotNull(timetable().nextReminder(now), week).minOrNull()
     if (next == null) {
-      alarms.cancel(intent)
+      runCatching { alarms.cancel(intent) }
       return
     }
     val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    if (alarms.canScheduleExactAlarms()) {
-      alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-    } else {
-      alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    runCatching {
+      if (alarms.canScheduleExactAlarms()) {
+        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      } else {
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+      }
     }
   }
 

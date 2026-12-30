@@ -5,6 +5,7 @@ import ai.openclaw.app.gateway.GatewaySession
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 
@@ -131,4 +132,25 @@ class PinkieRoomsTest {
     assertEquals("1 月 8 日", roomTime(now - 7 * 86_400_000, now, zone))
     assertEquals("", roomTime(0, now, zone))
   }
+
+  @Test
+  fun refreshCoercesNullFieldsAndHandlesBlankOrMalformedPayloads() =
+    runTest {
+      val withNulls =
+        """{"rooms":[{"key":"agent:main:pinkie-phone-1","title":null,"about":null,"state":null,"last":null,"archived":false}]}"""
+      val rooms = PinkieRooms { _, _, _ -> withNulls }
+      rooms.refresh()
+      assertEquals(RoomSupport.Yes, rooms.support.value)
+      assertEquals(1, rooms.rooms.value.size)
+      assertEquals("", rooms.rooms.value.single().title)
+      assertEquals("idle", rooms.rooms.value.single().state)
+
+      val blank = PinkieRooms { _, _, _ -> "" }
+      blank.refresh()
+      assertEquals(RoomSupport.Yes, blank.support.value)
+      assertTrue(blank.rooms.value.isEmpty())
+
+      val broken = PinkieRooms { _, _, _ -> "not-json" }
+      assertTrue(runCatching { broken.refresh() }.exceptionOrNull() is PinkieException)
+    }
 }

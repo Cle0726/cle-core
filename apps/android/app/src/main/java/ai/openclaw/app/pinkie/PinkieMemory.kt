@@ -168,7 +168,11 @@ class PinkieMemory(
     val playbooks: List<PhonePlaybook> = emptyList(),
   )
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private var epoch = 0L
   private var hostGeneration = 0L
   private val _profile = MutableStateFlow<DesktopProfile?>(null)
