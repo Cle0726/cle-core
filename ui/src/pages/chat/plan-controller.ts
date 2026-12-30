@@ -9,7 +9,16 @@
  * adds no DOM observer/CSS and no `window.__*` globals of its own. Cross-module
  * consumers can reach the pure helpers through `window.Pinkie.enginesSync.plan`.
  */
+import { areUiSessionKeysEquivalent } from "../../lib/sessions/session-key.ts";
 import { isPlanGatewayEvent, type PlanData } from "./plan-helpers.ts";
+
+function sameSessionKey(a: string, b: string): boolean {
+  return a === b || areUiSessionKeysEquivalent(a, b);
+}
+
+function canonicalPlanSessionKey(key: string): string {
+  return key.trim() === "main" ? "agent:main:main" : key;
+}
 
 export type PlanRequest = <T = unknown>(
   method: string,
@@ -93,14 +102,14 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     again = false;
     try {
       const result = await options.request<{ plan?: PlanData } | null>("pinkie.plan.get", {
-        sessionKey: key,
+        sessionKey: canonicalPlanSessionKey(key),
       });
       // Ignore stale responses after a session switch or teardown.
       if (
         pending === request &&
         !disposed &&
-        key === currentKey &&
-        key === options.getSessionKey() &&
+        sameSessionKey(key, currentKey) &&
+        sameSessionKey(key, options.getSessionKey()) &&
         isHostConnected()
       ) {
         plan = result?.plan ?? null;
@@ -126,7 +135,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     if (!isPlanGatewayEvent(event)) {
       return;
     }
-    if (event.sessionKey && event.sessionKey !== currentKey) {
+    if (event.sessionKey && !sameSessionKey(event.sessionKey, currentKey)) {
       return;
     }
     if (pending) {
@@ -137,7 +146,8 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   };
 
   const handleSessionChange = (sessionKey: string): void => {
-    if (sessionKey === currentKey) {
+    if (sameSessionKey(sessionKey, currentKey)) {
+      currentKey = sessionKey;
       return;
     }
     currentKey = sessionKey;

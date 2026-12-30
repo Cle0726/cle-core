@@ -7,6 +7,7 @@ import { normalizeRoleForGrouping } from "../../../lib/chat/message-normalizer.t
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
 import "./process-status-pill.ts";
 import "./process-thinking-box.ts";
+import { pinkieChildRunIsActive } from "../chat-timeline-rows.ts";
 import {
   pinkieProcessOpen,
   pinkieTimelineMore,
@@ -14,7 +15,6 @@ import {
   pinkieTimelineToggle,
   pinkieTimelineView,
 } from "../chat-timeline-view.ts";
-import { pinkieChildRunIsActive } from "../chat-timeline-rows.ts";
 import {
   pinkieSplitTimelineMessage,
   type TimelineItem,
@@ -54,6 +54,62 @@ type TimelineRowItem = TimelineItem & {
 
 function flag(value: unknown): string {
   return value ? "1" : "0";
+}
+
+function collectToolCallIdsFromMessage(message: unknown, out: Set<string>): void {
+  if (!message || typeof message !== "object") {
+    return;
+  }
+  const record = message as Record<string, unknown>;
+  for (const field of ["toolCallId", "tool_call_id", "callId"]) {
+    const value = record[field];
+    if (typeof value === "string" && value.trim()) {
+      out.add(value.trim());
+    }
+  }
+  if (!Array.isArray(record.content)) {
+    return;
+  }
+  for (const part of record.content) {
+    if (!part || typeof part !== "object") {
+      continue;
+    }
+    const item = part as Record<string, unknown>;
+    const type = String(item.type ?? "").toLowerCase();
+    for (const field of ["callId", "toolCallId", "tool_call_id"]) {
+      const value = item[field];
+      if (typeof value === "string" && value.trim()) {
+        out.add(value.trim());
+      }
+    }
+    if (
+      (type === "tool_call" ||
+        type === "toolcall" ||
+        type === "tool_use" ||
+        type === "tool_result" ||
+        type === "toolresult") &&
+      typeof item.id === "string" &&
+      item.id.trim()
+    ) {
+      out.add(item.id.trim());
+    }
+  }
+}
+
+function processToolCallIds(card: TimelineProcessCard): string {
+  const ids = new Set<string>();
+  for (const key of Object.keys(card.processToolAnchors ?? {})) {
+    const trimmed = key.trim();
+    if (trimmed) {
+      ids.add(trimmed);
+    }
+  }
+  for (const row of card.processRows ?? []) {
+    for (const entry of row.messages ?? []) {
+      collectToolCallIdsFromMessage(entry.message, ids);
+    }
+  }
+  return [...ids].join(" ");
 }
 
 /** A history-only fixture without a pane controller still has projected bursts. */
@@ -244,11 +300,13 @@ function renderProcessCard(
           phrase: processStatusPhrase(state),
           time: state === "oops" ? "" : (ownSnapshot?.statusTime ?? ""),
         };
+  const toolCallIds = processToolCallIds(card);
   return html`<div
     class="chat-group assistant chat-group--process"
     data-pinkie-process=${card.key}
     data-pinkie-row-count=${rowCount}
     data-pinkie-run=${card.processRunId || ""}
+    data-pinkie-tool-calls=${toolCallIds || nothing}
     data-pinkie-prior=${card.processPriorKey || ""}
     data-superseded=${flag(card.processSuperseded)}
   >

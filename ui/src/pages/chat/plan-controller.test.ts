@@ -171,4 +171,28 @@ describe("createPlanController", () => {
     expect(request).not.toHaveBeenCalled();
     expect(controller.getPlan()).toBeNull();
   });
+
+  it("treats bare main and agent:main:main as the same session for RPC and events", async () => {
+    let key = "main";
+    const { controller, request } = makeHarness({ getSessionKey: () => key });
+    await controller.refresh();
+    expect(request).toHaveBeenLastCalledWith("pinkie.plan.get", {
+      sessionKey: "agent:main:main",
+    });
+    expect(controller.getPlan()).not.toBeNull();
+
+    // Gateway events carry canonical agent:main:main while UI holds bare main.
+    controller.handleGatewayEvent({
+      stream: "tool",
+      data: { name: "plan_update" },
+      sessionKey: "agent:main:main",
+    });
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    // Resolving main -> agent:main:main keeps the loaded plan without wiping it.
+    key = "agent:main:main";
+    controller.handleSessionChange(key);
+    expect(controller.getPlan()).not.toBeNull();
+  });
 });

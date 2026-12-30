@@ -91,6 +91,69 @@ describe("placement", () => {
     expect(host.querySelector(".pk-plan")).toBeNull();
   });
 
+  it("mounts on the outer assistant group rather than inside a nested process timeline step", () => {
+    const host = document.createElement("div");
+    host.className = "chat-thread-inner";
+    host.innerHTML = `
+      <div class="chat-group assistant chat-group--process" id="outer-turn" data-pinkie-run="run-9">
+        <div class="chat-group-messages">
+          <details class="pinkie-process" open>
+            <div class="pinkie-process__rows">
+              <div class="chat-group assistant chat-group--timeline-step" id="inner-step">
+                <div class="chat-group-messages">
+                  <div data-message-id="msg:call-nested">tool</div>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>`;
+    document.body.append(host);
+    const dom = createPlanCardDom();
+
+    // Even when toolCallId matches inside .pinkie-process__rows, mount on #outer-turn before .pinkie-process.
+    dom.paint(host, plan(["in_progress"], { toolCallId: "call-nested" }), NOW);
+    const card = dom.card()!;
+    expect(card.parentElement?.parentElement?.id).toBe("outer-turn");
+    expect(card.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
+
+    // Fresh fallback with unknown toolCallId also picks #outer-turn, never #inner-step.
+    dom.reset();
+    dom.paint(host, plan(["pending"]), NOW);
+    expect(dom.card()!.parentElement?.parentElement?.id).toBe("outer-turn");
+  });
+
+  it("places older plans on collapsed process cards via data-pinkie-tool-calls and data-pinkie-run", () => {
+    const host = document.createElement("div");
+    host.className = "chat-thread-inner";
+    host.innerHTML = `
+      <div class="chat-group assistant chat-group--process" id="hist-turn"
+           data-pinkie-run="run-old" data-pinkie-tool-calls="call-a call-plan-old">
+        <div class="chat-group-messages">
+          <details class="pinkie-process"></details>
+        </div>
+      </div>
+      <div class="chat-group assistant" id="later-turn">
+        <div class="chat-group-messages"><div data-message-id="msg:final">done</div></div>
+      </div>`;
+    document.body.append(host);
+    const dom = createPlanCardDom();
+
+    // Collapsed history card (>1 hour old) still anchors by data-pinkie-tool-calls.
+    dom.paint(
+      host,
+      plan(["completed"], { toolCallId: "call-plan-old", updatedAt: NOW - 3_600_000 }),
+      NOW,
+    );
+    expect(dom.card()!.parentElement?.parentElement?.id).toBe("hist-turn");
+    expect(dom.card()!.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
+
+    // Falls back to data-pinkie-run when toolCallId is absent.
+    dom.reset();
+    dom.paint(host, plan(["completed"], { runId: "run-old", updatedAt: NOW - 3_600_000 }), NOW);
+    expect(dom.card()!.parentElement?.parentElement?.id).toBe("hist-turn");
+  });
+
   it("re-attaches when a render replaced the group, and removes the card for an empty plan", () => {
     const host = thread();
     const dom = createPlanCardDom();
