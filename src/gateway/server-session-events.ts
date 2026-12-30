@@ -3,6 +3,7 @@
 import { asPositiveSafeInteger } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { deriveSessionTotalTokens, normalizeUsage } from "../agents/usage.js";
 import { getRuntimeConfig } from "../config/io.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import type { SessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
@@ -51,6 +52,25 @@ function readMessageSenderIsOwner(message: unknown): boolean | undefined {
   }
   const value = (openclaw as Record<string, unknown>).senderIsOwner;
   return typeof value === "boolean" ? value : undefined;
+}
+
+function resolveLiveMessageTotalTokens(message: unknown): number | undefined {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return undefined;
+  }
+  const record = message as Record<string, unknown>;
+  if (record.role !== "assistant") {
+    return undefined;
+  }
+  const usageRaw =
+    record.usage && typeof record.usage === "object" && !Array.isArray(record.usage)
+      ? (record.usage as Parameters<typeof normalizeUsage>[0])
+      : undefined;
+  const usage = normalizeUsage(usageRaw);
+  const totalTokens = deriveSessionTotalTokens({ usage });
+  return typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0
+    ? totalTokens
+    : undefined;
 }
 
 function resolveSessionMessageBroadcastKeys(sessionKey: string, agentId?: string): string[] {
@@ -192,18 +212,33 @@ async function handleTranscriptUpdateBroadcast(
     agentId: visibleAgentId,
     transcriptUsageMaxBytes: 64 * 1024,
   });
-  const activeRunState = sessionRow
+  const liveMessageTotalTokens = resolveLiveMessageTotalTokens(update.message);
+  // During an active run, sessions.json still holds the previous turn's fresh
+  // totalTokens; overlay the newly written assistant message's real context
+  // tokens so both session.message and suppressed-step sessions.changed carry
+  // up-to-date meter figures instead of regressing to the previous turn.
+  const effectiveSessionRow =
+    sessionRow && liveMessageTotalTokens !== undefined
+      ? {
+          ...sessionRow,
+          totalTokens: liveMessageTotalTokens,
+          totalTokensFresh: true,
+        }
+      : sessionRow;
+  const activeRunState = effectiveSessionRow
     ? resolveVisibleActiveSessionRunState({
         context: params,
         requestedKey: sessionKey,
-        canonicalKey: sessionRow.key,
-        sessionId: sessionRow.sessionId,
-        ...(sessionRow.key === "global" && visibleAgentId ? { agentId: visibleAgentId } : {}),
+        canonicalKey: effectiveSessionRow.key,
+        sessionId: effectiveSessionRow.sessionId,
+        ...(effectiveSessionRow.key === "global" && visibleAgentId
+          ? { agentId: visibleAgentId }
+          : {}),
         defaultAgentId: normalizeAgentId(resolveDefaultAgentId(getRuntimeConfig())),
       })
     : null;
   const sessionSnapshot = buildGatewaySessionSnapshot({
-    sessionRow,
+    sessionRow: effectiveSessionRow,
     agentId: visibleAgentId,
     includeSession: true,
     hasActiveRun: activeRunState?.active,
