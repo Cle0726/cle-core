@@ -157,6 +157,16 @@ struct HomeView: View {
         .onChange(of: self.connected) { _, isConnected in
             if isConnected { self.preferPhoneChat = false }
         }
+        .onChange(of: self.covered) { _, isCovered in
+            if isCovered {
+                dismissPinkieKeyboard()
+            } else if self.connected {
+                self.preferPhoneChat = false
+            }
+        }
+        .onChange(of: self.deck.tab) { dismissPinkieKeyboard() }
+        .onChange(of: self.sheet != nil) { _, open in if open { dismissPinkieKeyboard() } }
+        .onChange(of: self.model.front.isOpen) { _, open in if open { dismissPinkieKeyboard() } }
         // If the paired computer stays offline on launch, switch to standalone phone chat instead of spinning forever.
         .task(id: self.model.computerId != nil && self.model.chat == nil && !self.connected && !self.preferPhoneChat) {
             guard self.model.computerId != nil, self.model.chat == nil, !self.connected, !self.preferPhoneChat else { return }
@@ -177,7 +187,10 @@ struct HomeView: View {
         .sheet(item: self.$sheet) { sheet in
             switch sheet {
             case .chats:
-                ChatsSheet(model: self.model, directMode: self.directMode, onComputers: {
+                ChatsSheet(model: self.model, directMode: self.directMode, onUseComputer: {
+                    self.preferPhoneChat = false
+                    self.sheet = nil
+                }, onComputers: {
                     self.sheet = nil
                     self.onComputers()
                 }) { self.sheet = nil }.presentationDetents([.medium, .large])
@@ -318,8 +331,8 @@ struct HomeView: View {
                 timetable: self.timetable.timetable,
                 member: self.model.membership,
                 onPlans: { self.plans = $0 },
-                onSchedule: { self.timetable.shown = true },
-                onComputers: { self.preferPhoneChat = false; self.onComputers() })
+                onSchedule: { dismissPinkieKeyboard(); self.timetable.shown = true },
+                onComputers: { dismissPinkieKeyboard(); self.onComputers() })
         } else if let chat = self.model.chat {
             RoomPage(room: self.model.roomHere == nil ? nil : chat.sessionKey, onBack: { self.model.leaveRoom() }) {
                 ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = $0 }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
@@ -538,6 +551,7 @@ private struct ChatsSheet: View {
 
     let model: PinkieModel
     var directMode = false
+    var onUseComputer: () -> Void = {}
     var onComputers: () -> Void = {}
     let onClose: () -> Void
     /// What was known when the sheet opened; a refresh shows next time, so rows never move under a finger.
@@ -590,6 +604,10 @@ private struct ChatsSheet: View {
             .font(.footnote)
             .foregroundStyle(Glass.inkSoft)
             .frame(maxWidth: .infinity, alignment: .leading)
+        if self.model.connection == .on {
+            Button(action: self.onUseComputer) { Text("切回电脑对话").frame(maxWidth: .infinity) }
+                .buttonStyle(MainPill())
+        }
         Button {
             self.model.directChat.reset()
             self.onClose()

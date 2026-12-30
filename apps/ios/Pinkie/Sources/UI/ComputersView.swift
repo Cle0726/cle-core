@@ -125,11 +125,21 @@ struct ComputersView: View {
             }
         } else if online {
             let busy = self.doing.busy
+            if self.selected == computer.id, self.doing.code == PinkieProblem.hostIdentityChanged.code {
+                Button { self.retrustAndConnect(computer) } label: {
+                    PillFace(text: "重新信任并连接", busy: busy).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MainPill(working: busy))
+                .disabled(busy)
+            }
             Button { self.connect(computer) } label: {
                 PillFace(text: self.doing.problem == nil ? "连接" : "重试", busy: busy).frame(maxWidth: .infinity)
             }
             .buttonStyle(QuietPill(working: busy))
             .disabled(busy)
+        } else {
+            Text("请确认电脑端 Super Pinkie 已打开并登录同一账号。").font(.footnote).foregroundStyle(Glass.inkSoft)
+            Button { self.reload += 1 } label: { Text("刷新状态").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
         }
     }
 
@@ -150,7 +160,16 @@ struct ComputersView: View {
                 }
             }
             .frame(minHeight: 52)
-            if self.selected == computer.id { Problem(text: self.doing.problem) }
+            if self.selected == computer.id {
+                Problem(text: self.doing.problem)
+                if online, self.doing.code == PinkieProblem.hostIdentityChanged.code {
+                    Button("重新信任并连接") { self.retrustAndConnect(computer) }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Glass.accent)
+                        .padding(.bottom, Glass.Space.s)
+                        .disabled(self.doing.busy)
+                }
+            }
         }
         .padding(.leading, 36)
         .padding(.trailing, Glass.Space.m)
@@ -160,6 +179,15 @@ struct ComputersView: View {
     private func connect(_ computer: PinkieDevice) {
         self.selected = computer.id
         self.doing.run {
+            try await self.model.connect(computer)
+            self.onClose?()
+        }
+    }
+
+    private func retrustAndConnect(_ computer: PinkieDevice) {
+        self.selected = computer.id
+        self.doing.run {
+            self.model.resetHostTrust(computer.id)
             try await self.model.connect(computer)
             self.onClose?()
         }

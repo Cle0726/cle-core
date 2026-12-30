@@ -27,6 +27,7 @@ struct RibbonDock<Content: View>: View {
     @Binding var folded: Bool
     let touch: RibbonDrag
     let ongoing: Bool
+    var keyboardUp = false
     let onSchedule: () -> Void
     @ViewBuilder let composer: () -> Content
     @Environment(\.accessibilityReduceMotion) private var still
@@ -48,7 +49,9 @@ struct RibbonDock<Content: View>: View {
                 state = self.progress(value.translation.height)
             }
             .onEnded { value in
-                self.folded = RibbonDrag.settle(progress: self.progress(value.translation.height), velocity: value.velocity.height)
+                let next = RibbonDrag.settle(progress: self.progress(value.translation.height), velocity: value.velocity.height)
+                if !next, self.keyboardUp { dismissPinkieKeyboard() }
+                self.folded = next
             }
     }
 
@@ -75,10 +78,14 @@ struct RibbonDock<Content: View>: View {
                 .allowsHitTesting(amount < 0.5)
                 .accessibilityHidden(amount >= 0.5)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { next in
+            if abs(self.width - next) >= 1 { self.width = next }
+        }
         .sensoryFeedback(.selection, trigger: self.folded)
         .sensoryFeedback(.selection, trigger: self.deck.tab)
-        .animation(self.still || follow != nil ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: amount)
+        // Skip spring layout interpolation while the keyboard is up so multiline TextField resizing
+        // inside safeAreaInset never deadlocks against spring padding frames.
+        .animation(self.still || follow != nil || self.keyboardUp ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: amount)
     }
 
     private func capsule(open: CGFloat, amount: CGFloat) -> some View {
@@ -104,7 +111,10 @@ struct RibbonDock<Content: View>: View {
         .glass(.capsule)
         .overlay {
             if closed {
-                Button { self.folded = false } label: { Color.clear.contentShape(.circle) }
+                Button {
+                    if self.keyboardUp { dismissPinkieKeyboard() }
+                    self.folded = false
+                } label: { Color.clear.contentShape(.circle) }
                     .accessibilityLabel("展开工具栏")
                     .accessibilityHint("向下拖动收起，向上拖动展开")
             }

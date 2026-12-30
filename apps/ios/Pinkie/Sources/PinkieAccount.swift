@@ -15,6 +15,9 @@ struct PinkieProblem: LocalizedError, Equatable {
     static let unavailable = PinkieProblem(text: "官方服务暂时不可用，请稍后再试。")
     static let signInFirst = PinkieProblem(text: "请先登录。", signedOut: true)
     static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，Pinkie 正在运行。")
+    static let hostIdentityChanged = PinkieProblem(
+        text: "这台电脑的安全身份已变更（如重装或更换了电脑端），请点「重新信任并连接」。",
+        code: "E2E_IDENTITY_MISMATCH")
 }
 
 /// One turn sent to the official model directly from the phone.
@@ -624,6 +627,10 @@ struct PinkieAccountAPI: Sendable {
                 if let token = answer.bootstrapToken, !token.isEmpty { return token }
                 throw PinkieProblem.offline
             }
+        } catch let e2e as PinkieE2EError where e2e == .identityMismatch {
+            throw PinkieProblem.hostIdentityChanged
+        } catch let problem as PinkieProblem {
+            throw problem
         } catch {
             try Task.checkCancellation()
             throw PinkieProblem.offline
