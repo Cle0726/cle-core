@@ -29,7 +29,14 @@ final class PinkieFlowTests: XCTestCase {
 
     private func see(_ text: String, _ seconds: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let found = self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
-        let there = found.waitForExistence(timeout: seconds)
+        let deadline = Date().addingTimeInterval(seconds)
+        var there = found.waitForExistence(timeout: min(seconds, 8))
+        while !there, Date() < deadline {
+            self.dismissSavePassword(0)
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { break }
+            there = found.waitForExistence(timeout: min(left, 8))
+        }
         if !there { self.shot("failed") }
         XCTAssertTrue(there, "没等到：\(text)", file: file, line: line)
         return found
@@ -79,13 +86,23 @@ final class PinkieFlowTests: XCTestCase {
     }
 
     private func dismissSavePassword(_ seconds: TimeInterval = 5) {
-        // The offer can belong to the system rather than to the app.
+        // System prompts (notifications, Save Password) can stack on top of each other and belong to SpringBoard.
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let later = NSPredicate(format: "label == 'Not Now' OR label == '以后'")
-        let button = self.app.buttons.matching(later).firstMatch
-        if button.waitForExistence(timeout: seconds), button.isHittable { return button.tap() }
-        let outside = system.buttons.matching(later).firstMatch
-        if outside.exists { outside.tap() }
+        let prompts = NSPredicate(format: "label == 'Not Now' OR label == '以后' OR label == 'Allow' OR label == '允许'")
+        for attempt in 0..<3 {
+            let wait: TimeInterval = attempt == 0 ? seconds : 1
+            let button = self.app.buttons.matching(prompts).firstMatch
+            if button.waitForExistence(timeout: wait), button.isHittable {
+                button.tap()
+                continue
+            }
+            let outside = system.buttons.matching(prompts).firstMatch
+            if outside.waitForExistence(timeout: attempt == 0 ? min(wait, 2) : 0.5) {
+                outside.tap()
+                continue
+            }
+            break
+        }
     }
 
     /// Where the computer has side chats, the menu sits at the foot of their list.
@@ -108,8 +125,7 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("兑换码")
         self.shot("7-plans")
         let code = self.app.textFields["输入兑换码"]
-        code.tap()
-        code.typeText("not-a-code\n")
+        self.focusAndType(code, "not-a-code\n")
         _ = self.see("兑换码不对")
         self.shot("8-wrong-code")
         self.app.buttons["返回"].tap()
@@ -165,11 +181,20 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("我回来了", 90)
     }
 
+    private func focusAndType(_ box: XCUIElement, _ text: String) {
+        box.tap()
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+            self.dismissSavePassword(1)
+            box.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5)).tap()
+            _ = self.app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        box.typeText(text)
+    }
+
     private func type(_ field: String, _ text: String) {
         let box = self.app.textFields[field]
         XCTAssertTrue(box.waitForExistence(timeout: 30), "没有输入框：\(field)")
-        box.tap()
-        box.typeText(text)
+        self.focusAndType(box, text)
     }
 
     /// Taps at the end of what is there, so deleting takes all of it.
@@ -184,6 +209,7 @@ final class PinkieFlowTests: XCTestCase {
         let door = self.app.buttons["注册"]
         guard door.waitForExistence(timeout: 10) else { return }
         door.tap()
+        Thread.sleep(forTimeInterval: 1)
         self.type("邮箱", "taken@example.com")
         self.type("邀请码", "PINKIE-TEST")
         self.shot("9-signup-email")
@@ -191,12 +217,17 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("没收到？")
         self.type("验证码", "zzzzzz")
         let secret = self.app.secureTextFields["密码"]
+        XCTAssertTrue(secret.waitForExistence(timeout: 15), "没有密码输入框")
         secret.tap()
         // iOS may offer to make the password up.
         let own = self.app.buttons.matching(NSPredicate(format: "label == 'Choose My Own Password' OR label == '选取我自己的密码'")).firstMatch
         if own.waitForExistence(timeout: 3) {
             own.tap()
             secret.tap()
+        }
+        if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+            secret.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5)).tap()
+            _ = self.app.keyboards.firstMatch.waitForExistence(timeout: 5)
         }
         secret.typeText("e2e-password")
         // With the keyboard up the button must still be there.
@@ -236,11 +267,9 @@ final class PinkieFlowTests: XCTestCase {
         let name = self.app.textFields["账号或邮箱"]
         if name.waitForExistence(timeout: 20) {
             Thread.sleep(forTimeInterval: 3)
-            name.tap()
-            name.typeText("studio")
+            self.focusAndType(name, "studio")
             let password = self.app.secureTextFields["密码"]
-            password.tap()
-            password.typeText("e2e-password\n")
+            self.focusAndType(password, "e2e-password\n")
             self.dismissSavePassword(5)
         }
         _ = self.see("电脑在线", 90)
@@ -346,8 +375,7 @@ final class PinkieFlowTests: XCTestCase {
             if pinned, !self.softTap("新增记忆") { break }
             let field = self.app.textFields["记什么"].exists ? self.app.textFields["记什么"] : self.app.textViews["记什么"]
             guard field.waitForExistence(timeout: 20) else { break }
-            field.tap()
-            field.typeText(words)
+            self.focusAndType(field, words)
             if pinned {
                 let pin = self.app.switches["置顶优先参考"]
                 if pin.exists { pin.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
@@ -401,8 +429,7 @@ final class PinkieFlowTests: XCTestCase {
         XCTAssertTrue(self.app.buttons["保存"].waitForExistence(timeout: 30), "编辑卡没打开")
         let field = self.app.textFields["什么事"].exists ? self.app.textFields["什么事"] : self.app.textViews["什么事"]
         XCTAssertTrue(field.waitForExistence(timeout: 30), "没有输入框")
-        field.tap()
-        field.typeText(title)
+        self.focusAndType(field, title)
         if let day { self.tapWhenThere(day) }
         self.tapWhenThere("保存")
         XCTAssertTrue(self.app.buttons["保存"].waitForNonExistence(timeout: 30), "编辑卡没关上")
@@ -458,10 +485,8 @@ final class PinkieFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         self.shot("0-signin")
         self.signUpTour()
-        name.tap()
-        name.typeText("studio")
-        password.tap()
-        password.typeText("e2e-password\n")
+        self.focusAndType(name, "studio")
+        self.focusAndType(password, "e2e-password\n")
         self.dismissSavePassword(5)
         _ = self.see("电脑在线", 90)
         self.dismissSavePassword(2)

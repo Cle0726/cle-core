@@ -73,6 +73,7 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans: GrowFrom?
     @State private var profile: GrowFrom?
+    @State private var giftLetter: GiftLetterItem?
     @State private var menu = false
     @State private var todos: TodosAt?
     /// Asked for from a reminder card: it opens once the card has left.
@@ -196,6 +197,7 @@ struct HomeView: View {
             }
         }
         .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, profile: self.$profile, onComputers: self.onComputers))
+        .modifier(GiftLetters(model: self.model, eligible: self.watching && !self.timetable.shown, letter: self.$giftLetter))
         .onChange(of: self.model.computerId) { self.postbox = Postbox() }
         .sheet(item: self.$card, onDismiss: {
             if let asked = self.askedTodos {
@@ -242,6 +244,7 @@ struct HomeView: View {
         self.takeOnOpen = false
         self.plans = nil
         self.profile = nil
+        self.giftLetter = nil
         self.menu = false
         self.todos = nil
         self.post = nil

@@ -15,6 +15,7 @@ import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
 import android.Manifest
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -166,6 +167,7 @@ internal fun HomeScreen(
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
   val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && post == null && profileAt == null && plans == null && !fullScreen && tab == HomeTab.CHAT
+  GiftLetters(app.pinkie, member, eligible = watching && !typing && !expanded && approvals.isEmpty())
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {
@@ -536,10 +538,15 @@ private suspend fun quietlyAny(block: suspend () -> Unit) {
 internal suspend fun quietly(block: suspend () -> Unit) {
   try {
     block()
-  } catch (_: PinkieException) {
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: PinkieException) {
     // Shown elsewhere or retried by the caller.
+    runCatching { Log.d("PinkieHome", "quietly ignored PinkieException: ${e.message}") }
   } catch (_: IllegalStateException) {
     // Not connected right now.
+  } catch (e: Exception) {
+    runCatching { Log.w("PinkieHome", "quietly ignored ${e.javaClass.simpleName}: ${e.message}") }
   }
 }
 

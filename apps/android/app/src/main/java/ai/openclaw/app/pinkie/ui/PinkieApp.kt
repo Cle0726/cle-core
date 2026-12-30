@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.gateway.GatewayRegistryEntryKind
 import ai.openclaw.app.pinkie.PinkieException
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -43,7 +45,7 @@ fun PinkieApp(viewModel: MainViewModel) {
   }
 
   // Alarms are gone after the app was force-stopped; opening it brings them back.
-  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { app.classReminders.run() } }
+  LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { app.classReminders.run() } } }
 
   val taps = remember { Taps() }
   val letter = remember { LetterFlight() }
@@ -55,7 +57,7 @@ fun PinkieApp(viewModel: MainViewModel) {
           LaunchedEffect(Unit) {
             app.roomDrafts.clear()
             app.selectPhone(null)
-            app.todoReminders.schedule()
+            runCatching { app.todoReminders.schedule() }
             app.pinkieShare.pending.value
               ?.let(app.pinkieShare::consume)
             app.directChat.clear()
@@ -90,8 +92,8 @@ fun PinkieApp(viewModel: MainViewModel) {
           val local = remember(activeSession?.username, host, connection.isConnected) { app.selectPhone(host?.takeIf { connection.isConnected }) }
           LaunchedEffect(local, connection.isConnected, host) {
             withContext(Dispatchers.IO) {
-              app.todoReminders.run()
-              local.briefing.schedule()
+              runCatching { app.todoReminders.run() }
+              runCatching { local.briefing.schedule() }
               val computer = host ?: return@withContext
               if (!connection.isConnected) return@withContext
               val runtime = app.ensureRuntime()
@@ -178,11 +180,16 @@ internal class Action(
     scope.launch {
       try {
         block()
+      } catch (err: CancellationException) {
+        throw err
       } catch (err: PinkieException) {
         problem = err.message
       } catch (_: IllegalStateException) {
         // The connection dropped between the tap and the request.
         problem = "电脑没有连上，请稍后再试。"
+      } catch (err: Exception) {
+        runCatching { Log.w("PinkieApp", "action failed: ${err.javaClass.simpleName}: ${err.message}") }
+        problem = "操作没有完成，请稍后再试。"
       } finally {
         busy = false
       }

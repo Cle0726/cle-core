@@ -271,6 +271,7 @@ struct SignInView: View {
     private func row(_ label: String, _ target: Target, height: CGFloat = 48, trailing: AnyView? = nil, @ViewBuilder input: () -> some View) -> some View {
         HStack(spacing: 14) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).accessibilityHidden(true)
+                .onTapGesture { self.typing = target }
             input()
                 .font(.body)
                 .foregroundStyle(Glass.ink)
@@ -281,9 +282,8 @@ struct SignInView: View {
             if let trailing { trailing }
         }
         .frame(minHeight: height)
-        .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold.opacity(0.55)).frame(height: 1) }
-        .contentShape(.rect)
-        .onTapGesture { self.typing = target }
+        .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold.opacity(0.55)).frame(height: 1).allowsHitTesting(false) }
+        .background(Color.clear.contentShape(.rect).onTapGesture { self.typing = target })
     }
 
     private var mainTitle: String {

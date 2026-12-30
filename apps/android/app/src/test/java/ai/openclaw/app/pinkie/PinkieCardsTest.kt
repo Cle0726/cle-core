@@ -177,4 +177,23 @@ class PinkieCardsTest {
       cards.syncTimetable(table)
       assertEquals(3, asked.size)
     }
+
+  @Test
+  fun refreshCoercesNullDefaultsAndWrapsMalformedJsonInPinkieException() =
+    runTest {
+      val withNulls =
+        """{"cards":[{"id":"q1","kind":"ask","title":null,"body":"选一个","options":[{"label":"A","description":null}],"action":null,"session":null,"state":"waiting"}]}"""
+      val cards = PinkieCards { _, _, _ -> withNulls }
+      cards.refresh()
+      val card = cards.waiting.value.single()
+      assertEquals("", card.title)
+      assertEquals("", card.options.single().description)
+
+      val blank = PinkieCards { _, _, _ -> "" }
+      blank.refresh()
+      assertTrue(blank.waiting.value.isEmpty())
+
+      val broken = PinkieCards { _, _, _ -> "not-json" }
+      assertTrue(runCatching { broken.refresh() }.exceptionOrNull() is PinkieException)
+    }
 }

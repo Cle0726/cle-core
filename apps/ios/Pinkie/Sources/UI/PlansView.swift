@@ -67,12 +67,201 @@ struct UsageNotice: View {
     }
 }
 
+/// The animated counter and the bar share one value. No timer or permanent display link.
+private struct ResetMeter: View, Animatable {
+    var amount: Double
+    nonisolated var animatableData: Double {
+        get { self.amount }
+        set { self.amount = newValue }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("本周已用").font(.song(14))
+            Text("\(Int(self.amount.rounded()))%").font(.cormorant(28)).frame(width: 64)
+            Rectangle().fill(ResetLetter.edge.opacity(0.35))
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(ResetLetter.accent).scaleEffect(x: CGFloat(self.amount / 100), y: 1, anchor: .leading)
+                }.frame(height: 3)
+        }
+        .foregroundStyle(ResetLetter.accent)
+    }
+}
+
+private struct ResetEmblem: View {
+    let size: CGFloat
+    var body: some View {
+        Image("ResetCard").resizable().scaledToFit().frame(width: self.size, height: self.size)
+            .colorMultiply(Glass.both(0xFBF8F1, 0xF1E8DD)).clipShape(Circle()).accessibilityHidden(true)
+    }
+}
+
+private struct ResetLetter: View {
+    static let edge = Glass.both(0xB49468, 0xB49468)
+    static let accent = Glass.both(0x822744, 0xEFABC0)
+    let title: String
+    let used: Int
+    let pending: Bool
+    var gift: PinkieGift?
+    let dismiss: (Bool) -> Void
+    let apply: @MainActor () async throws -> Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var doing = Doing()
+    @State private var arrived = false
+    @State private var turning = false
+    @State private var scale: CGFloat = 1
+    @State private var done = false
+    private var full: Bool { self.used == 0 && !self.pending }
+    private var primary: String {
+        if self.done { return "知道了" }
+        if self.doing.busy { return "正在恢复…" }
+        if self.full { return "开心收下" }
+        if self.pending { return "核实结果" }
+        return self.gift == nil ? "确认重置" : "立即使用 · 恢复本周额度"
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.38).ignoresSafeArea().onTapGesture { self.close() }
+            ViewThatFits(in: .vertical) {
+                self.content.fixedSize(horizontal: false, vertical: true)
+                ScrollView { self.content }
+            }
+            .frame(maxWidth: 406)
+            .background(Glass.both(0xFBF8F1, 0x241C1F))
+            .overlay { Rectangle().strokeBorder(Self.edge).padding(5).allowsHitTesting(false) }
+            .border(Self.edge)
+            .padding(20)
+            .opacity(self.arrived ? 1 : 0)
+            .scaleEffect(self.arrived ? 1 : 0.97)
+            .onAppear { withAnimation(self.reduced ? nil : .easeOut(duration: 0.37)) { self.arrived = true } }
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { self.close() }
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 15) {
+            if let gift, !self.done {
+                Text(verbatim: "来自 " + gift.sender).font(.song(13)).foregroundStyle(Self.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ResetEmblem(size: 96)
+                .rotationEffect(.degrees(self.turning ? -360 : 0)).scaleEffect(self.scale).accessibilityHidden(true)
+            Text(verbatim: self.done ? "本周额度已满血回满" : self.title)
+                .font(.song(23)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if self.done {
+                Text("怀表拨回了起点。碧琪陪你，慢慢把想做的事做完。").font(.song(16))
+            } else {
+                Text(verbatim: self.gift?.message ?? "只清零本周用量，不改变档位、到期日和下次自然重置时间。")
+                    .font(.song(16)).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading)
+                if self.pending || self.full {
+                    Text(self.pending ? "只核实上次的结果，不会再次清零。" : "本周额度还是满的，先替你收进卡包，用完随时一键重置！")
+                        .font(.song(15)).foregroundStyle(Self.accent)
+                }
+                Divider()
+                ResetMeter(amount: self.turning ? 0 : Double(min(max(self.used, 0), 100)))
+            }
+            if let error = self.doing.problem { Text(verbatim: error).font(.song(14)).foregroundStyle(Self.accent) }
+            Button(action: self.confirm) {
+                Text(self.primary).font(.song(16)).foregroundStyle(Glass.both(0xFFFDF7, 0xFFFDF7))
+                    .padding(.horizontal, 22).padding(.vertical, 12).background(Glass.both(0x822744, 0x822744), in: .capsule)
+            }
+            if !self.done && !self.full {
+                Button(action: self.close) {
+                    Text(self.gift == nil ? "取消" : "先收进卡包").font(.song(15))
+                        .padding(.horizontal, 22).padding(.vertical, 11).overlay { Capsule().stroke(Self.edge) }
+                }
+            }
+        }
+        .buttonStyle(.plain).disabled(self.doing.busy)
+        .foregroundStyle(Glass.both(0x2C2321, 0xF1E8DD)).padding(26)
+    }
+
+    private func close() {
+        if !self.doing.busy { self.dismiss(self.done) }
+    }
+
+    private func confirm() {
+        if self.done || self.full { self.close(); return }
+        self.doing.run {
+            guard try await self.apply() else { self.dismiss(false); return }
+            if !self.reduced {
+                withAnimation(.timingCurve(0.35, 0.04, 0.22, 1, duration: 1.2)) { self.turning = true }
+                try await Task.sleep(for: .milliseconds(560))
+                withAnimation(.easeOut(duration: 0.24)) { self.scale = 1.16 }
+                try await Task.sleep(for: .milliseconds(240))
+                withAnimation(.easeIn(duration: 0.13)) { self.scale = 0.87 }
+                try await Task.sleep(for: .milliseconds(130))
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.58)) { self.scale = 1 }
+                try await Task.sleep(for: .milliseconds(450))
+            }
+            withAnimation(self.reduced ? nil : .easeOut(duration: 0.22)) { self.done = true }
+        }
+    }
+}
+
+struct GiftLetterItem: Identifiable {
+    let gift: PinkieGift
+    let owner: PinkieSession
+    let used: Int
+    var id: String { self.gift.id }
+}
+
+struct GiftLetters: ViewModifier {
+    let model: PinkieModel
+    let eligible: Bool
+    @Binding var letter: GiftLetterItem?
+
+    func body(content: Content) -> some View {
+        let unread = self.eligible && self.letter == nil ? self.model.membership?.gifts?.first(where: \.unread) : nil
+        content
+            .allowsHitTesting(self.letter == nil)
+            .accessibilityHidden(self.letter != nil)
+            .overlay {
+                if let item = self.letter, item.owner == self.model.session {
+                    ResetLetter(title: item.gift.title, used: item.used, pending: item.gift.pending == true, gift: item.gift) { used in
+                        self.letter = nil
+                        if !used {
+                            Task {
+                                guard self.model.session == item.owner else { return }
+                                _ = try? await self.model.ackGift(item.id, dismiss: true)
+                            }
+                        }
+                    } apply: {
+                        guard self.model.session == item.owner else { return false }
+                        try await self.model.useGift(item.id)
+                        return self.model.session == item.owner && self.model.membership?.giftId == item.id
+                    }
+                    .id(item.id)
+                }
+            }
+            .onChange(of: self.model.session) { _, _ in self.letter = nil }
+            .task(id: unread?.id) {
+                guard let unread, let owner = self.model.session, let member = self.model.membership else { return }
+                guard (try? await self.model.ackGift(unread.id)) == true, self.model.session == owner,
+                      !Task.isCancelled, self.letter == nil else { return }
+                self.letter = GiftLetterItem(gift: unread, owner: owner, used: member.usedPercent)
+            }
+    }
+}
+
 /// The membership page: the card, the four tiers as tickets, and the code at the foot. Nothing is sold
 /// here: a tier is opened with a code. As on Android.
 struct PlansView: View {
     let model: PinkieModel
     let pull: PagePull
     let onClose: @MainActor () -> Void
+    private struct ResetPrompt: Identifiable {
+        let id = UUID()
+        let code: String
+        let owner: PinkieSession
+        let preview: PinkieCodePreview
+    }
+
+    @State private var prompt: ResetPrompt?
+    @State private var letter: GiftLetterItem?
+    @FocusState private var typing: Bool
     @State private var code = ""
     @State private var note: String?
     @State private var reading = true
@@ -111,12 +300,53 @@ struct PlansView: View {
             await self.model.refreshMembership()
             self.reading = false
         }
+        .allowsHitTesting(self.prompt == nil)
+        .accessibilityHidden(self.prompt != nil)
+        .overlay {
+            if let item = self.prompt, self.model.session == item.owner {
+                ResetLetter(title: "周额度重置卡", used: item.preview.usedPercent, pending: item.preview.pending == true) { _ in
+                    self.prompt = nil
+                } apply: {
+                    try await self.applyCode(item.code, owner: item.owner)
+                    return self.model.session == item.owner && self.model.membership?.resetApplied == true
+                }
+                .id(item.id)
+            }
+        }
+        .onChange(of: self.model.session) { _, _ in self.prompt = nil }
+        .modifier(GiftLetters(model: self.model, eligible: self.prompt == nil && !self.doing.busy && !self.typing, letter: self.$letter))
     }
 
     @ViewBuilder private var tiers: some View {
         if let member = self.model.membership {
             MembershipCard(member: member)
                 .padding(.bottom, Glass.Space.m)
+            if let gifts = member.gifts, !gifts.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("碧琪送你的重置卡（\(gifts.count) 张）").font(.song(16)).foregroundStyle(ResetLetter.accent)
+                    ForEach(gifts) { gift in
+                        Button {
+                            guard let owner = self.model.session else { return }
+                            self.typing = false
+                            self.letter = GiftLetterItem(gift: gift, owner: owner, used: member.usedPercent)
+                            if gift.unread { Task { _ = try? await self.model.ackGift(gift.id) } }
+                        } label: {
+                            HStack(spacing: 10) {
+                                ResetEmblem(size: 42)
+                                Text(verbatim: (gift.pending == true ? "核实结果 · " : "") + gift.title)
+                                    .font(.song(15)).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).disabled(self.doing.busy)
+                    }
+                }
+                .padding(Glass.Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .letterPaper()
+                .padding(.bottom, Glass.Space.xs)
+            }
             ForEach(Array(member.plans.enumerated()), id: \.element.id) { at, plan in
                 PlanTicket(plan: plan, current: plan.id == member.plan, earlier: at > 0 ? member.plans[at - 1].models : [])
             }
@@ -152,6 +382,7 @@ struct PlansView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit(self.redeem)
+                .focused(self.$typing)
                 .tint(Glass.accent)
                 .padding(Glass.Space.m)
                 .accessibilityLabel("输入兑换码")
@@ -172,12 +403,33 @@ struct PlansView: View {
 
     private func redeem() {
         let typed = self.code.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.note = typed.isEmpty ? "请填写兑换码" : nil
-        guard !typed.isEmpty else { return }
+        self.note = typed.isEmpty ? "请填写兑换码。" : nil
+        guard !typed.isEmpty, let owner = self.model.session else { return }
+        self.typing = false
         self.doing.run {
-            try await self.model.redeem(typed)
-            self.code = ""
-            self.note = "已开通 \(self.model.membership?.name ?? "")"
+            let preview = try await self.model.previewCode(typed)
+            guard owner == self.model.session else { return }
+            if let preview, preview.kind == .weeklyReset {
+                if preview.alreadyFull, preview.pending != true {
+                    self.note = "本周额度尚未使用，无需重置，卡未消耗。"
+                } else {
+                    self.prompt = ResetPrompt(code: typed, owner: owner, preview: preview)
+                }
+                return
+            }
+            try await self.applyCode(typed, owner: owner)
+        }
+    }
+
+    private func applyCode(_ typed: String, owner: PinkieSession) async throws {
+        guard owner == self.model.session else { return }
+        try await self.model.redeem(typed)
+        guard owner == self.model.session else { return }
+        self.code = ""
+        if self.model.membership?.resetApplied == true {
+            self.note = "本周额度已恢复。"
+        } else {
+            self.note = "已开通 \(self.model.membership?.name ?? "")。"
         }
     }
 }

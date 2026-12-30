@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,7 +74,11 @@ class PinkieCards(
     val enabled: Boolean = false,
   )
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
   private val timetableJson = Json { encodeDefaults = true }
   private val _waiting = MutableStateFlow<List<PinkieCard>>(emptyList())
   val waiting: StateFlow<List<PinkieCard>> = _waiting.asStateFlow()
@@ -95,9 +100,15 @@ class PinkieCards(
   internal var filterNotice: (PinkieCard) -> PinkieCard? = { it }
 
   suspend fun refresh() {
+    val payload = call("pinkie.cards.list", "{}").ifBlank { "{}" }
+    val listed =
+      try {
+        json.decodeFromString<Listed>(payload)
+      } catch (_: SerializationException) {
+        throw PinkieException("电脑返回的卡片格式不完整。")
+      }
     _waiting.value =
-      json
-        .decodeFromString<Listed>(call("pinkie.cards.list", "{}"))
+      listed
         .cards
         .filter { it.isWaiting && it.id !in answered }
         .mapNotNull { if (it.isNotice) filterNotice(it) else it }

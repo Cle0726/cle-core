@@ -14,7 +14,10 @@ import ai.openclaw.app.pinkie.PocketTurn
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
+import ai.openclaw.app.ui.chat.buildChatTimeline
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -416,4 +419,36 @@ class PinkieHomeTest {
     assertEquals("整理评分表", turnTitle(listOf(asked), since = 101_000L))
     assertEquals(null, turnTitle(listOf(asked), since = 400_000L))
   }
+
+  @Test
+  fun chatTimelineRowKeysStayUniqueWhenHistoryHasBlankOrDuplicateIdempotencyKeys() {
+    val messages =
+      listOf(
+        ChatMessage("u1", "user", listOf(ChatMessageContent(text = "hi")), 1L, idempotencyKey = ""),
+        ChatMessage("a1", "assistant", listOf(ChatMessageContent(text = "hello")), 2L),
+        ChatMessage("u2", "user", listOf(ChatMessageContent(text = "again")), 3L, idempotencyKey = ""),
+        ChatMessage("a2", "assistant", listOf(ChatMessageContent(text = "hello2")), 4L),
+        ChatMessage("u3", "user", listOf(ChatMessageContent(text = "dup1")), 5L, idempotencyKey = "same-key"),
+        ChatMessage("a3", "assistant", listOf(ChatMessageContent(text = "ans1")), 6L),
+        ChatMessage("u4", "user", listOf(ChatMessageContent(text = "dup2")), 7L, idempotencyKey = "same-key"),
+        ChatMessage("a4", "assistant", listOf(ChatMessageContent(text = "ans2")), 8L),
+      )
+    val timeline =
+      buildChatTimeline(
+        messages = messages,
+        pendingRunCount = 1,
+        pendingToolCalls = emptyList(),
+        streamingAssistantText = "streaming",
+      )
+    val keys = chatTimelineRowKeys(timeline)
+    assertEquals(timeline.items.size, keys.size)
+    assertEquals(keys.size, keys.toSet().size)
+  }
+
+  @Test
+  fun quietlySwallowsUnexpectedExceptionsWithoutCrashing() =
+    runTest {
+      quietly { throw SerializationException("bad payload") }
+      quietly { throw SecurityException("restricted") }
+    }
 }

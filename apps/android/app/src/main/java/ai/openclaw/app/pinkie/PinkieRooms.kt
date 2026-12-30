@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -43,7 +44,11 @@ class PinkieRooms(
     const val TIMEOUT_MS = 20_000L
   }
 
-  private val json = Json { ignoreUnknownKeys = true }
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      coerceInputValues = true
+    }
 
   @Serializable
   private data class Listed(
@@ -105,7 +110,7 @@ class PinkieRooms(
           if (about.isNotBlank()) put("about", about.trim())
         },
       )
-    val room = json.decodeFromString<One>(answer).room ?: throw PinkieException("没有建成，请再试一次。")
+    val room = decode<One>(answer).room ?: throw PinkieException("没有建成，请再试一次。")
     put(room)
     return room
   }
@@ -147,7 +152,7 @@ class PinkieRooms(
           if (title != null) put("title", title)
         },
       )
-    json.decodeFromString<One>(answer).room?.let(::put)
+    decode<One>(answer).room?.let(::put)
   }
 
   private fun put(room: PinkieRoom) {
@@ -158,8 +163,15 @@ class PinkieRooms(
   private suspend fun list(archived: Boolean): List<PinkieRoom> {
     val params = buildJsonObject { if (archived) put("archived", true) }
     val answer = request("pinkie.rooms.list", params.toString(), TIMEOUT_MS)
-    return json.decodeFromString<Listed>(answer).rooms.filter { it.archived == archived }
+    return decode<Listed>(answer).rooms.filter { it.archived == archived }
   }
+
+  private inline fun <reified T> decode(raw: String): T =
+    try {
+      json.decodeFromString(raw.ifBlank { "{}" })
+    } catch (_: SerializationException) {
+      throw PinkieException("电脑返回的子聊天格式不完整。")
+    }
 
   private suspend fun send(
     method: String,
