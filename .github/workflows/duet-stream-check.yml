@@ -1,0 +1,33 @@
+name: stream lag temporary check
+
+# 临时分支用：核对流式回复的分段渲染和整段渲染是否一致。只读，不发版。
+on:
+  push:
+    branches:
+      - duet/stream-lag-check
+
+permissions:
+  contents: read
+
+jobs:
+  equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.20.0"
+          package-manager-cache: false
+      - run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Streaming equivalence and related tests
+        run: |
+          cd ui && pnpm exec vitest run --config vitest.config.ts \
+            src/components/markdown-stream-cache.equivalence.test.ts \
+            src/components/markdown-stream-cache.test.ts \
+            src/pages/chat/streaming-blocks.test.ts 2>&1 | tail -250
