@@ -93,6 +93,24 @@ struct PinkieGiftAck: Decodable, Sendable {
     }
 }
 
+struct PinkiePaymentMethod: Codable, Equatable, Sendable {
+    let name: String
+    let qr: String
+
+    private enum CodingKeys: String, CodingKey { case name, qr }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try fields.decode(String.self, forKey: .name).trimmingCharacters(in: .whitespacesAndNewlines)
+        let qr = try fields.decode(String.self, forKey: .qr)
+        guard !name.isEmpty, qr.utf8.count <= 500_000,
+              qr.range(of: #"\Adata:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}\z"#, options: .regularExpression) != nil
+        else { throw DecodingError.dataCorruptedError(forKey: .qr, in: fields, debugDescription: "Invalid payment method") }
+        self.name = String(name.prefix(20))
+        self.qr = qr
+    }
+}
+
 /// The account's tier and this week's use of it. Tiers are opened with codes, never bought here.
 struct PinkieMembership: Codable, Equatable, Sendable {
     var plan: String
@@ -103,13 +121,37 @@ struct PinkieMembership: Codable, Equatable, Sendable {
     var plans: [PinkiePlan]
     var resetApplied: Bool?
     var gifts: [PinkieGift]?
+    var payment: [PinkiePaymentMethod] = []
     var giftId: String?
     var redeemedKind: String?
 
     enum CodingKeys: String, CodingKey {
-        case plan, name, plans, gifts, resetApplied = "reset_applied"
+        case plan, name, plans, gifts, payment, resetApplied = "reset_applied"
         case giftId = "gift_id", redeemedKind = "redeemed_kind"
         case usedPercent = "used_percent", resetsAt = "resets_at", expiresAt = "expires_at"
+    }
+}
+
+extension PinkieMembership {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.plan = try fields.decode(String.self, forKey: .plan)
+        self.name = try fields.decode(String.self, forKey: .name)
+        self.usedPercent = try fields.decode(Int.self, forKey: .usedPercent)
+        self.resetsAt = try fields.decodeIfPresent(Int64.self, forKey: .resetsAt)
+        self.expiresAt = try fields.decodeIfPresent(Int64.self, forKey: .expiresAt)
+        self.plans = try fields.decode([PinkiePlan].self, forKey: .plans)
+        self.resetApplied = try fields.decodeIfPresent(Bool.self, forKey: .resetApplied)
+        self.gifts = try fields.decodeIfPresent([PinkieGift].self, forKey: .gifts)
+        self.giftId = try fields.decodeIfPresent(String.self, forKey: .giftId)
+        self.redeemedKind = try fields.decodeIfPresent(String.self, forKey: .redeemedKind)
+        // Decode entries independently: a malformed or legacy payment must not hide valid neighbours.
+        if var items = try? fields.nestedUnkeyedContainer(forKey: .payment) {
+            while !items.isAtEnd, self.payment.count < 4 {
+                guard let entry = try? items.superDecoder() else { break }
+                if let method = try? PinkiePaymentMethod(from: entry) { self.payment.append(method) }
+            }
+        }
     }
 }
 

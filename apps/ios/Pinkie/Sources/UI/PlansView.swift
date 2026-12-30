@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 func usageText(_ usedPercent: Int) -> String { usedPercent >= 100 ? "本周用量已用完" : "本周已用 \(usedPercent)%" }
 
@@ -292,7 +293,12 @@ struct PlansView: View {
                 self.ticket
                     .padding(.horizontal, Glass.Space.l)
                     // The seal hangs a little past the paper's edge when it is pressed in.
-                    .padding(.bottom, Glass.Space.m)
+                    .padding(.bottom, (self.model.membership?.payment.isEmpty == false) ? Glass.Space.xs : Glass.Space.m)
+                if let member = self.model.membership, !member.payment.isEmpty {
+                    SupportCard(methods: member.payment) { self.typing = false }
+                        .padding(.horizontal, Glass.Space.l)
+                        .padding(.bottom, Glass.Space.m)
+                }
             }
         }
         .foregroundStyle(Glass.ink)
@@ -430,6 +436,110 @@ struct PlansView: View {
             self.note = "本周额度已恢复。"
         } else {
             self.note = "已开通 \(self.model.membership?.name ?? "")。"
+        }
+    }
+}
+
+private struct SupportCupcake: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width / 103, y: rect.minY + y * rect.height / 82)
+        }
+        path.move(to: point(26, 45))
+        path.addLine(to: point(32, 71))
+        path.addQuadCurve(to: point(71, 71), control: point(51, 79))
+        path.addLine(to: point(77, 45))
+        for x: CGFloat in [33, 41, 48, 55, 62, 70] {
+            path.move(to: point(x, 50))
+            path.addLine(to: point(51 + (x - 51) * 0.75, 72))
+        }
+        path.move(to: point(32, 42))
+        path.addCurve(to: point(72, 27), control1: point(35, 33), control2: point(60, 40))
+        path.addCurve(to: point(76, 46), control1: point(80, 32), control2: point(85, 42))
+        path.addQuadCurve(to: point(65, 48), control: point(71, 50))
+        path.addQuadCurve(to: point(52, 50), control: point(59, 53))
+        path.addQuadCurve(to: point(38, 49), control: point(45, 54))
+        path.addCurve(to: point(30, 32), control1: point(22, 51), control2: point(18, 38))
+        path.move(to: point(38, 49))
+        path.addCurve(to: point(75, 32), control1: point(46, 43), control2: point(66, 45))
+        path.move(to: point(33, 39))
+        path.addCurve(to: point(40, 22), control1: point(22, 34), control2: point(31, 23))
+        path.move(to: point(39, 36))
+        path.addCurve(to: point(57, 17), control1: point(47, 32), control2: point(84, 31))
+        path.move(to: point(44, 16))
+        path.addCurve(to: point(60, 19), control1: point(21, 33), control2: point(58, 30))
+        path.addEllipse(in: CGRect(origin: point(44, 7), size: CGSize(width: rect.width * 0.12, height: rect.height * 0.15)))
+        path.move(to: point(50, 9))
+        path.addQuadCurve(to: point(59, 2), control: point(52, 3))
+        path.move(to: point(18, 73))
+        path.addQuadCurve(to: point(85, 73), control: point(51, 82))
+        return path
+    }
+}
+
+private struct SupportCard: View {
+    let methods: [PinkiePaymentMethod]
+    let dismissKeyboard: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            StitchLine()
+            Button {
+                self.dismissKeyboard()
+                self.expanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    SupportCupcake().stroke(Glass.accent, lineWidth: 1).frame(width: 36, height: 30).accessibilityHidden(true)
+                    Text("支持碧琪 · 请吃块小蛋糕").font(.song(15)).foregroundStyle(Glass.ink)
+                    Spacer(minLength: 0)
+                    Text(self.expanded ? "收起收款码 ▴" : "展开收款码 ▾").font(.song(12)).foregroundStyle(Glass.accent)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if self.expanded {
+                SupportCodes(methods: self.methods)
+            }
+        }
+        .onChange(of: self.methods) { _, _ in self.expanded = false }
+    }
+}
+
+private struct SupportCodes: View {
+    let methods: [PinkiePaymentMethod]
+    @State private var codes: [(name: String, image: UIImage)] = []
+
+    var body: some View {
+        ScrollView {
+            if !self.codes.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: min(2, self.codes.count)), spacing: 10) {
+                    ForEach(self.codes.indices, id: \.self) { index in
+                        let code = self.codes[index]
+                        VStack(spacing: 4) {
+                            Image(uiImage: code.image).resizable().aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: 136, maxHeight: 136).background(Color.white)
+                                .accessibilityLabel(Text(verbatim: code.name + "收款码"))
+                            Text(verbatim: code.name).font(.song(14)).foregroundStyle(Glass.ink).lineLimit(1)
+                        }
+                    }
+                }
+                Text("扫码可备注注册邮箱或昵称；如需升级会员或重置卡，核实后发兑换码")
+                    .font(.song(12)).foregroundStyle(Glass.inkSoft).multilineTextAlignment(.center)
+                    .padding(.top, 6)
+            }
+        }
+        .frame(maxHeight: 236)
+        .scrollBounceBehavior(.basedOnSize)
+        .task(id: self.methods) {
+            self.codes = self.methods.compactMap { method in
+                guard let payload = method.qr.split(separator: ",", maxSplits: 1).last,
+                      let data = Data(base64Encoded: String(payload)), let image = UIImage(data: data)
+                else { return nil }
+                return (method.name, image)
+            }
         }
     }
 }

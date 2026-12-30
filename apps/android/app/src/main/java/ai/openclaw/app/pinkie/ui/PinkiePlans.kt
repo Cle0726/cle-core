@@ -5,8 +5,11 @@ import ai.openclaw.app.pinkie.PinkieCodePreview
 import ai.openclaw.app.pinkie.PinkieGift
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieMembership
+import ai.openclaw.app.pinkie.PinkiePaymentMethod
 import ai.openclaw.app.pinkie.PinkiePlan
 import ai.openclaw.app.pinkie.PinkieSession
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -49,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,10 +67,16 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -87,7 +98,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -519,6 +532,101 @@ internal fun PlansScreen(
           },
         )
         SealButton(if (action.busy) "稍候" else "兑换", "兑换", !action.busy, onClick = redeem)
+      }
+      if (member != null && member.payment.isNotEmpty()) {
+        SupportCard(member.payment) { keyboard?.hide() }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SupportCupcake(color: Color) {
+  val engraving =
+    remember {
+      PathParser()
+        .parsePathString(
+          "M26 45 32 71Q51 79 71 71L77 45M29 50Q51 58 74 50M33 49 38 72M41 51 44 74M48 53 49 74M55 53 54 74M62 51 59 74M70 49 65 72" +
+            "M32 42C35 33 60 40 72 27 80 32 85 42 76 46Q71 50 65 48 59 53 52 50 45 54 38 49 22 51 23 40 23 36 30 32" +
+            "M38 49C46 43 66 45 75 32M52 50Q71 45 77 36M33 39C22 34 31 23 40 22M39 36C47 32 66 33 66 23 66 20 61 18 57 17" +
+            "M44 16C34 20 35 28 45 28 53 28 62 23 60 19M42 24Q50 23 54 20M50 8C41 5 41 19 50 19S60 5 50 8ZM50 9Q52 3 59 2" +
+            "M18 73Q51 82 85 73M32 68Q51 75 71 68M15 22H25M20 15V30M79 17H89M84 10V24",
+        ).toPath()
+    }
+  Canvas(Modifier.size(34.dp)) {
+    scale(size.width / 103f, pivot = Offset.Zero) { drawPath(engraving, color, style = Stroke(width = 2.6f)) }
+  }
+}
+
+// Keep oversized camera uploads from allocating a full-resolution bitmap on the UI thread.
+private fun supportImage(qr: String): ImageBitmap? {
+  val bytes = Base64.decode(qr.substringAfter(','), Base64.DEFAULT)
+  val options = BitmapFactory.Options()
+  options.inJustDecodeBounds = true
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+  if (options.outWidth <= 0 || options.outHeight <= 0) return null
+  options.inJustDecodeBounds = false
+  options.inSampleSize = 1
+  while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1024) options.inSampleSize *= 2
+  return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+}
+
+@Composable
+private fun SupportCard(
+  methods: List<PinkiePaymentMethod>,
+  dismissKeyboard: () -> Unit,
+) {
+  var expanded by remember(methods) { mutableStateOf(false) }
+  val colors = LocalGlass.current
+  val accent = if (isSystemInDarkTheme()) Color(0xFFEFABC0) else Color(0xFF822744)
+  Column(
+    Modifier
+      .padding(bottom = Space.S)
+      .fillMaxWidth()
+      .letterPaper()
+      .padding(horizontal = Space.S),
+  ) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .clickable(role = Role.Button) {
+          dismissKeyboard()
+          expanded = !expanded
+        }.padding(vertical = Space.S),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      SupportCupcake(accent)
+      Text("支持碧琪 · 请吃块小蛋糕", Modifier.weight(1f), fontFamily = songti, fontSize = 15.sp, color = colors.ink)
+      Text(if (expanded) "收起收款码 ▴" else "展开收款码 ▾", color = accent, fontSize = 12.sp)
+    }
+    if (expanded) {
+      val images by produceState<List<Pair<String, ImageBitmap>>>(emptyList(), methods) {
+        value =
+          withContext(Dispatchers.Default) {
+            methods.mapNotNull { method -> runCatching { supportImage(method.qr) }.getOrNull()?.let { method.name to it } }
+          }
+      }
+      if (images.isNotEmpty()) {
+        Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+          images.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.M, Alignment.CenterHorizontally)) {
+              pair.forEach { (name, bitmap) ->
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
+                  Image(bitmap, name + "收款码", Modifier.size(136.dp).background(Color.White), contentScale = ContentScale.Fit)
+                  Text(name, Modifier.padding(top = 4.dp), fontFamily = songti, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            }
+          }
+          Text(
+            "扫码可备注注册邮箱或昵称；如需升级会员或重置卡，核实后发兑换码",
+            Modifier.fillMaxWidth().padding(bottom = Space.S),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSoft,
+            textAlign = TextAlign.Center,
+          )
+        }
       }
     }
   }
