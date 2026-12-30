@@ -378,4 +378,28 @@ describe("startLaserPointer", () => {
       document.documentElement.removeAttribute("data-laolao-mode");
     }
   });
+
+  it("forwards window.Pinkie.nativeCapture.viewport to the magnifier", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const viewport = vi.fn(async () => "data:image/jpeg;base64,AAAA");
+    win.Pinkie = { domWatch: { poll: vi.fn() }, nativeCapture: { viewport } };
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag === "img") {
+        Object.defineProperty(el, "naturalWidth", { value: 640, configurable: true });
+        Object.defineProperty(el, "naturalHeight", { value: 480, configurable: true });
+        Object.defineProperty(el, "complete", { value: true, configurable: true });
+      }
+      return el;
+    }) as typeof document.createElement);
+    started = startLaserPointer(win);
+    started!.on();
+    started!.setTool("mag");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(viewport).toHaveBeenCalledTimes(1);
+    expect(started!.tool()).toBe("mag");
+  });
 });

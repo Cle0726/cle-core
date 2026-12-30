@@ -28,6 +28,9 @@ type PinkieLike = {
     poll?: (handler: () => void, ms: number) => unknown;
     placeInRail?: (rail: Element, button: Element) => unknown;
   };
+  nativeCapture?: {
+    viewport?: () => Promise<string | null> | string | null;
+  };
 };
 
 type QuietLike = {
@@ -66,6 +69,10 @@ export function startLaserPointer(target: LaserPointerTarget): LaserPointer | nu
     storage: readStorage(target),
     tuning: () => target.PinkieTuning,
     quiet: () => target[QUIET_KEY]?.quiet === true,
+    captureViewport: () => {
+      const fn = target.Pinkie?.nativeCapture?.viewport;
+      return typeof fn === "function" ? fn : null;
+    },
     placeInRail: (rail, button) => {
       const domWatch = target.Pinkie?.domWatch;
       if (typeof domWatch?.placeInRail !== "function") {

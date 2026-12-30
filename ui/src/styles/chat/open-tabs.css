@@ -561,7 +561,7 @@ html[data-work-active]
   :is(
     .pk-env-toggle,
     .pk-env,
-    .pk-whiteboard-entry,
+    .pk-whiteboard-entry:not(.is-in-rail),
     #pinkie-work-panel,
     .pk-metre-board,
     .pinkie-buddy

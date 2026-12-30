@@ -35,6 +35,18 @@ html.laolao-laser-on:not(#_laser) #pinkie-laser-toolbar,
 html.laolao-laser-on:not(#_laser) #pinkie-laser-toolbar * {
   cursor: pointer;
 }
+/* 画笔 / 荧光笔拖动标注时不选中页面文字，也不被内嵌 iframe 吞掉指针事件。 */
+html.laolao-laser-on.laolao-laser-ink:not(#_laser),
+html.laolao-laser-on.laolao-laser-ink:not(#_laser) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+html.laolao-laser-on.laolao-laser-ink:not(#_laser) body {
+  touch-action: none;
+}
+html.laolao-laser-on.laolao-laser-ink:not(#_laser) iframe {
+  pointer-events: none;
+}
 
 #pinkie-laser-canvas {
   position: fixed;

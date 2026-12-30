@@ -241,6 +241,7 @@ const RAIL_ENTRY_ORDER = [
   "pinkie-night-rail-entry",
   "pinkie-laser-rail-entry",
   "laolao-browser-workspace-entry",
+  "pinkie-whiteboard-entry",
   "pinkie-party-entry",
   "pinkie-roundtable-entry",
   "pinkie-power-entry",
