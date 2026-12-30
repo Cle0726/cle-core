@@ -11,7 +11,9 @@ function normalize(parts: string[]): string {
   box.innerHTML = parts.join("");
   return [...box.childNodes]
     .map((node) =>
-      node instanceof Element ? node.outerHTML : (node.textContent ?? "").replace(/\s+/g, " ").trim(),
+      node instanceof Element
+        ? node.outerHTML
+        : (node.textContent ?? "").replace(/\s+/g, " ").trim(),
     )
     .filter(Boolean)
     .join("\n");
@@ -80,7 +82,7 @@ const CASES: Record<string, string> = {
   htmlComment: "前。\n\n<!--\n甲\n\n乙\n-->\n\n后。\n\n",
   htmlPre: "前。\n\n<pre>\n甲\n\n乙\n</pre>\n\n后。\n\n",
   taskList: "- [x] 完成\n- [ ] 未完\n\n后。\n\n",
-  json: "结果：\n\n```json\n{\"a\": 1}\n```\n\n后。\n\n",
+  json: '结果：\n\n```json\n{"a": 1}\n```\n\n后。\n\n',
   autoLang: "结果：\n\n```\nfunction f() { return 1; }\n```\n\n后。\n\n",
   headings: "## 一\n\n内容。\n\n## 二\n\n内容。\n\n",
 };
