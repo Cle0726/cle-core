@@ -4,7 +4,6 @@ import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
-import ai.openclaw.app.ui.chat.buildChatTimeline
 import ai.openclaw.app.pinkie.PhoneScene
 import ai.openclaw.app.pinkie.PhoneTask
 import ai.openclaw.app.pinkie.PhoneTaskProgress
@@ -15,6 +14,7 @@ import ai.openclaw.app.pinkie.PocketTurn
 import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.DayChange
 import ai.openclaw.app.pinkie.timetable.Timetable
+import ai.openclaw.app.ui.chat.buildChatTimeline
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException

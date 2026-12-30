@@ -142,8 +142,9 @@ class PinkieRoomsTest {
       rooms.refresh()
       assertEquals(RoomSupport.Yes, rooms.support.value)
       assertEquals(1, rooms.rooms.value.size)
-      assertEquals("", rooms.rooms.value.single().title)
-      assertEquals("idle", rooms.rooms.value.single().state)
+      val room = rooms.rooms.value.single()
+      assertEquals("", room.title)
+      assertEquals("idle", room.state)
 
       val blank = PinkieRooms { _, _, _ -> "" }
       blank.refresh()

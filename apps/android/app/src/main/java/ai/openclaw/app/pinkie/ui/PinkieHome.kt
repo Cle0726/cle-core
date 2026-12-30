@@ -541,11 +541,11 @@ internal suspend fun quietly(block: suspend () -> Unit) {
     throw e
   } catch (e: PinkieException) {
     // Shown elsewhere or retried by the caller.
-    Log.d("PinkieHome", "quietly ignored PinkieException: ${e.message}")
+    runCatching { Log.d("PinkieHome", "quietly ignored PinkieException: ${e.message}") }
   } catch (_: IllegalStateException) {
     // Not connected right now.
   } catch (e: Exception) {
-    Log.w("PinkieHome", "quietly ignored ${e.javaClass.simpleName}: ${e.message}")
+    runCatching { Log.w("PinkieHome", "quietly ignored ${e.javaClass.simpleName}: ${e.message}") }
   }
 }
 

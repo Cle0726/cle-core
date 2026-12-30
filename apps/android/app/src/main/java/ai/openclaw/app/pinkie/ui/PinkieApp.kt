@@ -188,7 +188,7 @@ internal class Action(
         // The connection dropped between the tap and the request.
         problem = "电脑没有连上，请稍后再试。"
       } catch (err: Exception) {
-        Log.w("PinkieApp", "action failed: ${err.javaClass.simpleName}: ${err.message}")
+        runCatching { Log.w("PinkieApp", "action failed: ${err.javaClass.simpleName}: ${err.message}") }
         problem = "操作没有完成，请稍后再试。"
       } finally {
         busy = false
