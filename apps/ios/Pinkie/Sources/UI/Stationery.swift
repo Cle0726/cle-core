@@ -430,6 +430,87 @@ struct StampChip: View {
     }
 }
 
+/// How much of the week is used, as a ribbon drawn along as far as that, ending in a bow. With no
+/// figure yet the ribbon keeps drawing itself.
+struct RibbonProgress: View {
+    let percent: Int?
+    @State private var drawn: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let wine = (self.percent ?? 0) >= 100 ? Glass.danger : Glass.accent
+        ZStack {
+            RibbonBand().stroke(Glass.gold.opacity(0.55), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            RibbonBand().stroke(wine, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .clipShape(RibbonReach(drawn: self.drawn))
+            RibbonBow().stroke(Glass.gold, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        .frame(height: 24)
+        .onAppear { self.draw() }
+        .onChange(of: self.percent) { _, _ in self.draw() }
+        .accessibilityElement()
+        .accessibilityLabel("本周用量")
+        .accessibilityValue(self.percent.map { "\($0)%" } ?? "")
+        .accessibilityHidden(self.percent == nil)
+    }
+
+    private func draw() {
+        if let percent {
+            let to = CGFloat(min(max(percent, 0), 100)) / 100
+            withAnimation(self.still ? nil : .easeInOut(duration: 0.7).delay(0.14)) { self.drawn = to }
+        } else if self.still {
+            self.drawn = 1
+        } else {
+            self.drawn = 0
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { self.drawn = 1 }
+        }
+    }
+}
+
+// Both drawn on a 230 x 24 strip, stretched to the width there is.
+private func ribbonPoint(_ rect: CGRect, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
+    CGPoint(x: rect.minX + x / 230 * rect.width, y: rect.minY + y / 24 * rect.height)
+}
+
+private struct RibbonBand: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: ribbonPoint(rect, 4, 14))
+        path.addCurve(to: ribbonPoint(rect, 104, 13), control1: ribbonPoint(rect, 40, 5), control2: ribbonPoint(rect, 66, 20))
+        path.addCurve(to: ribbonPoint(rect, 206, 13), control1: ribbonPoint(rect, 142, 6), control2: ribbonPoint(rect, 170, 6))
+        return path
+    }
+}
+
+private struct RibbonBow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: ribbonPoint(rect, 206, 13))
+        path.addCurve(to: ribbonPoint(rect, 223, 12), control1: ribbonPoint(rect, 214, 3), control2: ribbonPoint(rect, 226, 4))
+        path.addCurve(to: ribbonPoint(rect, 206, 13), control1: ribbonPoint(rect, 220, 20), control2: ribbonPoint(rect, 210, 16))
+        path.addCurve(to: ribbonPoint(rect, 215, 22), control1: ribbonPoint(rect, 204, 22), control2: ribbonPoint(rect, 212, 26))
+        path.move(to: ribbonPoint(rect, 206, 13))
+        path.addCurve(to: ribbonPoint(rect, 197, 23), control1: ribbonPoint(rect, 205, 20), control2: ribbonPoint(rect, 201, 23))
+        return path
+    }
+}
+
+/// The part of the strip the ribbon has reached. A sliver shows even at one in a hundred.
+private struct RibbonReach: Shape {
+    var drawn: CGFloat
+
+    var animatableData: CGFloat {
+        get { self.drawn }
+        set { self.drawn = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let reach = self.drawn > 0 ? max(self.drawn * 202, 12) : 0
+        guard reach > 0 else { return Path() }
+        return Path(CGRect(x: rect.minX, y: rect.minY - 4, width: (4 + reach) / 230 * rect.width, height: rect.height + 8))
+    }
+}
+
 /// A page with nothing on it yet: a letter waiting to be written, with one seal to start it.
 struct EmptyLetter<Seal: View>: View {
     let kind: String

@@ -48,30 +48,34 @@ private struct UsageBar: View {
     }
 }
 
-/// What the account menu shows: the tier, this week's usage and the way to the plans page.
-struct MembershipCell: View {
+/// The week's usage in the menu; the way to a bigger tier stands beside it and does not shout.
+struct WeekUsage: View {
     let member: PinkieMembership
     let onUpgrade: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(self.member.name).font(.title2.weight(.semibold))
-                Spacer()
-                Button(action: self.onUpgrade) {
-                    Text("升级").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.onPrimary).padding(.horizontal, 18).padding(.vertical, 8).background(Glass.primary, in: .capsule)
+        let out = self.member.usedPercent >= 100
+        let days = dates(self.member)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Glass.Space.s) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(out ? "本周用量已用完" : "本周用量").font(.song(14, .semibold, relativeTo: .subheadline)).foregroundStyle(Glass.inkSoft)
+                    Text("\(self.member.usedPercent)%").font(.cormorant(46, relativeTo: .largeTitle))
+                        .foregroundStyle(out ? Glass.danger : Glass.accent)
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: self.onUpgrade) {
+                    Text("升级").font(.song(14, .bold, relativeTo: .subheadline)).foregroundStyle(Glass.accent)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 40)
+                        .overlay(Capsule().strokeBorder(Glass.accent.opacity(0.6), lineWidth: 1))
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(Jelly(down: 0.95))
             }
-            HStack(spacing: 8) {
-                Text(usageText(self.member.usedPercent)).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(dates(self.member)).font(.caption).foregroundStyle(Glass.inkSoft)
-            }
-            UsageBar(usedPercent: self.member.usedPercent, track: Glass.edge, fill: Glass.accent)
+            RibbonProgress(percent: self.member.usedPercent)
+            if !days.isEmpty { Text(days).font(.caption).foregroundStyle(Glass.inkSoft) }
         }
-        .padding(16)
-        .cell()
     }
 }
 

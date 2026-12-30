@@ -468,6 +468,7 @@ final class PinkieFlowTests: XCTestCase {
         self.shot("6-menu")
         if member { self.plans(upgrade) }
         self.app.buttons["退出登录"].tap()
+        self.tapWhenThere("确认退出")
         XCTAssertTrue(name.waitForExistence(timeout: 30))
     }
 }
