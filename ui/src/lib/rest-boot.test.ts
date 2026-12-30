@@ -337,6 +337,33 @@ describe("installRest · 自动减负", () => {
     h.events.dispatchEvent(new Event("focus"));
     expect(raf).toHaveBeenCalledTimes(2);
   });
+
+  it("stops the 60fps frame probe after idle when not running and resumes on input or run start", () => {
+    const tuning = { auto: true, level: "standard", setEase: vi.fn() };
+    const h = makeHarness({ PinkieTuning: tuning });
+    const raf = vi.spyOn(h.deps, "requestAnimationFrame");
+    install(h);
+    expect(raf).toHaveBeenCalledTimes(1);
+    h.frame(10);
+    expect(raf).toHaveBeenCalledTimes(2);
+
+    // After 3s of no input while idle at level 0, stop scheduling rAF.
+    h.advance(3_500);
+    h.frame(3_510);
+    expect(raf).toHaveBeenCalledTimes(2);
+
+    // Input resumes probing immediately.
+    h.events.dispatchEvent(new Event("pointerdown"));
+    expect(raf).toHaveBeenCalledTimes(3);
+
+    // Run starting also resumes probing after idle.
+    h.advance(3_500);
+    h.frame(7_010);
+    expect(raf).toHaveBeenCalledTimes(3);
+    root.setAttribute("data-pinkie-running", "");
+    h.runningChanged();
+    expect(raf).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("installRest · Metre quiet + bridge", () => {

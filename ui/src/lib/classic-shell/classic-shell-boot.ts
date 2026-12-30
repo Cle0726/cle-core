@@ -150,8 +150,12 @@ export function installClassicShell(
     });
     const more = nav.querySelector(":scope > .nav-section.nav-section--more > .nav-section__label");
     if (more) {
-      more.classList.add("laolao-classic-more");
-      more.setAttribute("type", "button");
+      if (!more.classList.contains("laolao-classic-more")) {
+        more.classList.add("laolao-classic-more");
+      }
+      if (more.getAttribute("type") !== "button") {
+        more.setAttribute("type", "button");
+      }
     }
     const create = doc.querySelector(".sidebar-session-toolbar .sidebar-new-session");
     if (create && !create.querySelector(".laolao-classic-new-label")) {

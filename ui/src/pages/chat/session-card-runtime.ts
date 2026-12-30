@@ -545,7 +545,10 @@ export function startSessionCards() {
         slot.querySelector<HTMLElement>(".pinkie-fork-action") ||
         slot.appendChild(cardButton("从这里分出去", null, "pinkie-fork-action"));
       bindClick(control, forkFrom(bubble));
-      control.dataset.messageId = bubble.dataset.messageId;
+      const nextMessageId = bubble.dataset.messageId ?? "";
+      if ((control.dataset.messageId ?? "") !== nextMessageId) {
+        control.dataset.messageId = nextMessageId;
+      }
     }
     pane.dispatchEvent(new CustomEvent("pk-chat-turns", { bubbles: true, detail: { key } }));
   }

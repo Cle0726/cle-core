@@ -108,6 +108,185 @@ export function watchTree(
 export interface WatchOptions {
   always?: boolean;
   immediate?: boolean;
+  attributes?: boolean;
+  characterData?: boolean;
+}
+
+interface WatchEntry {
+  selector: string | null | undefined;
+  handler: (nodes: Element[], batch: MutationRecord[]) => void;
+  always: boolean;
+  attributes: boolean;
+  characterData: boolean;
+  pending: MutationRecord[];
+  dirty: boolean;
+  active: boolean;
+}
+
+interface WatchHub {
+  doc: Document;
+  raf: ((cb: () => void) => number) | undefined;
+  isHidden: () => boolean;
+  entries: Set<WatchEntry>;
+  observer: WatchableObserver | null;
+  watchingAttrs: boolean;
+  watchingChar: boolean;
+  rafScheduled: boolean;
+  domReadyBound: boolean;
+}
+
+const watchHubs = new WeakMap<Document, Map<typeof MutationObserver, WatchHub>>();
+
+function getWatchHub(doc: Document, env?: DomWatchEnv): WatchHub {
+  const Ctor = resolveObserverCtor(env);
+  let byCtor = watchHubs.get(doc);
+  if (!byCtor) {
+    byCtor = new Map();
+    watchHubs.set(doc, byCtor);
+  }
+  let hub = byCtor.get(Ctor);
+  if (!hub) {
+    hub = {
+      doc,
+      raf:
+        env?.requestAnimationFrame ??
+        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : undefined),
+      isHidden: resolveIsHidden(env),
+      entries: new Set(),
+      observer: null,
+      watchingAttrs: false,
+      watchingChar: false,
+      rafScheduled: false,
+      domReadyBound: false,
+    };
+    byCtor.set(Ctor, hub);
+  } else if (env) {
+    hub.raf =
+      env.requestAnimationFrame ??
+      (typeof requestAnimationFrame === "function" ? requestAnimationFrame : undefined);
+    hub.isHidden = resolveIsHidden(env);
+  }
+  return hub;
+}
+
+function flushWatchHub(hub: WatchHub): void {
+  hub.rafScheduled = false;
+  if (hub.entries.size === 0) {
+    return;
+  }
+  const snapshot = Array.from(hub.entries);
+  const queryCache = new Map<string, Element[]>();
+  for (const entry of snapshot) {
+    if (!entry.active || !entry.dirty) {
+      continue;
+    }
+    const batch = entry.pending;
+    entry.pending = [];
+    entry.dirty = false;
+    let nodes: Element[] | null = null;
+    if (typeof entry.selector === "string" && entry.selector) {
+      let cached = queryCache.get(entry.selector);
+      if (!cached) {
+        cached = Array.from(hub.doc.querySelectorAll(entry.selector));
+        queryCache.set(entry.selector, cached);
+      }
+      nodes = cached;
+    }
+    if (!nodes || nodes.length > 0 || entry.always) {
+      entry.handler(nodes ? nodes.slice() : [], batch);
+    }
+  }
+}
+
+function scheduleWatchHub(hub: WatchHub): void {
+  if (hub.rafScheduled || hub.entries.size === 0) {
+    return;
+  }
+  hub.rafScheduled = true;
+  if (typeof hub.raf === "function" && !hub.isHidden()) {
+    hub.raf(() => flushWatchHub(hub));
+  } else {
+    Promise.resolve().then(() => flushWatchHub(hub));
+  }
+}
+
+function syncWatchHubObserver(hub: WatchHub, env?: DomWatchEnv): void {
+  if (hub.entries.size === 0) {
+    if (hub.observer) {
+      hub.observer.disconnect();
+      hub.observer = null;
+    }
+    hub.watchingAttrs = false;
+    hub.watchingChar = false;
+    return;
+  }
+  let needAttrs = false;
+  let needChar = false;
+  for (const entry of hub.entries) {
+    if (entry.attributes) {
+      needAttrs = true;
+    }
+    if (entry.characterData) {
+      needChar = true;
+    }
+  }
+  const start = (): void => {
+    if (hub.entries.size === 0 || !hub.doc.documentElement) {
+      return;
+    }
+    if (!hub.observer) {
+      hub.observer = createObserver((records) => {
+        if (hub.entries.size === 0) {
+          return;
+        }
+        let anyDirty = false;
+        for (const entry of hub.entries) {
+          if (!entry.active) {
+            continue;
+          }
+          for (const record of records) {
+            if (
+              !record.type ||
+              record.type === "childList" ||
+              (record.type === "attributes" && entry.attributes) ||
+              (record.type === "characterData" && entry.characterData)
+            ) {
+              entry.pending.push(record);
+              entry.dirty = true;
+              anyDirty = true;
+            }
+          }
+        }
+        if (anyDirty) {
+          scheduleWatchHub(hub);
+        }
+      }, env);
+    } else if (hub.watchingAttrs === needAttrs && hub.watchingChar === needChar) {
+      return;
+    } else {
+      hub.observer.disconnect();
+    }
+    hub.watchingAttrs = needAttrs;
+    hub.watchingChar = needChar;
+    hub.observer.watch(hub.doc.documentElement, {
+      childList: true,
+      attributes: needAttrs,
+      characterData: needChar,
+    });
+  };
+  if (hub.doc.documentElement) {
+    start();
+  } else if (!hub.domReadyBound) {
+    hub.domReadyBound = true;
+    hub.doc.addEventListener(
+      "DOMContentLoaded",
+      () => {
+        hub.domReadyBound = false;
+        syncWatchHubObserver(hub, env);
+      },
+      { once: true },
+    );
+  }
 }
 
 export function watch(
@@ -117,73 +296,34 @@ export function watch(
   env?: DomWatchEnv,
 ): WatchHandle {
   const doc = resolveDoc(env);
-  const raf =
-    env?.requestAnimationFrame ??
-    (typeof requestAnimationFrame === "function" ? requestAnimationFrame : undefined);
-  const isHidden = resolveIsHidden(env);
-
-  let pendingRecords: MutationRecord[] = [];
-  let rafScheduled = false;
-  let active = true;
-
-  function flush(): void {
-    rafScheduled = false;
-    if (!active) {
-      return;
-    }
-    const batch = pendingRecords;
-    pendingRecords = [];
-    const nodes = typeof selector === "string" && selector ? doc.querySelectorAll(selector) : null;
-    if (!nodes || nodes.length > 0 || options.always) {
-      handler(nodes ? Array.from(nodes) : [], batch);
-    }
-  }
-
-  function schedule(): void {
-    if (rafScheduled || !active) {
-      return;
-    }
-    rafScheduled = true;
-    if (typeof raf === "function" && !isHidden()) {
-      raf(flush);
-    } else {
-      Promise.resolve().then(flush);
-    }
-  }
-
-  const observer = createObserver((records) => {
-    for (const record of records) {
-      pendingRecords.push(record);
-    }
-    schedule();
-  }, env);
-
-  function start(): void {
-    if (!active || !doc.documentElement) {
-      return;
-    }
-    observer.watch(doc.documentElement, {
-      childList: true,
-      attributes: true,
-      characterData: true,
-    });
-  }
-
-  if (doc.documentElement) {
-    start();
-  } else {
-    doc.addEventListener("DOMContentLoaded", start, { once: true });
-  }
+  const hub = getWatchHub(doc, env);
+  const entry: WatchEntry = {
+    selector,
+    handler,
+    always: Boolean(options.always),
+    attributes: options.attributes !== false,
+    characterData: options.characterData !== false,
+    pending: [],
+    dirty: Boolean(options.immediate),
+    active: true,
+  };
+  hub.entries.add(entry);
+  syncWatchHubObserver(hub, env);
 
   if (options.immediate) {
-    schedule();
+    scheduleWatchHub(hub);
   }
 
   return {
     disconnect() {
-      active = false;
-      pendingRecords = [];
-      observer.disconnect();
+      if (!entry.active) {
+        return;
+      }
+      entry.active = false;
+      entry.dirty = false;
+      entry.pending = [];
+      hub.entries.delete(entry);
+      syncWatchHubObserver(hub, env);
     },
   };
 }

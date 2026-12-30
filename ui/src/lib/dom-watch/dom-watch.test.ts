@@ -239,6 +239,31 @@ describe("watch", () => {
     instances[0]?.trigger([{} as Partial<MutationRecord>]);
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it("shares one observer across multiple watch() callers and narrows options when attributes/characterData are opted out", () => {
+    const { env, instances } = createWatchEnv();
+    const h1 = vi.fn();
+    const h2 = vi.fn();
+    const sub1 = watch(null, h1, { always: true, attributes: false, characterData: false }, env);
+    const sub2 = watch(null, h2, { always: true, attributes: false, characterData: false }, env);
+
+    expect(instances).toHaveLength(1);
+    expect(instances[0]?.observe).toHaveBeenLastCalledWith(document.documentElement, {
+      childList: true,
+      attributes: false,
+      characterData: false,
+      subtree: true,
+    });
+
+    instances[0]?.trigger([{ type: "childList" } as Partial<MutationRecord>]);
+    expect(h1).toHaveBeenCalledTimes(1);
+    expect(h2).toHaveBeenCalledTimes(1);
+
+    sub1.disconnect();
+    expect(instances[0]?.disconnect).not.toHaveBeenCalled();
+    sub2.disconnect();
+    expect(instances[0]?.disconnect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("every / poll", () => {
