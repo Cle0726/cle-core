@@ -42,25 +42,30 @@ struct CardPreview: View {
         .id(self.card.id)
     }
 
+    /// Scrolls only when the choices do not fit: a scroll view holds a tap back to see whether it is a drag, and a busy phone can lose it.
     private func choices(_ options: [PinkieCard.Option]) -> some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ForEach(options, id: \.label) { option in
-                    if option.label != options.first?.label { RowDivider() }
-                    Button {
-                        self.sending = option.label
-                        self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") }
-                    } label: { ChoiceRow(option: option, sending: self.doing.busy && self.sending == option.label) }
-                        .buttonStyle(RowPress())
-                        .poke()
-                }
-            }
+        ViewThatFits(in: .vertical) {
+            self.rows(options)
+            ScrollView { self.rows(options) }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: 240)
         .fixedSize(horizontal: false, vertical: true)
         .cell()
         .clipShape(.rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+    }
+
+    private func rows(_ options: [PinkieCard.Option]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(options, id: \.label) { option in
+                if option.label != options.first?.label { RowDivider() }
+                Button {
+                    self.sending = option.label
+                    self.doing.run { try await self.cards.answer(self.card, picks: [option.label], note: "") }
+                } label: { ChoiceRow(option: option, sending: self.doing.busy && self.sending == option.label) }
+                    .buttonStyle(RowPress())
+                    .poke()
+            }
+        }
     }
 
     private var heading: String {

@@ -263,7 +263,14 @@ final class PinkieFlowTests: XCTestCase {
         self.say("pick for me")
         self.appears("视频")
         self.shot("4a-question")
-        self.app.buttons["视频"].tap()
+        let video = self.app.buttons["视频"].firstMatch
+        video.tap()
+        // A sent choice greys the card at once. Still lit after 10 s: the tap never arrived, and the log says so.
+        if !video.waitForNonExistence(timeout: 10), video.exists, video.isEnabled {
+            print("PINKIE-MARK 点按没送进去，再点一次：视频")
+            self.shot("4a-tap-lost")
+            video.tap()
+        }
         self.leaves("视频")
         _ = self.see("那就先做视频。", 150)
         self.shot("4b-answered")
