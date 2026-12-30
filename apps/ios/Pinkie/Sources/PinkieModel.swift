@@ -88,6 +88,7 @@ final class PinkieModel {
         self.directChat.todos = self.todos
         self.directChat.memories = self.memories
         self.briefing.todos = self.todos
+        self.briefing.memories = self.memories
         self.cards.localBriefing = self.briefing
         self.briefing.onChange = { [weak self] in self?.cards.localStatus($0) }
         self.todos.onChange = { [weak self] in
@@ -145,7 +146,12 @@ final class PinkieModel {
 
     private var membershipVersion = 0
 
-    func refreshMembership() async { try? await self.keepMembership(refresh: true) { try await self.api.membership($0) } }
+    func refreshMembership() async {
+        if let session = self.session {
+            Task { _ = await self.api.discoverUpstreamModels(session) }
+        }
+        try? await self.keepMembership(refresh: true) { try await self.api.membership($0) }
+    }
 
     @discardableResult
     func ackGift(_ id: String, dismiss: Bool = false) async throws -> Bool {
@@ -259,6 +265,35 @@ final class PinkieModel {
 
     // MARK: Computer
 
+    static func isIdentityMismatch(_ error: Error) -> Bool {
+        if let e2e = error as? PinkieE2EError, e2e == .identityMismatch { return true }
+        if let problem = error as? PinkieProblem, problem.code == PinkieProblem.hostIdentityChanged.code { return true }
+        let ns = error as NSError
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? Error, Self.isIdentityMismatch(underlying) { return true }
+        return ns.localizedDescription.contains("identityMismatch")
+    }
+
+    static func classifyConnectError(_ error: Error) -> PinkieProblem {
+        if Self.isIdentityMismatch(error) { return .hostIdentityChanged }
+        if let problem = error as? PinkieProblem { return problem }
+        return .offline
+    }
+
+    static func shouldRefreshAccess(hasAccess: Bool, failures: Int, error: Error) -> Bool {
+        if Self.isIdentityMismatch(error) { return false }
+        if !hasAccess { return true }
+        if error is GatewayConnectAuthError { return true }
+        return failures >= 2
+    }
+
+    /// Explicitly clears the pinned E2E host key and stored device token for one computer when the user
+    /// confirms re-trusting a reinstalled computer. Never called automatically.
+    func resetHostTrust(_ computerId: String) {
+        self.vault.saveHostPin(computerId, idPk: nil)
+        let device = DeviceIdentityStore.loadOrCreate(profile: .primary)
+        DeviceAuthStore.clearToken(deviceId: device.deviceId, role: "operator", gatewayID: self.gatewayID(computerId))
+    }
+
     /// Connects to one of the user's computers. The first time, or when the kept access no longer works
     /// (the computer was reinstalled), fresh access is fetched from the computer itself.
     func connect(_ computer: PinkieDevice) async throws {
@@ -271,21 +306,24 @@ final class PinkieModel {
             self.chat = nil
             self.mainKey = "agent:main:main"
         }
+        await self.gateway.disconnect()
         do {
             if !self.hasAccess(computer.id) { try await self.fetchAccess(session, computer.id) }
             do {
                 try await self.open(session, computer.id)
             } catch {
                 try Task.checkCancellation()
+                if Self.isIdentityMismatch(error) { throw PinkieProblem.hostIdentityChanged }
                 // Never drop the remembered identity key here: a failed connection must not make the phone
-                // trust a new key. A reinstalled computer gets a new id.
+                // trust a new key. A reinstalled computer gets a new id, or explicit user re-trust.
+                await self.gateway.disconnect()
                 try await self.fetchAccess(session, computer.id)
                 try await self.open(session, computer.id)
             }
         } catch {
             self.lost(.off)
             await self.gateway.disconnect()
-            throw (error as? PinkieProblem) ?? PinkieProblem.offline
+            throw Self.classifyConnectError(error)
         }
         self.computerId = computer.id
         self.bindLocal()
@@ -307,16 +345,35 @@ final class PinkieModel {
         self.link?.cancel()
         self.link = Task { [weak self] in
             var wait = 1.0
+            var failures = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
+                    if !self.hasAccess(computer) {
+                        try await self.fetchAccess(session, computer)
+                    }
                     // Returns at once while the socket is healthy.
                     try await self.open(session, computer)
                     wait = 1
+                    failures = 0
                     try await Task.sleep(for: .seconds(2))
                 } catch {
                     if Task.isCancelled { return }
+                    failures += 1
                     self.lost(.connecting)
+                    if Self.isIdentityMismatch(error) {
+                        await self.gateway.disconnect()
+                        try? await Task.sleep(for: .seconds(15))
+                        continue
+                    }
+                    if Self.shouldRefreshAccess(hasAccess: self.hasAccess(computer), failures: failures, error: error) {
+                        await self.gateway.disconnect()
+                        if (try? await self.fetchAccess(session, computer)) != nil {
+                            failures = 0
+                            wait = 1
+                            continue
+                        }
+                    }
                     try? await Task.sleep(for: .seconds(wait))
                     wait = min(8, wait * 1.7)
                 }

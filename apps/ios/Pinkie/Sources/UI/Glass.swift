@@ -338,22 +338,41 @@ struct Problem: View {
     }
 }
 
+/// Dismisses the active software keyboard from any SwiftUI screen.
+@MainActor
+func dismissPinkieKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
 /// One action at a time, with its failure in words the user can act on.
 @MainActor
 @Observable
 final class Doing {
     private(set) var busy = false
     private(set) var problem: String?
+    private(set) var code: String?
 
     /// A problem belongs to the step it happened on.
-    func clear() { self.problem = nil }
+    func clear() {
+        self.problem = nil
+        self.code = nil
+    }
 
     func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard !self.busy else { return }
         self.busy = true
         self.problem = nil
+        self.code = nil
         Task {
-            do { try await work() } catch is CancellationError {} catch { self.problem = (error as? PinkieProblem)?.text ?? "没有完成，请再试一次。" }
+            do {
+                try await work()
+            } catch is CancellationError {
+            } catch let issue as PinkieProblem {
+                self.problem = issue.text
+                self.code = issue.code
+            } catch {
+                self.problem = "没有完成，请再试一次。"
+            }
             self.busy = false
         }
     }

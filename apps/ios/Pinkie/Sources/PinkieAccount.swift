@@ -15,6 +15,9 @@ struct PinkieProblem: LocalizedError, Equatable {
     static let unavailable = PinkieProblem(text: "官方服务暂时不可用，请稍后再试。")
     static let signInFirst = PinkieProblem(text: "请先登录。", signedOut: true)
     static let offline = PinkieProblem(text: "没有连上电脑，请确认电脑开着，Pinkie 正在运行。")
+    static let hostIdentityChanged = PinkieProblem(
+        text: "这台电脑的安全身份已变更（如重装或更换了电脑端），请点「重新信任并连接」。",
+        code: "E2E_IDENTITY_MISMATCH")
 }
 
 /// One turn sent to the official model directly from the phone.
@@ -200,10 +203,21 @@ struct PinkieAccountAPI: Sendable {
     private static let streamTimeout: TimeInterval = 45
     private static let primaryNetworkRetries = 1
     private static let maxConsecutiveNetworkDrops = 4
+    private static let modelCacheTTL: TimeInterval = 600
+    private static let nonChatModelTokens: [String] = [
+        "embedding", "rerank", "whisper", "tts", "dall-e", "imagen", "flux",
+        "veo", "sora", "kling", "video", "image", "audio", "speech",
+        "transcribe", "moderation", "midjourney", "seedream", "seedance",
+        "wanx", "vidu", "cogview", "jimeng", "recraft", "ideogram", "sdxl",
+    ]
+    private static let lightModelTokens: [String] = [
+        "flash", "mini", "fast", "lite", "nano", "haiku", "turbo", "air", "spark",
+    ]
 
     let base: URL
     private let session: URLSession
     private let retryDelayNs: UInt64
+    private let modelCache = UpstreamModelCache()
 
     private static func defaultSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -363,7 +377,56 @@ struct PinkieAccountAPI: Sendable {
         case emptyReply
     }
 
-    /// Multi-turn streaming chat with the official phone lightweight chain, reconnecting on drops and degrading on errors.
+    /// Ranks live upstream `/v1/models` IDs for phone automation & chat: filters out media/utility models,
+    /// prioritizes live lightweight models first, then falls back to any remaining live chat models on the user's quota.
+    static func rankUpstreamModels(_ discovered: [String], preferred: [String] = PinkieAccountAPI.phoneLightModels) -> [String] {
+        var unique: [String] = []
+        var seen: Set<String> = []
+        for raw in discovered {
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, seen.insert(id).inserted else { continue }
+            let lower = id.lowercased()
+            if Self.nonChatModelTokens.contains(where: { lower.contains($0) }) { continue }
+            unique.append(id)
+        }
+        guard !unique.isEmpty else { return preferred }
+        let liveSet = Set(unique)
+        var ordered: [String] = []
+        var used: Set<String> = []
+        for model in preferred where liveSet.contains(model) && used.insert(model).inserted {
+            ordered.append(model)
+        }
+        for model in unique where Self.lightModelTokens.contains(where: { model.lowercased().contains($0) }) && used.insert(model).inserted {
+            ordered.append(model)
+        }
+        for model in unique where used.insert(model).inserted {
+            ordered.append(model)
+        }
+        return ordered
+    }
+
+    /// Queries the upstream `/v1/models` catalog using the user's own official model key (billed to their account quota).
+    func discoverUpstreamModels(_ session: PinkieSession, force: Bool = false) async -> [String] {
+        let keyTag = String(session.modelKey.prefix(12))
+        if !force, let cached = self.modelCache.get(keyTag: keyTag, ttl: Self.modelCacheTTL) {
+            return cached
+        }
+        struct ModelsReply: Decodable {
+            struct Entry: Decodable { var id: String }
+            var data: [Entry]?
+        }
+        let headers = ["Authorization": "Bearer \(session.modelKey)"]
+        guard let (status, data) = try? await self.call("/v1/models", method: "GET", headers: headers, timeout: 10),
+              (200..<300).contains(status),
+              let reply = try? JSONDecoder().decode(ModelsReply.self, from: data) else {
+            return []
+        }
+        let ids = (reply.data ?? []).map(\.id)
+        if !ids.isEmpty { self.modelCache.set(keyTag: keyTag, models: ids) }
+        return ids
+    }
+
+    /// Multi-turn streaming chat with the official phone model chain, dynamically falling back to live upstream `/v1/models`.
     func chatStream(
         _ session: PinkieSession,
         messages: [DirectChatTurn],
@@ -372,9 +435,19 @@ struct PinkieAccountAPI: Sendable {
     ) async throws -> String {
         var lastError: PinkieProblem?
         var consecutiveNetworkDrops = 0
+        let keyTag = String(session.modelKey.prefix(12))
+        let cached = self.modelCache.get(keyTag: keyTag, ttl: Self.modelCacheTTL) ?? []
+        let hadCached = !cached.isEmpty
+        var queue = hadCached ? Self.rankUpstreamModels(cached) : Self.phoneLightModels
+        var discoveredOnce = false
+        var tried: Set<String> = []
+        var index = 0
 
-        for (index, model) in Self.phoneLightModels.enumerated() {
-            let maxModelTries = index == 0 ? 1 + Self.primaryNetworkRetries : 1
+        while index < queue.count {
+            let model = queue[index]
+            index += 1
+            guard tried.insert(model).inserted else { continue }
+            let maxModelTries = index == 1 ? 1 + Self.primaryNetworkRetries : 1
             var modelTry = 0
             while modelTry < maxModelTries {
                 modelTry += 1
@@ -405,6 +478,14 @@ struct PinkieAccountAPI: Sendable {
                     if backoff > 0 {
                         try await Task.sleep(nanoseconds: backoff)
                     }
+                }
+            }
+            if index == queue.count, !discoveredOnce, consecutiveNetworkDrops == 0 {
+                discoveredOnce = true
+                let live = await self.discoverUpstreamModels(session, force: hadCached)
+                let ranked = Self.rankUpstreamModels(live)
+                for extra in ranked where !tried.contains(extra) && !queue.contains(extra) {
+                    queue.append(extra)
                 }
             }
         }
@@ -546,6 +627,10 @@ struct PinkieAccountAPI: Sendable {
                 if let token = answer.bootstrapToken, !token.isEmpty { return token }
                 throw PinkieProblem.offline
             }
+        } catch let e2e as PinkieE2EError where e2e == .identityMismatch {
+            throw PinkieProblem.hostIdentityChanged
+        } catch let problem as PinkieProblem {
+            throw problem
         } catch {
             try Task.checkCancellation()
             throw PinkieProblem.offline
@@ -635,4 +720,26 @@ private struct ServiceFailure: Decodable {
 /// Credentials ride in headers, so a redirect must never carry them to another place.
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest _: URLRequest) async -> URLRequest? { nil }
+}
+
+private final class UpstreamModelCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var keyTag = ""
+    private var fetchedAt = Date.distantPast
+    private var models: [String] = []
+
+    func get(keyTag: String, ttl: TimeInterval) -> [String]? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard self.keyTag == keyTag, !self.models.isEmpty, Date().timeIntervalSince(self.fetchedAt) < ttl else { return nil }
+        return self.models
+    }
+
+    func set(keyTag: String, models: [String]) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        self.keyTag = keyTag
+        self.fetchedAt = Date()
+        self.models = models
+    }
 }

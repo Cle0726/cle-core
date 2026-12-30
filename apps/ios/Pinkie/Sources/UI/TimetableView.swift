@@ -65,10 +65,19 @@ struct TimetableView: View {
             .padding(.vertical, 8)
         }
         .sheet(item: self.$panel) { panel in
-            TimetablePanel(store: self.store, panel: panel, onPanel: { self.panel = $0 }, onImport: {
-                self.panel = nil
-                self.importing = true
-            })
+            TimetablePanel(
+                store: self.store,
+                panel: panel,
+                canRefresh: self.watch.memory.last != nil && !self.watch.checking,
+                onPanel: { self.panel = $0 },
+                onRefresh: {
+                    self.panel = nil
+                    Task { await self.watch.check(force: true) }
+                },
+                onImport: {
+                    self.panel = nil
+                    self.importing = true
+                })
         }
         .fullScreenCover(isPresented: self.$importing) {
             SchoolsView(store: self.store, watch: self.watch, onClose: { self.importing = false }, onDone: { needsSetup in
