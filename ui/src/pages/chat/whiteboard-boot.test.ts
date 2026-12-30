@@ -219,13 +219,13 @@ describe("installWhiteboard", () => {
     expect(document.querySelector(".pk-whiteboard-entry")).toBeNull();
   });
 
-  it("allows thinking, learning, and project sessions on gateway and 32-hex keys on roundtable", () => {
+  it("allows thinking, learning, project, and metre sessions on gateway and 32-hex keys on roundtable", () => {
     const gateway = install({ host: "gateway" });
     expect(api().allowed("agent:thinking:wb-1")).toBe(true);
     expect(api().allowed("agent:learning:wb-1")).toBe(true);
     expect(api().allowed("agent:project:wb-1")).toBe(true);
+    expect(api().allowed("agent:metre:wb-1")).toBe(true);
     expect(api().allowed("agent:main:wb-1")).toBe(false);
-    expect(api().allowed("agent:metre:wb-1")).toBe(false);
     expect(api().allowed("agent:unrestricted:wb-1")).toBe(false);
 
     gateway?.dispose();
@@ -273,6 +273,14 @@ describe("installWhiteboard", () => {
 
     (pane as unknown as { state: { sessionKey: string } }).state = {
       sessionKey: "agent:thinking:demo-1",
+    };
+    await tick(handle);
+    expect(document.querySelector<HTMLElement>("#pinkie-whiteboard-entry")?.parentElement).toBe(
+      rail,
+    );
+
+    (pane as unknown as { state: { sessionKey: string } }).state = {
+      sessionKey: "agent:metre:demo-1",
     };
     await tick(handle);
     expect(document.querySelector<HTMLElement>("#pinkie-whiteboard-entry")?.parentElement).toBe(

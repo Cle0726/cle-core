@@ -234,10 +234,10 @@ export function parseWhiteboardView(raw: string | null): WhiteboardView {
 
 // ---------- gateway key allow-list ----------
 
-const GATEWAY_KEY_PATTERN = /^agent:(?:thinking|learning|project):/u;
+const GATEWAY_KEY_PATTERN = /^agent:(?:thinking|learning|project|metre):/u;
 const ROUNDTABLE_KEY_PATTERN = /^[a-f0-9]{32}$/u;
 
-/** Whiteboards exist for thinking, learning, and project sessions (gateway host) or a 32-hex-char seat id (roundtable host). */
+/** Whiteboards exist for thinking, learning, project, and metre sessions (gateway host) or a 32-hex-char seat id (roundtable host). */
 export function whiteboardKeyAllowed(
   key: string,
   host: "gateway" | "roundtable" = "gateway",

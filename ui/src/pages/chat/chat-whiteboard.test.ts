@@ -216,23 +216,19 @@ describe("parseWhiteboardView", () => {
 });
 
 describe("whiteboardKeyAllowed", () => {
-  it("allows thinking, learning, and project session keys on the gateway host", () => {
+  it("allows thinking, learning, project, and metre session keys on the gateway host", () => {
     for (const key of [
       "agent:thinking:main",
       "agent:learning:main",
       "agent:project:main",
+      "agent:metre:main",
       "agent:learning:dashboard:abc",
       "agent:project:dashboard:xyz",
+      "agent:metre:dashboard:m1",
     ]) {
       expect(whiteboardKeyAllowed(key)).toBe(true);
     }
-    for (const key of [
-      "agent:main:main",
-      "agent:metre:main",
-      "agent:unrestricted:main",
-      "",
-      "thinking",
-    ]) {
+    for (const key of ["agent:main:main", "agent:unrestricted:main", "", "thinking"]) {
       expect(whiteboardKeyAllowed(key)).toBe(false);
     }
   });
