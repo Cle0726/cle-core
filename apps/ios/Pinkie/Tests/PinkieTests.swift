@@ -176,6 +176,32 @@ struct AccountTests {
         #expect(rec.models == ["hy4-flash", "hy4-flash", "deepseek-v4-flash", "qwen3.7-flash"])
     }
 
+    @Test func chatStreamFallsBackToLiveUpstreamModelsWhenStaticChainExhausted() async throws {
+        struct BodyModel: Decodable { var model: String }
+        let api = FakeWeb.scripted { req, body in
+            if req.url?.path() == "/v1/models" {
+                return (200, #"{"data":[{"id":"dall-e-3"},{"id":"brand-new-upstream-chat"}]}"#)
+            }
+            let model = (try? JSONDecoder().decode(BodyModel.self, from: Data(body.utf8)))?.model ?? ""
+            if model == "brand-new-upstream-chat" {
+                return (
+                    200,
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"上游自动接通\"}}]}\n\n"
+                        + "data: [DONE]\n\n"
+                )
+            }
+            return (503, #"{"error":{"message":"model offline"}}"#)
+        }
+        let reply = try await api.chatStream(
+            self.session,
+            messages: [DirectChatTurn(role: "user", content: "在吗")],
+            onDelta: { _ in }
+        )
+        #expect(reply == "上游自动接通")
+        let modelCall = FakeWeb.calls.first { $0.line == "GET /v1/models" }
+        #expect(modelCall?.headers["Authorization"] == "Bearer key")
+    }
+
     @Test func chatStreamFailsFastOnUnauthorizedAndQuotaAndSafeGetRetries() async throws {
         final class Counter: @unchecked Sendable { var hits = 0 }
         let unauthHits = Counter()
