@@ -409,6 +409,18 @@ try {
       if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
       await context.close();
     }
+    // 很长的历史：每次滚动都找一遍「正在输出的气泡」要花多少。
+    for (const turns of [40, 120]) {
+      const {context, page} = await openChat(browser, server.origin, turns);
+      console.log('WALK ' + JSON.stringify({label, turns, ...(await page.evaluate(() => {
+        const inner = document.querySelector('.chat-thread-inner');
+        const start = performance.now();
+        let found = 0;
+        for (let i = 0; i < 200; i += 1) found += inner.querySelectorAll('.chat-bubble.streaming .chat-text').length;
+        return {elements: inner.getElementsByTagName('*').length, rows: inner.querySelectorAll(':scope > .chat-group').length, found, msPerWalk: Math.round((performance.now() - start) / 2) / 100};
+      }))}));
+      await context.close();
+    }
     // 长回复出字时最费样式计算的选择器。
     const {context, page, cdp} = await openChat(browser, server.origin, 40);
     await streamText(page, reply.slice(0, 5000), 1000, 150);

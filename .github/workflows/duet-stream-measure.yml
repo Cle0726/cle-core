@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 5120b9d1a
+          ref: 5120b9d1afde1beba062490ba181ad6295ecfd4f
           path: core-before
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: 62dd30726
+          ref: 62dd30726119334bfa7058e49696a81e84b9c427
           path: core-after
           persist-credentials: false
       - uses: actions/checkout@v7
