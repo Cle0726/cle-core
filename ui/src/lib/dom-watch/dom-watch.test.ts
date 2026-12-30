@@ -264,6 +264,43 @@ describe("watch", () => {
     sub2.disconnect();
     expect(instances[0]?.disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it("calls requestAnimationFrame without a hub receiver and isolates handler exceptions", () => {
+    function strictRaf(this: unknown, cb: () => void): number {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Illegal invocation");
+      }
+      cb();
+      return 1;
+    }
+    const reported: unknown[] = [];
+    const origReportError = globalThis.reportError;
+    globalThis.reportError = (err: unknown) => {
+      reported.push(err);
+    };
+    try {
+      const { env, instances } = createWatchEnv({ requestAnimationFrame: strictRaf });
+      const bad = vi.fn(() => {
+        throw new Error("boom");
+      });
+      const good = vi.fn();
+      const s1 = watch(null, bad, { always: true }, env);
+      const s2 = watch(null, good, { always: true }, env);
+      try {
+        expect(() =>
+          instances[0]?.trigger([{ type: "childList" } as Partial<MutationRecord>]),
+        ).not.toThrow();
+        expect(bad).toHaveBeenCalledTimes(1);
+        expect(good).toHaveBeenCalledTimes(1);
+        expect(reported).toHaveLength(1);
+      } finally {
+        s1.disconnect();
+        s2.disconnect();
+      }
+    } finally {
+      globalThis.reportError = origReportError;
+    }
+  });
 });
 
 describe("every / poll", () => {

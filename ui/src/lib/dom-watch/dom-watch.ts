@@ -137,6 +137,15 @@ interface WatchHub {
 
 const watchHubs = new WeakMap<Document, Map<typeof MutationObserver, WatchHub>>();
 
+function resolveRaf(env?: DomWatchEnv): ((cb: () => void) => number) | undefined {
+  if (env && "requestAnimationFrame" in env) {
+    return env.requestAnimationFrame;
+  }
+  return typeof requestAnimationFrame === "function"
+    ? (cb) => requestAnimationFrame(cb)
+    : undefined;
+}
+
 function getWatchHub(doc: Document, env?: DomWatchEnv): WatchHub {
   const Ctor = resolveObserverCtor(env);
   let byCtor = watchHubs.get(doc);
@@ -148,9 +157,7 @@ function getWatchHub(doc: Document, env?: DomWatchEnv): WatchHub {
   if (!hub) {
     hub = {
       doc,
-      raf:
-        env?.requestAnimationFrame ??
-        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : undefined),
+      raf: resolveRaf(env),
       isHidden: resolveIsHidden(env),
       entries: new Set(),
       observer: null,
@@ -161,12 +168,37 @@ function getWatchHub(doc: Document, env?: DomWatchEnv): WatchHub {
     };
     byCtor.set(Ctor, hub);
   } else if (env) {
-    hub.raf =
-      env.requestAnimationFrame ??
-      (typeof requestAnimationFrame === "function" ? requestAnimationFrame : undefined);
+    hub.raf = resolveRaf(env);
     hub.isHidden = resolveIsHidden(env);
   }
   return hub;
+}
+
+function deliverWatchRecords(hub: WatchHub, records: MutationRecord[]): void {
+  if (hub.entries.size === 0 || records.length === 0) {
+    return;
+  }
+  let anyDirty = false;
+  for (const entry of hub.entries) {
+    if (!entry.active) {
+      continue;
+    }
+    for (const record of records) {
+      if (
+        !record.type ||
+        record.type === "childList" ||
+        (record.type === "attributes" && entry.attributes) ||
+        (record.type === "characterData" && entry.characterData)
+      ) {
+        entry.pending.push(record);
+        entry.dirty = true;
+        anyDirty = true;
+      }
+    }
+  }
+  if (anyDirty) {
+    scheduleWatchHub(hub);
+  }
 }
 
 function flushWatchHub(hub: WatchHub): void {
@@ -193,7 +225,17 @@ function flushWatchHub(hub: WatchHub): void {
       nodes = cached;
     }
     if (!nodes || nodes.length > 0 || entry.always) {
-      entry.handler(nodes ? nodes.slice() : [], batch);
+      try {
+        entry.handler(nodes ? nodes.slice() : [], batch);
+      } catch (err) {
+        if (typeof reportError === "function") {
+          reportError(err);
+        } else {
+          queueMicrotask(() => {
+            throw err;
+          });
+        }
+      }
     }
   }
 }
@@ -203,8 +245,10 @@ function scheduleWatchHub(hub: WatchHub): void {
     return;
   }
   hub.rafScheduled = true;
-  if (typeof hub.raf === "function" && !hub.isHidden()) {
-    hub.raf(() => flushWatchHub(hub));
+  const raf = hub.raf;
+  const isHidden = hub.isHidden;
+  if (typeof raf === "function" && !isHidden()) {
+    raf(() => flushWatchHub(hub));
   } else {
     Promise.resolve().then(() => flushWatchHub(hub));
   }
@@ -236,35 +280,16 @@ function syncWatchHubObserver(hub: WatchHub, env?: DomWatchEnv): void {
     }
     if (!hub.observer) {
       hub.observer = createObserver((records) => {
-        if (hub.entries.size === 0) {
-          return;
-        }
-        let anyDirty = false;
-        for (const entry of hub.entries) {
-          if (!entry.active) {
-            continue;
-          }
-          for (const record of records) {
-            if (
-              !record.type ||
-              record.type === "childList" ||
-              (record.type === "attributes" && entry.attributes) ||
-              (record.type === "characterData" && entry.characterData)
-            ) {
-              entry.pending.push(record);
-              entry.dirty = true;
-              anyDirty = true;
-            }
-          }
-        }
-        if (anyDirty) {
-          scheduleWatchHub(hub);
-        }
+        deliverWatchRecords(hub, records);
       }, env);
     } else if (hub.watchingAttrs === needAttrs && hub.watchingChar === needChar) {
       return;
     } else {
+      const pending = hub.observer.takeRecords();
       hub.observer.disconnect();
+      if (pending.length > 0) {
+        deliverWatchRecords(hub, pending);
+      }
     }
     hub.watchingAttrs = needAttrs;
     hub.watchingChar = needChar;
