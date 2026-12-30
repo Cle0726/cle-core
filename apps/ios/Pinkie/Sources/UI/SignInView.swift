@@ -20,13 +20,14 @@ struct SignInView: View {
     @State private var newPassword = ""
     @State private var open = false
     @State private var doing = Doing()
+    @State private var resendLeft = 0
     @FocusState private var typing: Target?
 
     var body: some View {
         VStack(spacing: 0) {
             // Takes what the card and the keyboard leave, and shrinks with it.
             GeometryReader { space in
-                let points = min(space.size.height * 0.62, space.size.width / 3.55, 80)
+                let points = min(space.size.height * 0.56, space.size.width / 4.2, 68)
                 Group {
                     if points > 14 {
                         RibbonTitle(cue: "\(self.step)", points: points, working: self.doing.busy)
@@ -35,13 +36,20 @@ struct SignInView: View {
                         Color.clear
                     }
                 }
-                .offset(y: min(space.size.height * 0.125, 42))
                 .frame(width: space.size.width, height: space.size.height)
                 .contentShape(.rect)
                 .onTapGesture { self.typing = nil }
             }
-            self.card
-            self.links.frame(height: 40)
+            .frame(maxHeight: 136)
+
+            VStack(spacing: 0) {
+                self.card
+                self.actionKey
+                    .offset(y: -34)
+                self.links
+                    .offset(y: -22)
+            }
+            .padding(.top, Glass.Space.s)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 4)
@@ -53,35 +61,59 @@ struct SignInView: View {
     }
 
     private var card: some View {
-        VStack(spacing: 0) {
+        let day = Calendar.current.dateComponents([.month, .day], from: Date())
+        return VStack(spacing: 0) {
             switch self.step {
             case .signIn:
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("欢迎回来").font(.custom("Songti SC", size: 26).weight(.semibold))
-                    Text("用电脑上的账号登录，自动连接。").font(.subheadline).foregroundStyle(Glass.inkSoft)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
-                Divider()
+                HStack(alignment: .center, spacing: 8) {
+                    Text("欢迎回来")
+                        .font(.song(24, .bold, relativeTo: .title2))
+                        .foregroundStyle(Glass.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Postmark(date: "\(day.month ?? 0)·\(day.day ?? 0)", note: "寄达")
+                }
+                .padding(.bottom, Glass.Space.s)
                 self.signInRows
             case .email: self.emailRows
             case .code: self.codeRows
             case .forgot: self.forgotRows
-            case .sent: Text("去邮箱里点链接").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 100)
+            case .sent:
+                Text("去邮箱里点链接")
+                    .font(.song(20, .bold, relativeTo: .title3))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, minHeight: 112)
             }
             // The line for a problem is always there, so the fields do not jump when one appears.
-            Color.clear.frame(height: self.step == .signIn ? 34 : 28).overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
-            Button(action: self.main) { Text(self.mainTitle).frame(maxWidth: .infinity, minHeight: self.step == .signIn ? 58 : 50) }
+            Color.clear
+                .frame(height: self.step == .signIn ? 30 : 26)
+                .overlay { Problem(text: self.doing.problem).lineLimit(2).minimumScaleFactor(0.8) }
+                .padding(.top, Glass.Space.xs)
+        }
+        .padding(.horizontal, Glass.Space.l)
+        .padding(.top, self.step == .code ? Glass.Space.m : Glass.Space.l)
+        .padding(.bottom, self.step == .code ? 34 : 42)
+        .frame(maxWidth: .infinity)
+        .letterPaper(airmail: true)
+    }
+
+    @ViewBuilder private var actionKey: some View {
+        switch self.step {
+        case .signIn:
+            SealButton(text: self.doing.busy ? "…" : "登录", label: "登录", enabled: !self.doing.busy, action: self.signIn)
+                .shake(self.doing.problem)
+        case .code:
+            SealButton(text: self.doing.busy ? "…" : "注册", label: "注册并登录", enabled: self.ready && !self.doing.busy, action: self.register)
+                .shake(self.doing.problem)
+        default:
+            Button(action: self.main) { Text(self.mainTitle).frame(minWidth: 164, minHeight: 50) }
                 .buttonStyle(MainPill(forward: true))
                 .disabled(self.doing.busy || !self.ready)
                 .shake(self.doing.problem)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 6)
-        .padding(.bottom, self.step == .signIn ? 20 : 14)
-        .glass(.rect(cornerRadius: Glass.Radius.sheet, style: .continuous))
     }
 
     @ViewBuilder private var signInRows: some View {
-        self.row("账号或邮箱", .account, height: 60) {
+        self.row("账号或邮箱", .account, height: 54) {
             TextField("", text: self.$account)
                 .textContentType(.username)
                 .keyboardType(.emailAddress)
@@ -90,8 +122,7 @@ struct SignInView: View {
                 .submitLabel(.next)
                 .onSubmit { self.typing = .password }
         }
-        RowDivider()
-        self.row("密码", .password, height: 60) {
+        self.row("密码", .password, height: 54) {
             SecureField("", text: self.$password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -102,7 +133,6 @@ struct SignInView: View {
     @ViewBuilder private var emailRows: some View {
         self.title("注册", back: .signIn)
         self.emailRow(next: true)
-        RowDivider()
         self.row("邀请码", .invite) {
             TextField("", text: self.$invite)
                 .keyboardType(.asciiCapable)
@@ -129,7 +159,6 @@ struct SignInView: View {
                     if clean != typed { self.code = clean }
                 }
         }
-        RowDivider()
         self.row("名字", .nickname) {
             TextField("选填", text: self.$nickname)
                 .textContentType(.name)
@@ -139,7 +168,6 @@ struct SignInView: View {
                     if typed.count > 20 { self.nickname = String(typed.prefix(20)) }
                 }
         }
-        RowDivider()
         self.row("密码", .newPassword) {
             SecureField("8–64 位", text: self.$newPassword)
                 // UI tests pass "-pinkie.noStrongPassword": the offered password covers the field and swallows typing.
@@ -167,16 +195,21 @@ struct SignInView: View {
     }
 
     private var resend: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { clock in
-            let left = max(0, Int((self.resendAt - clock.date.timeIntervalSince1970).rounded(.up)))
-            Button(left > 0 ? "\(left) 秒" : "重发", action: self.sendCode)
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(left > 0 ? Glass.inkSoft : Glass.ink)
-                .disabled(left > 0 || self.doing.busy)
-                .frame(minWidth: 40, minHeight: 44)
-        }
-        .fixedSize()
+        Button(self.resendLeft > 0 ? "\(self.resendLeft) 秒" : "重发", action: self.sendCode)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(self.resendLeft > 0 ? Glass.inkSoft : Glass.accent)
+            .disabled(self.resendLeft > 0 || self.doing.busy)
+            .frame(minWidth: 40, minHeight: 44)
+            .fixedSize()
+            .task(id: self.resendAt) {
+                while !Task.isCancelled {
+                    let left = max(0, Int((self.resendAt - Date().timeIntervalSince1970).rounded(.up)))
+                    self.resendLeft = left
+                    if left <= 0 { break }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
     }
 
     @ViewBuilder private var links: some View {
@@ -189,7 +222,10 @@ struct SignInView: View {
                     self.go(.forgot)
                 }
             case .code:
-                Text("没收到？这个邮箱可能注册过").font(.footnote).foregroundStyle(Glass.inkSoft)
+                Text("没收到？这个邮箱可能注册过")
+                    .font(.footnote)
+                    .foregroundStyle(Glass.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 self.link("去登录") {
                     self.account = self.email
                     self.go(.signIn)
@@ -198,11 +234,25 @@ struct SignInView: View {
                 EmptyView()
             }
         }
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .padding(.horizontal, self.step == .code ? Glass.Space.l : 0)
+        .background {
+            if self.step == .code {
+                RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous).fill(Glass.paper)
+            }
+        }
     }
 
     private func link(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(text).font(.subheadline.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 40).contentShape(.rect) }
-            .buttonStyle(.plain)
+        Button(action: action) {
+            Text(text)
+                .font(.song(14, .semibold, relativeTo: .subheadline))
+                .foregroundStyle(Glass.accent)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 40)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The head of the steps that are not signing in: back, and what this is.
@@ -211,25 +261,29 @@ struct SignInView: View {
             Button { self.go(back) } label: { PocketGlyph("chevron.left", 15).font(.body.weight(.semibold)).frame(width: 36, height: 42, alignment: .leading).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("上一步")
-            Text(text).font(.headline)
+            Text(text).font(.song(20, .bold, relativeTo: .headline)).foregroundStyle(Glass.ink)
             Spacer()
         }
+        .padding(.bottom, Glass.Space.xs)
     }
 
-    /// A line of the card: the label on the left, what is typed on the right.
-    private func row(_ label: String, _ target: Target, height: CGFloat = 50, trailing: AnyView? = nil, @ViewBuilder input: () -> some View) -> some View {
-        HStack(spacing: 16) {
+    /// A line of the card: the label on the left, what is typed on the right, over a gold rule.
+    private func row(_ label: String, _ target: Target, height: CGFloat = 48, trailing: AnyView? = nil, @ViewBuilder input: () -> some View) -> some View {
+        HStack(spacing: 14) {
             Text(label).font(.subheadline.weight(.medium)).foregroundStyle(Glass.inkSoft).accessibilityHidden(true)
+                .onTapGesture { self.typing = target }
             input()
-                .font(.title3)
+                .font(.body)
+                .foregroundStyle(Glass.ink)
+                .tint(Glass.accent)
                 .multilineTextAlignment(.trailing)
                 .focused(self.$typing, equals: target)
                 .accessibilityLabel(label)
             if let trailing { trailing }
         }
         .frame(minHeight: height)
-        .contentShape(.rect)
-        .onTapGesture { self.typing = target }
+        .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold.opacity(0.55)).frame(height: 1).allowsHitTesting(false) }
+        .background(Color.clear.contentShape(.rect).onTapGesture { self.typing = target })
     }
 
     private var mainTitle: String {
@@ -321,96 +375,3 @@ struct SignInView: View {
 }
 
 /// The user's computers. With just one online there is nothing to choose, so it connects by itself.
-struct ComputersView: View {
-    let model: PinkieModel
-    let letter: LetterFlight
-    let onClose: (() -> Void)?
-    @State private var doing = Doing()
-    @State private var asked = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if self.onClose == nil {
-                    RibbonTitle(cue: "connecting", working: true)
-                        .modifier(Landing(letter: self.letter))
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .zIndex(1)
-                }
-                HStack(spacing: 12) {
-                    if let onClose { RoundButton(icon: "chevron.left", label: "返回", action: onClose) }
-                    Text("我的电脑").font(.title2.weight(.semibold))
-                }
-                .frame(height: 56)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array((self.model.computers ?? []).enumerated()), id: \.element.id) { index, computer in
-                        if index > 0 { RowDivider() }
-                        self.row(computer)
-                    }
-                    if self.model.computers?.isEmpty == true { Text("在电脑的 Pinkie 里登录同一个账号后就能联动电脑；不连电脑也可以直接回主页聊天和使用课表。").foregroundStyle(Glass.inkSoft).padding(8) }
-                    if self.model.computers == nil || self.doing.busy {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("正在查找在线电脑").foregroundStyle(Glass.inkSoft)
-                        }
-                        .padding(8)
-                    }
-                }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
-                Problem(text: self.doing.problem).frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, 16)
-        }
-        // At the bottom of the screen, where computers arriving in the list cannot push it.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let onClose, self.model.connection != .on {
-                Button("先在手机上直接用", action: onClose).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
-            } else if self.onClose == nil {
-                Button("退出登录") { self.doing.run { await self.model.signOut() } }.foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                // A computer that signs in while this page is open shows up by itself.
-                try? await self.model.refreshComputers()
-                let online = (self.model.computers ?? []).filter { $0.online == true }
-                if !self.asked, self.onClose == nil, !online.isEmpty {
-                    self.asked = true
-                    if online.count == 1 { self.connect(online[0]) }
-                }
-                try? await Task.sleep(for: .seconds(4))
-            }
-        }
-    }
-
-    private func row(_ computer: PinkieDevice) -> some View {
-        let online = computer.online == true
-        let current = self.model.computerId == computer.id && self.model.connection == .on
-        return Button {
-            if current { self.onClose?() } else { self.connect(computer) }
-        } label: {
-            HStack(spacing: 12) {
-                Circle().fill(online ? Glass.good : Glass.inkSoft.opacity(0.4)).frame(width: 9, height: 9)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(computer.name).font(.headline)
-                    Text(online ? "在线" : "离线").font(.footnote).foregroundStyle(Glass.inkSoft)
-                }
-                Spacer()
-                if online { Text(current ? "已连接" : "连接").font(.subheadline.weight(.semibold)).foregroundStyle(Glass.accent) }
-            }
-            .padding(16)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .disabled(!online || self.doing.busy)
-    }
-
-    private func connect(_ computer: PinkieDevice) {
-        self.doing.run {
-            try await self.model.connect(computer)
-            self.onClose?()
-        }
-    }
-}

@@ -61,7 +61,7 @@ struct PinkieApp: App {
 }
 
 struct RootView: View {
-    @AppStorage("pinkie.light") private var light = LensLight.mist
+    @AppStorage("pinkie.light") private var light = LensLight.folio
     let model: PinkieModel
     @Environment(TimetableStore.self) private var timetable
     @State private var choosing = false
@@ -88,15 +88,15 @@ struct RootView: View {
                     }
                 } over: {
                     ZStack {
-                        Backdrop()
+                        Backdrop(charm: false)
                         TimetableView(store: self.timetable) { self.timetable.shown = false }
                     }
                 }
             } else if self.timetable.shown, self.timetable.alone {
-                Backdrop()
+                Backdrop(charm: false)
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else {
-                if self.timetable.shown { Backdrop() } else { AirMail() }
+                if self.timetable.shown || self.read { Backdrop() } else { AirMail() }
                 if self.read {
                     SignInView(model: self.model, letter: self.letter)
                 } else {
@@ -105,6 +105,7 @@ struct RootView: View {
             }
         }
         .modifier(UpdateReminder(allowed: self.model.session != nil))
+        .environment(\.lensLight, self.light)
         .tint(self.light.accent)
         .foregroundStyle(Glass.ink)
         .onChange(of: self.model.session == nil) { self.choosing = false }
