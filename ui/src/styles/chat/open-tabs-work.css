@@ -330,7 +330,7 @@ html[data-work-chat-overlay="open"] .pinkie-work-chat-fab {
 /* Host the REAL live active chat thread + composer as a bottom-centered overlay card. */
 html[data-work-active][data-work-chat-overlay="open"]
   .shell--chat
-  > main.content:has(> .pinkie-tab-panel)
+  > main.content[data-pinkie-tab-host]
   > openclaw-router-outlet {
   visibility: hidden;
   pointer-events: none;
