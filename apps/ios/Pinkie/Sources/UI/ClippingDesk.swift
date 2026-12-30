@@ -49,6 +49,7 @@ struct ClippingDesk: View {
     let chat: OpenClawChatViewModel
     let saved: [PhonePlaybook]
     let onPick: (String) -> Void
+    var onReturn: (() -> Void)? = nil
     @State private var clips: [ChatClip] = []
     @State private var filter = ClipFilter.all
     @State private var query = ""
@@ -56,20 +57,29 @@ struct ClippingDesk: View {
     @State private var copied = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            Picker("筛选", selection: self.$filter) {
+        VStack(spacing: Glass.Space.m) {
+            HStack(spacing: Glass.Space.s) {
                 ForEach(ClipFilter.allCases, id: \.self) { mode in
-                    if mode != .saved || !self.saved.isEmpty { Text(mode.rawValue).tag(mode) }
+                    if mode != .saved || !self.saved.isEmpty {
+                        StampChip(words: mode.rawValue, on: self.filter == mode) { self.filter = mode }
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-            }.pickerStyle(.segmented)
+            }
             if self.filter == .saved {
                 ScrollView {
-                    Text("自己保存的流程 · 点按放入草稿").font(.caption).foregroundStyle(Glass.inkSoft)
-                    ForEach(self.saved) { flow in
-                        Button { self.onPick(flow.draft) } label: {
-                            Label(flow.title, image: "Pocket-sparkles")
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(14).cell()
-                        }.buttonStyle(Jelly())
+                    VStack(alignment: .leading, spacing: Glass.Space.s) {
+                        Text("自己保存的流程 · 点按放入草稿").font(.caption).foregroundStyle(Glass.inkSoft)
+                        ForEach(self.saved) { flow in
+                            Button { self.onPick(flow.draft) } label: {
+                                Label(flow.title, image: "Pocket-sparkles")
+                                    .font(.song(15, .semibold, relativeTo: .body))
+                                    .foregroundStyle(Glass.ink)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(14)
+                                    .letterPaper()
+                            }.buttonStyle(Jelly(down: 0.97))
+                        }
                     }
                 }
             } else {
@@ -84,23 +94,40 @@ struct ClippingDesk: View {
     private var results: some View {
         let matches = self.clips.reversed().filter { $0.matches(self.filter, self.query) }
         return VStack(spacing: 10) {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                TextField("搜本次对话或文件名", text: self.$query)
-                if !self.query.isEmpty {
-                    Button("清除搜索", systemImage: "xmark.circle.fill") { self.query = "" }.labelStyle(.iconOnly)
-                }
-            }.padding(.horizontal, 14).frame(minHeight: 46).glass(.capsule)
-            Text("已加载的消息 · 多选后按时间分享文字，附件仅含名称")
-                .font(.caption).foregroundStyle(Glass.inkSoft)
+            SearchLine(text: self.$query, hint: "搜本次对话或文件名", label: "搜本次对话或文件名")
+            if self.filter == .files {
+                Text("分享时只包含附件名")
+                    .font(.caption)
+                    .foregroundStyle(Glass.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ScrollView {
-                LazyVStack(spacing: 8) {
-                    if matches.isEmpty {
-                        Text(self.clips.isEmpty ? "聊过之后，就能在这里摘录。" : "没有匹配的消息")
-                            .foregroundStyle(Glass.inkSoft).padding(.top, 24)
+                LazyVStack(spacing: 0) {
+                    if self.clips.isEmpty {
+                        EmptyLetter(kind: "摘录", title: "还没有可摘录的对话", icon: "book") {
+                            if let onReturn = self.onReturn {
+                                SealButton(text: "去聊", label: "回到聊天", enabled: true, action: onReturn)
+                            }
+                        }
+                    } else if matches.isEmpty {
+                        Text("没有匹配的消息")
+                            .font(.song(15, .semibold, relativeTo: .subheadline))
+                            .foregroundStyle(Glass.inkSoft)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .letterPaper()
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(matches.enumerated()), id: \.element.id) { index, clip in
+                                if index > 0 { StitchLine() }
+                                self.row(clip)
+                            }
+                        }
+                        .padding(.horizontal, Glass.Space.l)
+                        .letterPaper()
                     }
-                    ForEach(matches) { clip in self.row(clip) }
                 }
+                .padding(.bottom, Glass.Space.l)
             }.scrollDismissesKeyboard(.immediately)
             if !self.selected.isEmpty {
                 let output = ChatClip.export(self.clips, selected: self.selected)
@@ -114,7 +141,8 @@ struct ClippingDesk: View {
                     ShareLink(item: output) { Label("分享", systemImage: "square.and.arrow.up") }
                 }
                 .font(.subheadline.weight(.medium)).foregroundStyle(Glass.accent)
-                .padding(.horizontal, 14).frame(minHeight: 48).glass(.capsule)
+                .padding(.horizontal, 16).frame(minHeight: 48)
+                .letterPaper()
             }
         }
     }
@@ -124,14 +152,21 @@ struct ClippingDesk: View {
         return Button {
             if marked { self.selected.remove(clip.id) } else { self.selected.insert(clip.id) }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: marked ? "checkmark.circle.fill" : "circle").foregroundStyle(Glass.accent)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(clip.author).font(.caption.weight(.medium)).foregroundStyle(Glass.inkSoft)
-                    Text(verbatim: clip.text).lineLimit(marked ? nil : 3).font(.subheadline)
-                }
-                Spacer(minLength: 0)
-            }.padding(14).cell()
+            VStack(alignment: .leading, spacing: 6) {
+                Text((marked ? "✓  " : "○  ") + clip.author)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(marked ? Glass.accent : Glass.inkSoft)
+                Text(verbatim: clip.text)
+                    .songLine(clip.text, 15, relativeTo: .subheadline)
+                    .foregroundStyle(Glass.ink)
+                    .lineLimit(marked ? nil : 3)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 14)
+            .padding(.horizontal, marked ? 8 : 0)
+            .background(marked ? Glass.accent.opacity(0.06) : .clear, in: .rect(cornerRadius: Glass.Radius.paper, style: .continuous))
+            .contentShape(.rect)
         }
         .buttonStyle(Jelly(down: 0.98))
         .accessibilityAddTraits(marked ? .isSelected : [])
