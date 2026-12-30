@@ -260,3 +260,12 @@ import Testing
     #expect(deskSubtitle(connected: true, failures: 3, hasShelf: true, page: 0) == "暂时读不到最新进度，点刷新重试。")
     #expect(deskSubtitle(connected: true, failures: 3, hasShelf: false, page: 0) == "工作台暂不可用，请检查电脑版本和手机访问开关。")
 }
+
+@Test func cloudWorkspaceIsGatedWithoutRequiringDesktopConnection() {
+    for plan in ["dev", "max"] {
+        #expect(cloudWorkspaceURL(plan)?.absoluteString == "https://api.cle0726.cv/cloud/")
+    }
+    for plan: String? in [nil, "free", "plus", "pro", "admin", "MAX"] {
+        #expect(cloudWorkspaceURL(plan) == nil)
+    }
+}
