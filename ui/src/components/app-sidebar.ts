@@ -872,18 +872,15 @@ class AppSidebar extends LitElement {
       hasActiveSubagentRun: row.hasActiveSubagentRun,
     });
     const recentSessions = navigation.recentSessions.map(toSidebarSession);
-    const newSessionDisabled =
-      !this.connected || this.sessionsLoading || Boolean(navigation.selectedSession?.hasActiveRun);
+    const newSessionDisabled = !this.connected || this.sessionsLoading;
+    const selectedRunActive = Boolean(navigation.selectedSession?.hasActiveRun);
     return {
       routeSessionKey: navigation.currentSessionKey,
       selectedAgentId: navigation.selectedAgentId,
       recentSessions,
+      selectedRunActive,
       newSessionDisabled,
-      newSessionTitle: !this.connected
-        ? "Connect to create a new session"
-        : navigation.selectedSession?.hasActiveRun
-          ? "Finish the active run before creating a new session"
-          : "New session",
+      newSessionTitle: !this.connected ? "Connect to create a new session" : "New session",
     };
   }
 
@@ -969,13 +966,15 @@ class AppSidebar extends LitElement {
     if (!context) {
       return;
     }
-    const { routeSessionKey, selectedAgentId, newSessionDisabled } =
+    const { routeSessionKey, selectedAgentId, newSessionDisabled, selectedRunActive } =
       this.getSessionNavigationState();
     if (newSessionDisabled) {
       return;
     }
     const nextSessionKey = await context.sessions.create({
-      currentSessionKey: routeSessionKey,
+      // The gateway refuses a child of a running session, and "/new" from a running
+      // main session would reset it: mid-reply, the new session starts on its own.
+      currentSessionKey: selectedRunActive ? undefined : routeSessionKey,
       agentId: selectedAgentId,
       ...(worktree ? { worktree: true } : {}),
     });
