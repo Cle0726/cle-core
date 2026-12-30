@@ -306,6 +306,7 @@ export function createChatTabs(
       }
     }
     chatFab.remove();
+    panel?.parentElement?.removeAttribute("data-pinkie-tab-host");
     panel?.remove();
     panel = null;
   }
@@ -465,6 +466,7 @@ export function createChatTabs(
     host.setAttribute("role", "tabpanel");
     host.setAttribute("aria-label", work.title);
     host.append(chatFab);
+    stage.setAttribute("data-pinkie-tab-host", "");
     stage.append(host);
     const outlet =
       contentStage?.querySelector<HTMLElement>(":scope > openclaw-router-outlet") ?? null;
