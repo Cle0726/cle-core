@@ -267,6 +267,13 @@ struct SchoolSiteView: View {
                     self.scanning = false
                     self.trouble = nil
                     self.syncMatchedSchool(for: self.site.address)
+                    self.watch.rememberSignedInSite(LastSchool(
+                        id: self.activeSchool.id,
+                        script: self.activeAdapter.script,
+                        address: self.site.entrance,
+                        page: self.site.address,
+                        desktop: self.site.desktop,
+                        answers: self.importing.answers))
                     if self.importing.needsSetup == nil { self.read(.onlyNew) }
                 default: break
                 }
