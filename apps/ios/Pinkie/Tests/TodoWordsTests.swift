@@ -51,6 +51,11 @@ private func item(_ title: String, _ due: Int64, done: Bool = false) -> Todo {
     #expect(deliveryClock("", "30") == nil)
 }
 
+@Test func onlyShortSlipsLieAskew() {
+    #expect(abs(slipTilt(id: "a", text: "不吃香菜")) == 0.6)
+    #expect(slipTilt(id: "a", text: String(repeating: "长", count: 31)) == 0)
+}
+
 @Test func aReminderCardFindsItsTodo() {
     let long = String(repeating: "长", count: 70)
     let rows = [item("交数学作业", 0), item(long, 0)]

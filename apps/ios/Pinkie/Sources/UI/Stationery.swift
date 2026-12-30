@@ -85,7 +85,6 @@ struct PageTitle: View {
                 .frame(width: 172, height: 16)
                 .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { withAnimation(.easeInOut(duration: 0.72).delay(0.14)) { self.drawn = 1 } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -103,6 +102,7 @@ struct LetterHeader: View {
         HStack(spacing: 0) {
             RoundButton(icon: "chevron.left", label: "返回") { self.onClose() }
             PageTitle(title: self.title, english: self.english).padding(.horizontal, Glass.Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, Glass.Space.l)
         .padding(.vertical, Glass.Space.s)
@@ -397,6 +397,34 @@ extension View {
             .overlay(alignment: .top) { if airmail { AirmailEdge() } }
             .clipShape(shape)
             .background { shape.fill(Glass.paper).lift(.resting) }
+    }
+}
+
+/// Search written on a gold line.
+struct SearchLine: View {
+    @Binding var text: String
+    let hint: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: Glass.Space.m) {
+            Canvas { context, _ in
+                context.stroke(Path(ellipseIn: CGRect(x: 2, y: 2, width: 11, height: 11)), with: .color(Glass.gold), lineWidth: 1.6)
+                var handle = Path()
+                handle.move(to: CGPoint(x: 12, y: 12))
+                handle.addLine(to: CGPoint(x: 17, y: 17))
+                context.stroke(handle, with: .color(Glass.gold), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+            TextField(self.hint, text: self.$text)
+                .foregroundStyle(Glass.ink)
+                .tint(Glass.accent)
+                .submitLabel(.search)
+                .accessibilityLabel(self.label)
+        }
+        .frame(minHeight: 48)
+        .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold).frame(height: 1.5) }
     }
 }
 

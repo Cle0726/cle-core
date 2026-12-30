@@ -395,6 +395,8 @@ struct HomeView: View {
                 .accessibilityValue(self.directMode ? "手机直连对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
                 .accessibilityHint("对话列表")
                 .transition(.opacity)
+            } else if self.deck.tab == .memory {
+                PageTitle(title: "记忆", english: "Memory").fixedSize().transition(.opacity)
             } else {
                 Text(self.deck.tab.title).font(.title3.weight(.semibold)).frame(minHeight: 44).transition(.opacity)
             }
