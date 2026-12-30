@@ -42,8 +42,12 @@ export function syncMoreButton(doc: Document): void {
   if (!native) {
     return;
   }
-  native.classList.add("laolao-classic-more");
-  native.setAttribute("type", "button");
+  if (!native.classList.contains("laolao-classic-more")) {
+    native.classList.add("laolao-classic-more");
+  }
+  if (native.getAttribute("type") !== "button") {
+    native.setAttribute("type", "button");
+  }
 }
 
 export function startSideLayoutWatcher(host: SideLayoutWindow): SideLayoutHandle {

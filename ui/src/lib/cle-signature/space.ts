@@ -392,6 +392,7 @@ export class CleSpace implements CleSpaceInstance {
   private readonly wake: () => void;
   private readonly onPointerMove: ((event: PointerEvent) => void) | null = null;
   private readonly onPointerLeave: (() => void) | null = null;
+  private lastSvgOpacity = "";
 
   constructor(host: HTMLElement, options: CleSpaceOptions = {}) {
     if (!options.three) {
@@ -641,6 +642,9 @@ export class CleSpace implements CleSpaceInstance {
     if (this.ink.set(form, how)) {
       this.state = form;
     }
+    if (!this.disposed && !this.opt.manual && (form !== "idle" || this.ink.fx.alpha > 0)) {
+      this.loop();
+    }
   }
 
   update(dt: number): void {
@@ -652,7 +656,11 @@ export class CleSpace implements CleSpaceInstance {
     this.position.needsUpdate = true;
     this.look.needsUpdate = true;
     this.u.uAlpha.value = fx.alpha;
-    this.svg.style.opacity = String(fx.paper);
+    const nextOpacity = String(fx.paper);
+    if (this.lastSvgOpacity !== nextOpacity) {
+      this.lastSvgOpacity = nextOpacity;
+      this.svg.style.opacity = nextOpacity;
+    }
     this.ringU.uOpacity.value = fx.ringAlpha;
     this.ring.scale.setScalar(fx.ring);
     // 落款播完，引擎自己回到待机
@@ -691,12 +699,15 @@ export class CleSpace implements CleSpaceInstance {
           this.applyTheme();
         }
         this.update(Math.min(1 / 20, dt));
-        // 静止的签名不必每帧渲染：粒子淡完再补一帧空画面就停
-        const busy = this.ink.fx.alpha > 0 || this.ink.goal !== "idle";
+        // 静止的签名不必每帧渲染：粒子淡完再补一帧空画面就停，也不再空转 rAF
+        const busy = this.ink.fx.alpha > 0 || this.ink.goal !== "idle" || Boolean(this.ink.next);
         if (busy || drawn) {
           this.render();
         }
         drawn = busy;
+        if (!busy) {
+          return;
+        }
       }
       this.raf = this.win.requestAnimationFrame(tick);
     };
