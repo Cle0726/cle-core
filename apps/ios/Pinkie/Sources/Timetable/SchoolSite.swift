@@ -118,8 +118,50 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (url, assumedHTTPS)
     }
 
+    nonisolated static let defaultSearchHome = "https://cn.bing.com/"
+
+    private nonisolated static let searchHosts: [String] = [
+        "bing.com",
+        "baidu.com",
+        "google.com",
+        "sogou.com",
+        "so.com",
+        "duckduckgo.com",
+        "quark.cn",
+    ]
+
+    /// True when the URL belongs to a general web search engine rather than a school platform.
+    nonisolated static func isSearchEngine(_ urlString: String) -> Bool {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return false }
+        return Self.searchHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// Resolves browser address-bar input like a normal browser: URLs/domains/IPs navigate directly,
+    /// while plain school names or search keywords open a web search.
+    nonisolated static func resolveInput(_ typed: String) -> (url: URL, assumedHTTPS: Bool)? {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        let isExplicitURL = lower.hasPrefix("http://") || lower.hasPrefix("https://")
+        let isLocalhost = !trimmed.contains(where: \.isWhitespace)
+            && (lower == "localhost" || lower.hasPrefix("localhost:") || lower.hasPrefix("localhost/"))
+        if isExplicitURL || isLocalhost || SchoolScripts.looksLikeURL(trimmed) {
+            return Self.normalizeURL(trimmed)
+        }
+        var parts = URLComponents(string: "https://cn.bing.com/search")
+        parts?.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+        guard let searchURL = parts?.url else { return nil }
+        return (searchURL, false)
+    }
+
+    /// Updates the remembered school entrance when the user navigates from a search engine into a real school portal.
+    func recordSchoolEntrance(_ urlString: String) {
+        guard let normalized = Self.normalizeURL(urlString), !Self.isSearchEngine(normalized.url.absoluteString) else { return }
+        self.entrance = normalized.url.absoluteString
+    }
+
     func go(_ typed: String) {
-        guard let normalized = Self.normalizeURL(typed) else { return }
+        guard let normalized = Self.resolveInput(typed) else { return }
         self.unreachable = false
         self.failed = nil
         self.loading = true
@@ -129,8 +171,11 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         } else {
             self.httpFallbackURL = nil
         }
-        self.entrance = normalized.url.absoluteString
-        self.address = normalized.url.absoluteString
+        let target = normalized.url.absoluteString
+        if !Self.isSearchEngine(target) {
+            self.entrance = target
+        }
+        self.address = target
         self.view.load(URLRequest(url: normalized.url))
     }
 
