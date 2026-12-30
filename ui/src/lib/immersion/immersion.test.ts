@@ -858,6 +858,67 @@ describe("watchThread", () => {
     deps.fakeObserve.trigger(newThread, [{ addedNodes: [g2] }]);
     expect(g2.classList.contains("r3-in")).toBe(true);
   });
+
+  it("observes .chat-thread-inner when present inside .chat-thread", () => {
+    const inner = document.createElement("div");
+    inner.className = "chat-thread-inner";
+    dom.thread.append(inner);
+    immersion.tick();
+    deps.clock.advance(SETTLE_MS + 1);
+
+    const g = makeGroup(true);
+    inner.append(g);
+    deps.fakeObserve.trigger(inner, [{ addedNodes: [g] }]);
+    expect(g.classList.contains("r3-in--user")).toBe(true);
+  });
+
+  it("animates a freshly sent user group even during the initial settle window", () => {
+    const newThread = document.createElement("div");
+    newThread.className = "chat-thread";
+    const inner = document.createElement("div");
+    inner.className = "chat-thread-inner";
+    newThread.append(inner);
+    dom.thread.replaceWith(newThread);
+    immersion.tick();
+
+    dom.textarea.value = "第一条消息";
+    immersion.flyAway();
+    const g = makeGroup(true);
+    g.textContent = "第一条消息";
+    inner.append(g);
+    deps.fakeObserve.trigger(inner, [{ addedNodes: [g] }]);
+    expect(g.classList.contains("r3-in--user")).toBe(true);
+  });
+
+  it("marks durable optimistic-swap replacement as r3-settled instead of replaying r3-in--user", () => {
+    const optimistic = makeGroup(true);
+    optimistic.textContent = "测试羽化";
+    dom.thread.append(optimistic);
+    deps.fakeObserve.trigger(dom.thread, [{ addedNodes: [optimistic] }]);
+    expect(optimistic.classList.contains("r3-in--user")).toBe(true);
+
+    const durable = makeGroup(true);
+    durable.textContent = "测试羽化";
+    optimistic.replaceWith(durable);
+    deps.fakeObserve.trigger(dom.thread, [{ addedNodes: [durable], removedNodes: [optimistic] }]);
+    expect(durable.classList.contains("r3-in--user")).toBe(false);
+    expect(durable.classList.contains("r3-settled")).toBe(true);
+  });
+
+  it("marks durable stream-to-final assistant swap as r3-settled instead of replaying r3-in--assistant", () => {
+    const streaming = makeGroup(false);
+    streaming.innerHTML = '<div class="chat-bubble streaming">还在写</div>';
+    dom.thread.append(streaming);
+    deps.fakeObserve.trigger(dom.thread, [{ addedNodes: [streaming] }]);
+    expect(streaming.classList.contains("r3-in--assistant")).toBe(true);
+
+    const durable = makeGroup(false);
+    durable.innerHTML = '<div class="chat-bubble">写完了</div>';
+    streaming.replaceWith(durable);
+    deps.fakeObserve.trigger(dom.thread, [{ addedNodes: [durable], removedNodes: [streaming] }]);
+    expect(durable.classList.contains("r3-in--assistant")).toBe(false);
+    expect(durable.classList.contains("r3-settled")).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------

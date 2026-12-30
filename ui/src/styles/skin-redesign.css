@@ -686,46 +686,98 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
 }
 
 /* ══ 沉浸感交互层（immersion.js） ══════════════════════════════════════ */
-/* 发送时飘走的文字 */
+@property --r3-feather {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 160%;
+}
+
+/* 发送时轻雾化散开的文字残影 */
 :where(html:not([data-laolao-mode="metre"])) .r3-ghost {
   position: fixed;
   z-index: 2147482000;
   pointer-events: none;
   box-sizing: border-box;
-  color: color-mix(in srgb, var(--accent, #e94f91) 55%, #3a3035);
+  color: color-mix(in srgb, var(--accent, #e94f91) 50%, #3a3035);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent, #e94f91) 35%, transparent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--accent, #e94f91) 30%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 68%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 68%, transparent 100%);
 }
 
-/* 新消息入场 */
+/* 新消息入场：由统一动效接管，避免叠加默认 fade-in 造成二次闪跳 */
+:where(html:not([data-laolao-mode="metre"]))
+  .chat-group:is(.r3-in, .r3-settled)
+  .chat-bubble.fade-in {
+  animation: none;
+}
+
+/* 用户发送气泡 & 碧琪回复气泡：统一渐入羽化 + 柔焦凝实 + 丝滑缓动（无 PPT 式硬滑入/回弹） */
 :where(html:not([data-laolao-mode="metre"])) .chat-group.r3-in--user {
-  animation: r3-in-user 0.5s cubic-bezier(0.22, 1.25, 0.36, 1) both;
-  transform-origin: 100% 100%;
+  animation: r3-in-user 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: 94% 100%;
 }
 :where(html:not([data-laolao-mode="metre"])) .chat-group.r3-in--assistant {
-  animation: r3-in-assistant 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-  transform-origin: 0 100%;
+  animation: r3-in-assistant 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: 6% 100%;
+}
+:where(html:not([data-laolao-mode="metre"]))
+  .chat-group:is(.r3-in--user, .r3-in--assistant)
+  .chat-bubble:not(.chat-bubble--tool-shell) {
+  -webkit-mask-image: linear-gradient(
+    to top,
+    #000 calc(var(--r3-feather) - 42%),
+    rgba(0, 0, 0, 0.65) calc(var(--r3-feather) - 20%),
+    transparent var(--r3-feather)
+  );
+  mask-image: linear-gradient(
+    to top,
+    #000 calc(var(--r3-feather) - 42%),
+    rgba(0, 0, 0, 0.65) calc(var(--r3-feather) - 20%),
+    transparent var(--r3-feather)
+  );
+  animation: r3-in-feather 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @keyframes r3-in-user {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.97);
+    transform: translate3d(0, 14px, 0) scale(0.965);
   }
-  to {
+  38% {
+    opacity: 0.92;
+  }
+  100% {
     opacity: 1;
     transform: none;
   }
 }
 @keyframes r3-in-assistant {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(12px) scale(0.995);
+    transform: translate3d(0, 14px, 0) scale(0.97);
   }
-  to {
+  38% {
+    opacity: 0.92;
+  }
+  100% {
     opacity: 1;
     transform: none;
+  }
+}
+@keyframes r3-in-feather {
+  0% {
+    --r3-feather: 0%;
+    filter: blur(7px);
+  }
+  45% {
+    --r3-feather: 88%;
+    filter: blur(1.6px);
+  }
+  100% {
+    --r3-feather: 148%;
+    filter: blur(0px);
   }
 }
 
@@ -797,9 +849,23 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
   }
   :where(html:not([data-laolao-mode="metre"])) .chat-group.r3-in--user,
   :where(html:not([data-laolao-mode="metre"])) .chat-group.r3-in--assistant,
+  :where(html:not([data-laolao-mode="metre"]))
+    .chat-group:is(.r3-in--user, .r3-in--assistant)
+    .chat-bubble,
   :where(html:not([data-laolao-mode="metre"])) .chat-bubble.r3-sheen::after {
     animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
+}
+:where(html:not([data-laolao-mode="metre"])[data-pinkie-reduce-motion])
+  :is(.chat-group.r3-in--user, .chat-group.r3-in--assistant),
+:where(html:not([data-laolao-mode="metre"])[data-pinkie-reduce-motion])
+  .chat-group:is(.r3-in--user, .r3-in--assistant)
+  .chat-bubble {
+  animation: none;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 /* 列数用 :nth-last-child 数，不用 table:has(…)：带 :has 的规则写到所有单元格，流式回复每出一个字整篇表格都要重算。 */
