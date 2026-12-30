@@ -82,6 +82,7 @@ private struct KeyCap<Face: Shape>: ViewModifier {
             .background {
                 if self.raised {
                     self.shape.fill(self.edge).lift(self.pressed ? .pressed : .resting, tone: self.tone).offset(y: self.depth)
+                        .allowsHitTesting(false)
                 }
             }
             .animation(self.still ? nil : (self.pressed ? .easeOut(duration: 0.06) : .spring(response: 0.25, dampingFraction: 0.42)), value: self.pressed)

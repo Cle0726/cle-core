@@ -247,6 +247,7 @@ struct MainPill: ButtonStyle {
             .topLight(Capsule())
             .modifier(PressLight(pressed: configuration.isPressed && self.enabled))
             .keyCap(Capsule(), edge: Glass.primary.mix(with: .black, by: 0.36), pressed: configuration.isPressed && self.enabled, raised: lit, tone: Glass.primary)
+            .contentShape(.capsule)
             .squash(configuration.isPressed, to: 0.975)
     }
 }
@@ -262,9 +263,10 @@ struct QuietPill: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .background(Glass.paper, in: .capsule)
-            .overlay(Capsule().strokeBorder(Glass.gold.opacity(0.6), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Glass.gold.opacity(0.6), lineWidth: 1).allowsHitTesting(false))
             .opacity(self.enabled || self.working ? 1 : 0.4)
             .keyCap(Capsule(), edge: Glass.gold.opacity(0.3), depth: 2, pressed: configuration.isPressed, raised: self.enabled && !self.working)
+            .contentShape(.capsule)
             .squash(configuration.isPressed, to: 0.975)
     }
 }
@@ -278,6 +280,8 @@ struct RoundButton: View {
         Button(action: self.action) {
             PocketGlyph(self.icon, 23)
                 .foregroundStyle(self.icon == "sparkles" ? Glass.accent : Glass.ink)
+                .frame(width: 46, height: 46)
+                .contentShape(.circle)
         }
         .buttonStyle(Face())
         .accessibilityLabel(self.label)
@@ -287,9 +291,8 @@ struct RoundButton: View {
     private struct Face: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .frame(width: 46, height: 46)
                 .background(Glass.paper, in: .circle)
-                .overlay(Circle().strokeBorder(Glass.gold.opacity(0.6), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Glass.gold.opacity(0.6), lineWidth: 1).allowsHitTesting(false))
                 .keyCap(Circle(), edge: Glass.gold.opacity(0.3), depth: 2, pressed: configuration.isPressed)
                 .contentShape(.circle)
                 .squash(configuration.isPressed, to: 0.97)

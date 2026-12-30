@@ -31,11 +31,12 @@ describe("installDomWatch", () => {
     );
   });
 
-  it("places the six shared rail entries in fixed order for every mount sequence", () => {
+  it("places the seven shared rail entries in fixed order for every mount sequence", () => {
     const order = [
       "pinkie-night-rail-entry",
       "pinkie-laser-rail-entry",
       "laolao-browser-workspace-entry",
+      "pinkie-whiteboard-entry",
       "pinkie-party-entry",
       "pinkie-roundtable-entry",
       "pinkie-power-entry",
@@ -61,7 +62,7 @@ describe("installDomWatch", () => {
       expect(Array.from(rail.children, (child) => child.id)).toEqual(order);
       checked++;
     }
-    expect(checked).toBe(720);
+    expect(checked).toBe(5040);
   });
 
   it("keeps legacy ordering of unknown entries and reuses existing nodes", () => {

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+// The server checks the active subscription too. Never put a device key in the launch URL.
+internal fun cloudWorkspaceUrl(plan: String?): String? = if (plan == "dev" || plan == "max") "https://api.cle0726.cv/cloud/" else null
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -118,6 +122,16 @@ internal fun AccountMenu(
     member?.let { Usage(it, onPlans) }
   } else {
     Text("会员 ›", Modifier.fillMaxWidth().letterEntry(onPlans).padding(Space.M), color = colors.primary)
+  }
+  val cloudUrl = cloudWorkspaceUrl(member?.plan)
+  if (cloudUrl != null) {
+    val browser = LocalUriHandler.current
+    Text(
+      "云端对话  ·  电脑离线也能继续  ›",
+      Modifier.fillMaxWidth().clickable(role = Role.Button) { browser.openUri(cloudUrl) }.padding(Space.M),
+      fontFamily = songti,
+      color = colors.primary,
+    )
   }
   uninvited?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.ink) }
 

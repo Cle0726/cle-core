@@ -136,7 +136,12 @@ html[data-laolao-classic-shell="1"]
   body
   .chat-workbench
   > .chat-workspace-rail.chat-workspace-rail--collapsed
-  > :is(#pinkie-roundtable-entry, #pinkie-party-entry, #pinkie-power-entry) {
+  > :is(
+    #pinkie-roundtable-entry,
+    #pinkie-party-entry,
+    #pinkie-whiteboard-entry,
+    #pinkie-power-entry
+  ) {
   width: 34px;
   min-height: 58px;
   margin: 2px auto;
@@ -150,7 +155,12 @@ html[data-laolao-classic-shell="1"]
   body
   .chat-workbench
   > .chat-workspace-rail.chat-workspace-rail--collapsed
-  > :is(#pinkie-roundtable-entry, #pinkie-party-entry, #pinkie-power-entry)
+  > :is(
+    #pinkie-roundtable-entry,
+    #pinkie-party-entry,
+    #pinkie-whiteboard-entry,
+    #pinkie-power-entry
+  )
   span {
   width: 24px;
   max-width: 24px;
@@ -201,7 +211,12 @@ html[data-laolao-classic-shell="1"]
   body
   .chat-workbench
   > .chat-workspace-rail:not(.chat-workspace-rail--collapsed)
-  > :is(#pinkie-roundtable-entry, #pinkie-party-entry, #pinkie-power-entry) {
+  > :is(
+    #pinkie-roundtable-entry,
+    #pinkie-party-entry,
+    #pinkie-whiteboard-entry,
+    #pinkie-power-entry
+  ) {
   display: none;
 }
 
@@ -456,15 +471,16 @@ html[data-pinkie-night] .chat-workspace-rail > #pinkie-laser-rail-entry[aria-pre
 .chat-workspace-rail:not(.chat-workspace-rail--collapsed) > .pinkie-rail-quick {
   display: none;
 }
-/* 下面三枚入口的图标和上面三枚同尺寸、同色。 */
-:is(#pinkie-party-entry, #pinkie-roundtable-entry, #pinkie-power-entry) > .pinkie-ic {
+/* 下面几枚带字入口的图标和上面三枚同尺寸、同色。 */
+:is(#pinkie-whiteboard-entry, #pinkie-party-entry, #pinkie-roundtable-entry, #pinkie-power-entry)
+  > .pinkie-ic {
   flex: none;
   width: 17px;
   height: 17px;
   color: #668b97;
 }
 html[data-pinkie-night]
-  :is(#pinkie-party-entry, #pinkie-roundtable-entry, #pinkie-power-entry)
+  :is(#pinkie-whiteboard-entry, #pinkie-party-entry, #pinkie-roundtable-entry, #pinkie-power-entry)
   > .pinkie-ic {
   color: #9fc3cd;
 }

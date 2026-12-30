@@ -70,6 +70,16 @@ function ensureEntryStyle(doc: Document, entry: WorkspaceRailEntry): void {
   doc.head.append(style);
 }
 
+const railSyncHooks = new Set<(doc: Document) => void>();
+
+/** Registers a callback invoked after each workspace rail entry sync pass. */
+export function onWorkspaceRailSync(listener: (doc: Document) => void): () => void {
+  railSyncHooks.add(listener);
+  return () => {
+    railSyncHooks.delete(listener);
+  };
+}
+
 /** One pass of each legacy `mount()`. Metre has no party / roundtable entry. */
 export function syncWorkspaceRailEntries(doc: Document = document): void {
   if (isMetreMode(doc)) {
@@ -81,6 +91,9 @@ export function syncWorkspaceRailEntries(doc: Document = document): void {
         node.remove();
       }
     }
+    for (const hook of railSyncHooks) {
+      hook(doc);
+    }
     return;
   }
   const rail = doc.querySelector(WORKSPACE_RAIL_SELECTOR);
@@ -91,6 +104,9 @@ export function syncWorkspaceRailEntries(doc: Document = document): void {
     }
     ensureEntryStyle(doc, entry);
     entry.mount(rail);
+  }
+  for (const hook of railSyncHooks) {
+    hook(doc);
   }
 }
 

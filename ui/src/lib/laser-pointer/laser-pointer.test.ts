@@ -14,6 +14,7 @@ import {
   LASER_HINT_COMPOSER_GAP,
   LASER_HINT_ID,
   LASER_HINT_MIN_BOTTOM,
+  LASER_INK_CLASS,
   LASER_ON_CLASS,
   LASER_RAIL_ENTRY_ID,
   LASER_SETTINGS_ID,
@@ -26,7 +27,19 @@ import {
   type LaserPointer,
 } from "./laser-pointer.ts";
 
-const GLOBAL_TYPES = ["resize", "pointermove", "pointerdown", "pointerup", "keydown", "wheel"];
+const GLOBAL_TYPES = [
+  "resize",
+  "pointermove",
+  "pointerdown",
+  "pointerup",
+  "pointercancel",
+  "blur",
+  "selectstart",
+  "dragstart",
+  "click",
+  "keydown",
+  "wheel",
+];
 
 let pointer: LaserPointer | null = null;
 let frames: FrameRequestCallback[] = [];
@@ -178,10 +191,16 @@ describe("overlay lifecycle", () => {
     p.on();
     expect(add.mock.calls.map((c) => c[0]).toSorted()).toEqual(GLOBAL_TYPES.toSorted());
     expect(add.mock.calls.find((c) => c[0] === "wheel")?.[2]).toEqual({ passive: false });
+    expect(add.mock.calls.find((c) => c[0] === "pointerdown")?.[2]).toEqual({ passive: false });
+    expect(add.mock.calls.find((c) => c[0] === "click")?.[2]).toBe(true);
     expect(rootAdd.mock.calls.map((c) => c[0])).toEqual(["pointerleave"]);
     p.off();
-    for (const [type, listener] of add.mock.calls) {
-      expect(remove).toHaveBeenCalledWith(type, listener);
+    for (const [type, listener, options] of add.mock.calls) {
+      if (options === true) {
+        expect(remove).toHaveBeenCalledWith(type, listener, true);
+      } else {
+        expect(remove).toHaveBeenCalledWith(type, listener);
+      }
     }
     expect(rootRemove).toHaveBeenCalledWith("pointerleave", rootAdd.mock.calls[0][1]);
     expect(window.cancelAnimationFrame).toHaveBeenCalled();
@@ -255,6 +274,67 @@ describe("tools and strokes", () => {
     expect(act("clear").disabled).toBe(true);
     act("close").click();
     expect(p.active()).toBe(false);
+  });
+
+  it("prevents text selection, dragstart, and accidental clicks while drawing with pen or highlighter", () => {
+    const p = make();
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "selectable chat text";
+    const clicked = vi.fn();
+    paragraph.addEventListener("click", clicked);
+    document.body.append(paragraph);
+
+    p.on();
+    expect(document.documentElement.classList.contains(LASER_INK_CLASS)).toBe(false);
+    p.setTool("pen");
+    expect(document.documentElement.classList.contains(LASER_INK_CLASS)).toBe(true);
+
+    const down = new MouseEvent("pointerdown", {
+      clientX: 40,
+      clientY: 40,
+      button: 0,
+      bubbles: true,
+      cancelable: true,
+    });
+    paragraph.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+
+    const sel = new Event("selectstart", { bubbles: true, cancelable: true });
+    paragraph.dispatchEvent(sel);
+    expect(sel.defaultPrevented).toBe(true);
+
+    const drag = new Event("dragstart", { bubbles: true, cancelable: true });
+    paragraph.dispatchEvent(drag);
+    expect(drag.defaultPrevented).toBe(true);
+
+    pointerEvent("pointermove", 90, 60);
+    pointerEvent("pointercancel", 90, 60);
+    expect(p.strokes()).toBe(1);
+
+    const strayClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+    paragraph.dispatchEvent(strayClick);
+    expect(strayClick.defaultPrevented).toBe(true);
+    expect(clicked).not.toHaveBeenCalled();
+
+    // Clicking a toolbar button does not start an ink stroke.
+    const barBtn = document.querySelector<HTMLButtonElement>(
+      `#${LASER_TOOLBAR_ID} [data-tool="hl"]`,
+    )!;
+    const barDown = new MouseEvent("pointerdown", {
+      clientX: 12,
+      clientY: 12,
+      button: 0,
+      bubbles: true,
+      cancelable: true,
+    });
+    barBtn.dispatchEvent(barDown);
+    expect(barDown.defaultPrevented).toBe(false);
+    barBtn.click();
+    expect(p.tool()).toBe("hl");
+    expect(document.documentElement.classList.contains(LASER_INK_CLASS)).toBe(true);
+
+    p.setTool("laser");
+    expect(document.documentElement.classList.contains(LASER_INK_CLASS)).toBe(false);
   });
 
   it("a new stroke empties the redo stack", () => {
@@ -561,6 +641,44 @@ describe("spotlight and magnifier", () => {
     await flush();
     expect(media.track.stop).toHaveBeenCalledTimes(1);
     expect(p.tool()).toBe("mag");
+  });
+
+  it("uses native viewport snapshot capture for magnifier where getDisplayMedia is absent", async () => {
+    const capture = vi.fn(async () => {
+      expect(document.getElementById(LASER_CANVAS_ID)?.style.visibility).toBe("hidden");
+      return "data:image/jpeg;base64,AAAA";
+    });
+    const origCreate = document.createElement.bind(document);
+    const imgLoad = vi.spyOn(document, "createElement");
+    imgLoad.mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag === "img") {
+        Object.defineProperty(el, "naturalWidth", { value: 1280, configurable: true });
+        Object.defineProperty(el, "naturalHeight", { value: 800, configurable: true });
+        Object.defineProperty(el, "complete", { value: true, configurable: true });
+      }
+      return el;
+    }) as typeof document.createElement);
+    pointer = createLaserPointer({
+      doc: document,
+      win: window,
+      storage: window.localStorage,
+      reducedMotion: false,
+      now: () => clock,
+      captureViewport: () => capture,
+    });
+    pointer.on();
+    pointer.setTool("mag");
+    await flush();
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(pointer.tool()).toBe("mag");
+    expect(document.getElementById(LASER_CANVAS_ID)?.style.visibility).toBe("");
+    pointerEvent("pointermove", 240, 180);
+    drawn = [];
+    runFrames(16);
+    expect(drawn).toContain("drawImage");
+    pointer.setTool("laser");
+    expect(pointer.tool()).toBe("laser");
   });
 });
 

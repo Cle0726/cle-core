@@ -44,6 +44,9 @@ export const ENERGY_PER_INPUT = 0.12;
 export const ENERGY_ON_SEND = 0.6;
 export const SETTLE_MS = 1200;
 export const IN_CLASS_MS = 900;
+export const SETTLED_CLASS_MS = 420;
+export const SEND_WINDOW_MS = 2000;
+export const RECONCILE_WINDOW_MS = 2500;
 export const SHEEN_DELAY_MS = 260;
 export const SHEEN_CLASS_MS = 1500;
 export const RECENT_BOLD_LIMIT = 8;
@@ -200,6 +203,9 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   let thread: Element | null = null;
   let threadObserver: Disconnectable | null = null;
   let settledAt = 0;
+  let lastSendAt = Number.NEGATIVE_INFINITY;
+  let lastAnimatedUserText = "";
+  let lastAnimatedUserAt = Number.NEGATIVE_INFINITY;
   let wasRunning = false;
   let suspended = false;
   const animatedGroups = new Set<Element>();
@@ -243,6 +249,11 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
 
   const off = () =>
     suspended || isOff({ documentElement: deps.doc.documentElement, matchMedia: deps.matchMedia });
+  // 轻量模式与「减少动效」不停消息气泡渐入羽化动效（和思考动画一致，保持打开）。
+  const bubbleEntranceOff = () =>
+    suspended ||
+    deps.doc.documentElement.hasAttribute("data-r2-off") ||
+    deps.doc.documentElement.hasAttribute("data-laolao-plain-composer");
   const runningFn = () => isRunning(deps.doc);
 
   const kickEnergy = () => {
@@ -348,14 +359,15 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   };
 
   const flyAwayImpl = () => {
-    if (off()) {
-      return;
-    }
     const ta = deps.doc.querySelector<HTMLTextAreaElement>(
       ".agent-chat__composer-combobox textarea",
     );
     const text = ta?.value.trim();
     if (!ta || !text) {
+      return;
+    }
+    lastSendAt = deps.now();
+    if (off()) {
       return;
     }
     const r = ta.getBoundingClientRect();
@@ -378,10 +390,16 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       ghost,
       ghost.animate(
         [
-          { transform: "translateY(0)", opacity: 0.55, filter: "blur(0)" },
-          { transform: "translateY(-36px)", opacity: 0, filter: "blur(1.5px)" },
+          { transform: "translate3d(0, 0, 0) scale(1)", opacity: 0.34, filter: "blur(0px)" },
+          {
+            transform: "translate3d(8px, -10px, 0) scale(0.99)",
+            opacity: 0.12,
+            filter: "blur(3px)",
+            offset: 0.45,
+          },
+          { transform: "translate3d(14px, -20px, 0) scale(0.98)", opacity: 0, filter: "blur(7px)" },
         ],
-        { duration: 380, easing: "cubic-bezier(.25,.8,.3,1)" },
+        { duration: 280, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
       ),
     );
   };
@@ -417,7 +435,8 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   };
 
   const watchThread = () => {
-    const next = deps.doc.querySelector(".chat-thread");
+    const next =
+      deps.doc.querySelector(".chat-thread-inner") ?? deps.doc.querySelector(".chat-thread");
     if (next === thread) {
       return;
     }
@@ -428,11 +447,31 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       return;
     }
     threadObserver = deps.observe(thread, { childList: true }, (records) => {
-      if (off() || deps.now() < settledAt) {
+      if (bubbleEntranceOff()) {
         return;
       }
+      const now = deps.now();
       const added: Element[] = [];
+      let removedUser = false;
+      let removedStreamingAssistant = false;
       for (const r of records) {
+        for (const n of Array.from(r.removedNodes ?? [])) {
+          if (n.nodeType !== 1) {
+            continue;
+          }
+          const el = n as Element;
+          if (!el.classList.contains("chat-group")) {
+            continue;
+          }
+          if (el.classList.contains("user")) {
+            removedUser = true;
+          } else if (
+            el.classList.contains("assistant") &&
+            Boolean(el.querySelector(".chat-bubble.streaming"))
+          ) {
+            removedStreamingAssistant = true;
+          }
+        }
         for (const n of Array.from(r.addedNodes)) {
           if (n.nodeType === 1 && (n as Element).classList.contains("chat-group")) {
             added.push(n as Element);
@@ -442,8 +481,41 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       if (!added.length || added.length > 2) {
         return;
       }
+      const freshTurn = now - lastSendAt <= SEND_WINDOW_MS;
+      if (now < settledAt && !freshTurn) {
+        return;
+      }
       for (const g of added) {
-        const cls = g.classList.contains("user") ? "r3-in--user" : "r3-in--assistant";
+        const isUser = g.classList.contains("user");
+        if (isUser) {
+          const text = (g.textContent ?? "").trim();
+          const isDurableSwap =
+            removedUser ||
+            (Boolean(text) &&
+              text === lastAnimatedUserText &&
+              now - lastAnimatedUserAt <= RECONCILE_WINDOW_MS &&
+              lastSendAt <= lastAnimatedUserAt);
+          if (isDurableSwap) {
+            g.classList.add("r3-settled");
+            animatedGroups.add(g);
+            trackedTimeout(() => {
+              animatedGroups.delete(g);
+              g.classList.remove("r3-settled");
+            }, SETTLED_CLASS_MS);
+            continue;
+          }
+          lastAnimatedUserText = text;
+          lastAnimatedUserAt = now;
+        } else if (g.classList.contains("assistant") && removedStreamingAssistant) {
+          g.classList.add("r3-settled");
+          animatedGroups.add(g);
+          trackedTimeout(() => {
+            animatedGroups.delete(g);
+            g.classList.remove("r3-settled");
+          }, SETTLED_CLASS_MS);
+          continue;
+        }
+        const cls = isUser ? "r3-in--user" : "r3-in--assistant";
         g.classList.add("r3-in", cls);
         animatedGroups.add(g);
         trackedTimeout(() => {
@@ -521,9 +593,12 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     }
     timeoutHandles.clear();
     for (const group of animatedGroups) {
-      group.classList.remove("r3-in", "r3-in--user", "r3-in--assistant", "r3-sheen");
+      group.classList.remove("r3-in", "r3-in--user", "r3-in--assistant", "r3-settled", "r3-sheen");
     }
     animatedGroups.clear();
+    lastSendAt = Number.NEGATIVE_INFINITY;
+    lastAnimatedUserText = "";
+    lastAnimatedUserAt = Number.NEGATIVE_INFINITY;
     for (const [effect, animation] of transientEffects) {
       animation.cancel();
       effect.remove();

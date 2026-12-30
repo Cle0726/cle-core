@@ -91,8 +91,15 @@ final class PinkieFlowTests: XCTestCase {
     /// Where the computer has side chats, the menu sits at the foot of their list.
     private func openMenu() {
         let rooms = self.app.buttons["子聊天"]
-        if rooms.exists { rooms.tap() }
-        self.app.buttons["菜单"].tap()
+        let menu = self.app.buttons["菜单"]
+        if rooms.waitForExistence(timeout: 5) {
+            rooms.tap()
+            if !menu.waitForExistence(timeout: 10), rooms.exists, rooms.isHittable {
+                rooms.tap()
+            }
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "没有打开菜单按钮")
+        menu.tap()
     }
 
     /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
@@ -429,11 +436,19 @@ final class PinkieFlowTests: XCTestCase {
         self.app.launch()
         let next = self.app.buttons["下一步"]
         if next.waitForExistence(timeout: 5) {
+            Thread.sleep(forTimeInterval: 1)
             next.tap()
+            let practice = self.app.buttons["试试轻点画面"]
+            if !practice.waitForExistence(timeout: 12), next.exists, next.isHittable {
+                next.tap()
+            }
             // A slow simulator takes seconds to turn each page; a tap before it has turned is lost.
-            XCTAssertTrue(self.app.buttons["试试轻点画面"].waitForExistence(timeout: 40))
+            XCTAssertTrue(practice.waitForExistence(timeout: 40))
             next.tap()
             let enter = self.app.buttons["前往登录"]
+            if !enter.waitForExistence(timeout: 12), next.exists, next.isHittable {
+                next.tap()
+            }
             XCTAssertTrue(enter.waitForExistence(timeout: 40))
             enter.tap()
         }

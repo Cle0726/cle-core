@@ -1,8 +1,15 @@
 import SwiftUI
 
+/// The cloud service authenticates the user itself. This link carries no credentials.
+func cloudWorkspaceURL(_ plan: String?) -> URL? {
+    guard plan == "dev" || plan == "max" else { return nil }
+    return URL(string: "https://api.cle0726.cv/cloud/")
+}
+
 /// The account and everything the menu holds, as one letter: who, how much of the week is used, four
 /// stamps for the pages, then the paper, the switches, the picture and the way out. As on Android.
 struct MenuSheet: View {
+    @Environment(\.openURL) private var openCloud
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var leaving = false
     let model: PinkieModel
@@ -96,6 +103,16 @@ struct MenuSheet: View {
             }
             .buttonStyle(RowPress())
             .place(self.$memberKey)
+        }
+        if let workspace = cloudWorkspaceURL(self.model.membership?.plan) {
+            Button { self.openCloud(workspace) } label: {
+                Text("云端对话  ·  电脑离线也能继续  ›")
+                    .font(.song(15, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(Glass.primary)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(RowPress())
         }
         if let refused = self.model.uninvited {
             Text(refused).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)

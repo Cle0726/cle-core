@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PINKIE_ICON_NAMES, pinkieIconMarkup, pinkieIconNode } from "./pinkie-icons.ts";
 
 describe("PINKIE_ICON_NAMES", () => {
-  it("contains the nine injection icons, then the three rail entries, in declaration order", () => {
+  it("contains the nine injection icons, then the four rail entries, in declaration order", () => {
     expect(PINKIE_ICON_NAMES).toEqual([
       "new-session",
       "temp",
@@ -20,6 +20,7 @@ describe("PINKIE_ICON_NAMES", () => {
       "party-space",
       "roundtable",
       "power-tuning",
+      "whiteboard",
     ]);
     expect(Object.isFrozen(PINKIE_ICON_NAMES)).toBe(true);
   });
@@ -50,6 +51,7 @@ describe("pinkieIconMarkup", () => {
     expect(pinkieIconMarkup("works")).toContain("pk-cherry pk-f");
     expect(pinkieIconMarkup("globe")).toContain("pk-sweep pk-a");
     expect(pinkieIconMarkup("more")).toContain("pk-dot pk-f");
+    expect(pinkieIconMarkup("whiteboard")).toContain("pk-a");
   });
 });
 

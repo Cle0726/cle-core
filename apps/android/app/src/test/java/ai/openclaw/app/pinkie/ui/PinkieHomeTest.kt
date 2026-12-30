@@ -28,6 +28,14 @@ import java.time.LocalDateTime
 
 class PinkieHomeTest {
   @Test
+  fun cloudWorkspaceNeedsAnEligiblePlanNotAnOnlineDesktop() {
+    for (plan in listOf("dev", "max")) {
+      assertEquals("https://api.cle0726.cv/cloud/", cloudWorkspaceUrl(plan))
+    }
+    for (plan in listOf(null, "free", "plus", "pro", "admin", "MAX")) assertNull(cloudWorkspaceUrl(plan))
+  }
+
+  @Test
   fun practiceUsesLandscapeDesktopInsteadOfThePortraitWallpaper() {
     // The fold animation assumes the same 16:10 desktop as the live view.
     val png = java.io.File("src/main/res/drawable-nodpi/pinkie_practice.png")
