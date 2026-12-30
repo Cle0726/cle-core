@@ -4,20 +4,63 @@ import UIKit
 // 信笺: what the function pages are made of. Paper with an airmail edge, a ribbon under the page's
 // name, a postmark for a date, a wax seal for the one thing the page is for. The same as on Android.
 
-extension Font {
-    /// Not every iPhone has the Song face; where it is missing the system's serif stands in.
-    static let hasSong = UIFont(name: "STSongti-SC-Regular", size: 17) != nil
+/// The Song face the app carries: iPhones have none built in. It is a cut of Noto Serif SC with the
+/// everyday characters (Fonts/PinkieSong-OFL.txt, tools/subset_song.py).
+enum Song {
+    static func name(_ weight: Font.Weight) -> String {
+        weight == .bold || weight == .semibold || weight == .heavy ? "PinkieSong-Bold" : "PinkieSong-Regular"
+    }
 
-    /// Chinese titles are set in the Song face; the italic word beside them is Cormorant.
+    private static let characters: CharacterSet = {
+        guard let font = UIFont(name: "PinkieSong-Regular", size: 17) else { return CharacterSet() }
+        return CTFontCopyCharacterSet(font as CTFont) as CharacterSet
+    }()
+
+    /// Whether every character of the line is in the cut. A line is never set in two faces: with one
+    /// character missing all of it goes to the system's. Emoji draw in their own colour face either way.
+    static func covers(_ line: String) -> Bool {
+        line.unicodeScalars.allSatisfy { scalar in
+            self.characters.contains(scalar)
+                || scalar.properties.isWhitespace
+                || scalar.properties.isEmojiPresentation
+                || scalar.properties.isVariationSelector
+                || scalar == "\u{200D}"
+        }
+    }
+}
+
+extension Font {
+    /// For the app's own words. What a user wrote goes through `songLine` instead.
     static func song(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        let heavy = weight == .bold || weight == .semibold || weight == .heavy
-        if self.hasSong { return .custom(heavy ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: size, relativeTo: style) }
-        return .system(size: size, weight: weight, design: .serif)
+        .custom(Song.name(weight), size: size, relativeTo: style)
     }
 
     /// The same italic serif the website uses; Latin only.
     static func cormorant(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
         .custom("CormorantGaramondLight-MediumItalic", size: size, relativeTo: style)
+    }
+}
+
+extension View {
+    /// The Song face for a line a user wrote, or the system's face for all of it when the cut lacks a character.
+    func songLine(_ line: String, _ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> some View {
+        self.modifier(SongLine(line: line, size: size, weight: weight, style: style))
+    }
+}
+
+private struct SongLine: ViewModifier {
+    let line: String
+    let weight: Font.Weight
+    @ScaledMetric private var size: CGFloat
+
+    init(line: String, size: CGFloat, weight: Font.Weight, style: Font.TextStyle) {
+        self.line = line
+        self.weight = weight
+        self._size = ScaledMetric(wrappedValue: size, relativeTo: style)
+    }
+
+    func body(content: Content) -> some View {
+        content.font(Song.covers(self.line) ? .custom(Song.name(self.weight), fixedSize: self.size) : .system(size: self.size, weight: self.weight))
     }
 }
 

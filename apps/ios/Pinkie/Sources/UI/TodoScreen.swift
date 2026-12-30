@@ -256,7 +256,7 @@ private struct LeadCard: View {
             VStack(alignment: .leading, spacing: Glass.Space.s) {
                 Text(overdue ? "过期了" : "下一件").font(.song(14, .bold)).tracking(3).foregroundStyle(tone)
                 // The thing itself is the lead; its day is a note under it.
-                Text(self.item.title).font(.song(26, .bold, relativeTo: .title2)).lineSpacing(4).lineLimit(3)
+                Text(self.item.title).songLine(self.item.title, 26, .bold, relativeTo: .title2).lineSpacing(4).lineLimit(3)
                     .foregroundStyle(Glass.ink).multilineTextAlignment(.leading)
                     .padding(.trailing, dated ? 76 : 0)
                 if !self.item.note.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -307,7 +307,7 @@ private struct TodoRow: View {
             CheckKey(done: done, label: (done ? "放回去 " : "做完 ") + self.item.title, action: self.onCheck)
             Button { self.onOpen(GrowFrom(rect: self.place)) } label: {
                 HStack(spacing: Glass.Space.m) {
-                    Text(self.item.title).font(.song(17)).strikethrough(done)
+                    Text(self.item.title).songLine(self.item.title, 17).strikethrough(done)
                         .foregroundStyle(done ? Glass.inkSoft : Glass.ink)
                         .lineLimit(2).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)

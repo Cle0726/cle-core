@@ -13,7 +13,7 @@ private enum Paper {
 
     /// The same italic serif the website uses; Latin only.
     static func latin(_ size: CGFloat) -> Font { .custom("CormorantGaramondLight-MediumItalic", size: size) }
-    static func song(_ size: CGFloat) -> Font { .custom("Songti SC", size: size).weight(.semibold) }
+    static func song(_ size: CGFloat) -> Font { .song(size, .semibold) }
 }
 
 func usageText(_ usedPercent: Int) -> String { usedPercent >= 100 ? "本周用量已用完" : "本周已用 \(usedPercent)%" }
@@ -205,7 +205,7 @@ private struct PlanRow: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 if self.plan.id == "free" {
-                    Text(self.plan.name).font(Paper.song(26)).kerning(3).foregroundStyle(Paper.ink)
+                    Text(self.plan.name).songLine(self.plan.name, 26, .semibold).kerning(3).foregroundStyle(Paper.ink)
                 } else {
                     Text(self.plan.name).font(Paper.latin(36)).foregroundStyle(Paper.ink)
                 }

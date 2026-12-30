@@ -57,8 +57,10 @@ private func item(_ title: String, _ due: Int64, done: Bool = false) -> Todo {
     for choice in LensLight.allCases {
         #expect(UIImage(named: choice.nightArtwork) != nil, "夜间底图没有打进包：\(choice.nightArtwork)")
     }
-    let song = UIFont.familyNames.filter { $0.localizedCaseInsensitiveContains("song") }
-    print("PINKIE-FONTS song faces: \(song)")
-    #expect(Font.hasSong, "系统里没有宋体，中文标题会退回黑体。Song faces found: \(song)")
+    #expect(UIFont(name: "PinkieSong-Regular", size: 17) != nil)
+    #expect(UIFont(name: "PinkieSong-Bold", size: 17) != nil)
     #expect(UIFont(name: "CormorantGaramondLight-MediumItalic", size: 17) != nil)
+    #expect(Song.covers("交数学作业 Math homework 12·29，下一件！🎉"))
+    // One rare character takes the whole line to the system's face.
+    #expect(!Song.covers("读《龘》"))
 }
