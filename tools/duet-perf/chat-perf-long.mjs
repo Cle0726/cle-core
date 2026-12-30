@@ -263,7 +263,9 @@ async function openChat(browser, origin, turns, variant = {}) {
     localStorage.setItem(`openclaw.control.currentGateway.v1:${gatewayUrl}`, gatewayUrl);
     if (window.__perfNoAmbient) localStorage.setItem('pinkie-buddy-prefs-v1', JSON.stringify({ambient: false}));
     window.__fakeSeedHistory = seed;
-  }, {session: SESSION, seed: history(turns)});
+  }, {session: SESSION, seed: mode === 'json' ? [...history(turns),
+    {role: 'user', content: [{type: 'text', text: '只给我 JSON'}], timestamp: Date.now() - 2000},
+    {role: 'assistant', content: [{type: 'text', text: '```json\n{"a": 1}\n```'}], stopReason: 'stop', timestamp: Date.now() - 1000}] : history(turns)});
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -407,21 +409,14 @@ const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
   if (mode === 'json') {
-    // 整条回复只有一个 JSON 代码块时，气泡宽不宽。出字中量（代码块已闭合）。
+    // 整条回复只有一个 JSON 代码块时，气泡宽不宽（回复已经结束、来自历史记录）。
     const {context, page, errors} = await openChat(browser, server.origin, 2);
-    const runId = await startRun(page);
-    await page.evaluate((id) => {
-      const fake = window.__fake;
-      const full = '```json\n{"a": 1}\n```\n';
-      fake.state.activeRuns.add(id);
-      for (const socket of fake.state.sockets) socket._event('chat', {sessionKey: fake.SK, agentId: 'main', runId: id, seq: 0, state: 'delta', deltaText: full, message: {role: 'assistant', content: [{type: 'text', text: full}], timestamp: Date.now()}});
-    }, runId);
-    await page.waitForTimeout(2500);
     console.log('JSONWIDTH ' + JSON.stringify({label, ...(await page.evaluate(() => {
-      const bubble = document.querySelector('.chat-bubble.streaming');
+      const hits = [...document.querySelectorAll('.chat-group.assistant .chat-bubble')].filter((b) => b.querySelector('details.json-collapse'));
+      const bubble = hits[hits.length - 1];
       if (!bubble) return {found: false};
       const text = bubble.querySelector('.chat-text');
-      return {found: true, bubble: Math.round(bubble.getBoundingClientRect().width), column: Math.round(bubble.closest('.chat-group-messages').getBoundingClientRect().width),
+      return {found: true, streaming: bubble.classList.contains('streaming'), bubble: Math.round(bubble.getBoundingClientRect().width), column: Math.round(bubble.closest('.chat-group-messages').getBoundingClientRect().width),
         children: [...(text?.children || [])].map((c) => c.tagName + '.' + c.className)};
     }))}));
     if (errors.length) console.log('PAGEERRORS ' + JSON.stringify(errors.slice(0, 5)));
