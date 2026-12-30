@@ -75,6 +75,65 @@ function userSpokeBetween(host: ParentNode, card: Element, target: Element): boo
   );
 }
 
+/**
+ * Resolves the outermost visible assistant turn group. Inner timeline rows
+ * (`.chat-group--timeline-step`) live inside `<details class="pinkie-process">`
+ * and would hide the plan card whenever the process card is collapsed.
+ */
+function outerAssistantGroup(node: Element | null | undefined): Element | null {
+  let group = node?.closest(".chat-group.assistant") ?? null;
+  while (group) {
+    const parent = group.parentElement?.closest(".chat-group.assistant") ?? null;
+    if (!parent) {
+      return group.classList.contains("chat-group--timeline-step") ||
+        Boolean(group.closest(".pinkie-process"))
+        ? null
+        : group;
+    }
+    group = parent;
+  }
+  return null;
+}
+
+function latestOuterAssistantGroup(host: ParentNode): Element | undefined {
+  const groups = host.querySelectorAll(".chat-group.assistant");
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (
+      !group.classList.contains("chat-group--timeline-step") &&
+      !group.closest(".pinkie-process")
+    ) {
+      return group;
+    }
+  }
+  return undefined;
+}
+
+function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
+  const toolCallId = plan.toolCallId;
+  if (toolCallId) {
+    const byMessageId = [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((node) =>
+      (node.dataset.messageId ?? "").includes(toolCallId),
+    );
+    if (byMessageId) {
+      return byMessageId;
+    }
+    const byProcessCalls = [...host.querySelectorAll<HTMLElement>("[data-pinkie-tool-calls]")].find(
+      (node) => (node.dataset.pinkieToolCalls ?? "").split(" ").includes(toolCallId),
+    );
+    if (byProcessCalls) {
+      return byProcessCalls;
+    }
+  }
+  const runId = plan.runId;
+  if (runId) {
+    return [...host.querySelectorAll<HTMLElement>("[data-pinkie-run]")].find(
+      (node) => node.dataset.pinkieRun === runId,
+    );
+  }
+  return undefined;
+}
+
 export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let card: HTMLElement | null = null;
   let sig = "";
@@ -264,16 +323,10 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         removeCard();
         return;
       }
-      const toolCallId = plan.toolCallId;
-      const match = toolCallId
-        ? [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((node) =>
-            (node.dataset.messageId ?? "").includes(toolCallId),
-          )
-        : undefined;
       const target =
-        match?.closest(".chat-group.assistant") ??
+        outerAssistantGroup(findPlanAnchor(host, plan)) ??
         (now - Number(plan.updatedAt) < RECENT_PLAN_MS
-          ? [...host.querySelectorAll(".chat-group.assistant")].pop()
+          ? latestOuterAssistantGroup(host)
           : undefined);
       if (!target) {
         return;
