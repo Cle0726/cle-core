@@ -65,6 +65,49 @@ if (process.argv.includes("--probe")) {
     name: "smooth-probe",
     enforce: "pre",
     transform(code, id) {
+      if (id.endsWith("/src/components/markdown.ts")) {
+        // 两组都提前计算同一批安全 HTML，清空正常缓存，再由回放决定是否复用。
+        // 测完逐块比较，避免把减少 DOM 节点的收益误算给解析器。
+        const entry = "export function toStreamingMarkdownParts(";
+        if (!code.includes(entry)) throw Error("流式分块入口变化");
+        code =
+          code.replace(entry, "function renderProbeParts(") +
+          `
+          import { loadKatex as warmMath } from "../lib/rich-math/render-markdown-math.ts";
+          const prepared = new Map();
+          const seen = new Map();
+          if (window.variant === "prepared" || window.variant === "warm") {
+            (window.Pinkie ??= {}).smoothMarkdown = {
+              async prepare(frames) {
+                await warmMath();
+                const options = { codeBlockChrome: "copy", fileLinks: true, shortFileLinks: true };
+                for (const frame of frames) {
+                  prepared.set(frame, renderProbeParts(frame, options));
+                }
+                markdownCache.clear();
+                streamingBlockCache.clear();
+              },
+              verify() {
+                for (const [frame, parts] of prepared) {
+                  const actual = seen.get(frame);
+                  if (!actual || actual.length !== parts.length ||
+                      parts.some((part, i) => part !== actual[i])) {
+                    throw Error("流式 HTML 不一致，累计字数 " + frame.length);
+                  }
+                }
+                return seen.size;
+              },
+            };
+          }
+          export function toStreamingMarkdownParts(text, options) {
+            if (!window.measuring || !prepared.size) return renderProbeParts(text, options);
+            if (!prepared.has(text)) throw Error("样本未覆盖，累计字数 " + text.length);
+            const parts = window.variant === "prepared" ? prepared.get(text) : renderProbeParts(text, options);
+            seen.set(text, parts);
+            return parts;
+          }
+        `;
+      }
       if (id.endsWith("/src/pages/chat/components/chat-thread.ts")) {
         code = 'import { noChange as smoothNoChange } from "lit";\n' + code;
       }
