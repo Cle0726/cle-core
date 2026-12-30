@@ -88,6 +88,7 @@ final class PinkieModel {
         self.directChat.todos = self.todos
         self.directChat.memories = self.memories
         self.briefing.todos = self.todos
+        self.briefing.memories = self.memories
         self.cards.localBriefing = self.briefing
         self.briefing.onChange = { [weak self] in self?.cards.localStatus($0) }
         self.todos.onChange = { [weak self] in
@@ -145,7 +146,12 @@ final class PinkieModel {
 
     private var membershipVersion = 0
 
-    func refreshMembership() async { try? await self.keepMembership(refresh: true) { try await self.api.membership($0) } }
+    func refreshMembership() async {
+        if let session = self.session {
+            Task { _ = await self.api.discoverUpstreamModels(session) }
+        }
+        try? await self.keepMembership(refresh: true) { try await self.api.membership($0) }
+    }
 
     @discardableResult
     func ackGift(_ id: String, dismiss: Bool = false) async throws -> Bool {
