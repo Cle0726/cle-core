@@ -132,7 +132,7 @@ private struct FlyingPaper: View, Animatable {
     var body: some View {
         let t = self.target == nil ? 0 : self.travel
         let to = self.target ?? self.shell
-        let arc = 4 * t * (1 - t)
+        let arc = CGFloat(4 * t * (1 - t))
         let lift = min(1, max(0, t / 0.25))
         let frame = CGRect(
             x: mix(self.shell.minX, to.minX, t) + 9 * arc,

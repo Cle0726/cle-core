@@ -163,7 +163,7 @@ struct PlansView: View {
                         self.doing.clear()
                     }
                 }
-            SealButton(text: self.doing.busy ? "稍候" : "兑换", label: "兑换", enabled: !self.doing.busy, action: self.redeem)
+            SealButton(text: self.doing.busy ? "稍候" : "兑换", label: "兑换", enabled: !self.doing.busy, action: { self.redeem() })
                 .padding(.trailing, Glass.Space.xs)
         }
         .padding(.vertical, Glass.Space.xs)
