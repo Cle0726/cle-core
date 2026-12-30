@@ -37,7 +37,11 @@ struct PinkieApp: App {
                         self.model.wake()
                         ClassReminders.schedule(self.timetable.timetable)
                         PinkieReminders.seen(self.model)
-                        Task { await self.watch.check() }
+                        Task {
+                            await self.watch.check()
+                            await self.model.briefing.deliverDueIfNeeded { [model = self.model] in try await model.ask($0, $1) }
+                            self.model.briefing.schedule()
+                        }
                     case .background:
                         PinkieReminders.schedule()
                         PinkieReminders.seen(self.model)
@@ -50,6 +54,7 @@ struct PinkieApp: App {
             await ClassReminders.schedule(timetable.timetable)
             await ClassReminders.finished()
             await PinkieReminders.look(model)
+            await model.briefing.deliverDueIfNeeded { try await model.ask($0, $1) }
             await model.briefing.schedule()
             await TodoNotifications.schedule(model.todos.items)
             // The system gives about half a minute.

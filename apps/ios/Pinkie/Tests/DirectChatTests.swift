@@ -93,4 +93,35 @@ struct DirectChatTests {
         #expect(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
         #expect(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
     }
+
+    @Test func rankUpstreamModelsFiltersMediaAndPrioritizesLightModels() {
+        let ranked = PinkieAccountAPI.rankUpstreamModels([
+            "dall-e-3",
+            "veo-3-video",
+            "text-embedding-3-small",
+            "claude-opus-4",
+            "custom-fast-v2",
+            "gemini-3-flash-preview",
+        ])
+        #expect(ranked == ["gemini-3-flash-preview", "custom-fast-v2", "claude-opus-4"])
+        #expect(PinkieAccountAPI.rankUpstreamModels([]) == PinkieAccountAPI.phoneLightModels)
+    }
+
+    @MainActor @Test func combinedRememberAndTodoSavesBoth() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "combo-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let memories = LocalMemory()
+        memories.bind(dir)
+        let todos = PhoneTodos(now: { 1_700_000_000_000 })
+        todos.bind(dir)
+        let reply = """
+        好的，碧琪帮你记下啦。
+        <remember>每周五下午有例会</remember>
+        <todo>{"title":"交实验报告","due":"2027-03-01 15:00"}</todo>
+        """
+        let visible = memories.finish("记住我每周五下午有例会，并提醒我交实验报告", reply) { todos.keepFrom($0) }
+        #expect(visible == "好的，碧琪帮你记下啦。")
+        #expect(memories.records.map(\.text) == ["每周五下午有例会"])
+        #expect(todos.items.map(\.title) == ["交实验报告"])
+    }
 }

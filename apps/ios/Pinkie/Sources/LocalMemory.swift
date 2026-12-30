@@ -86,13 +86,22 @@ final class LocalMemory {
         guard reply.localizedCaseInsensitiveContains("<remember") else { return otherwise(reply) }
         let body = PhoneLocal.visible(reply)
         let suffix = reply.dropFirst(body.count)
-        let tag = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard body.isEmpty || suffix.hasPrefix("\n"), tag.hasPrefix("<remember>"), tag.hasSuffix("</remember>"), tag.count > 21,
+        let lines = suffix.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let rememberLines = lines.filter { $0.lowercased().contains("<remember") }
+        let todoLines = lines.filter { !$0.lowercased().contains("<remember") }
+        guard body.isEmpty || suffix.hasPrefix("\n"),
+              rememberLines.count == 1,
+              let tag = rememberLines.first,
+              tag.hasPrefix("<remember>"), tag.hasSuffix("</remember>"), tag.count > 21,
               user.range(of: "(?i)记住|记一下|记得|记下来|记下|记着|以后|偏好|称呼我|叫我|remember", options: .regularExpression) != nil else { return PhoneLocal.unsavedReply(body) }
         let text = String(tag.dropFirst(10).dropLast(11))
         guard text.rangeOfCharacter(from: CharacterSet(charactersIn: "<>\r\n")) == nil else { return PhoneLocal.unsavedReply(body) }
         do {
             try self.save(text: text)
+            if !todoLines.isEmpty {
+                let forwarded = (body.isEmpty ? "" : body + "\n") + todoLines.joined(separator: "\n")
+                return otherwise(forwarded)
+            }
             return body.isEmpty ? "记住了。" : body
         } catch { return PhoneLocal.unsavedReply(body) }
     }

@@ -26,12 +26,6 @@ struct DeliveryTimes: Decodable, Equatable {
     }
 }
 
-struct DailyLetter: Equatable {
-    let title: String
-    let body: String
-    let time: Int64?
-}
-
 /// The newest answer to 【每日早报】 or 【每日晚报】 in that chat.
 func letterFromHistory(_ raw: Data) -> DailyLetter? {
     guard let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any], let rows = root["messages"] as? [[String: Any]] else { return nil }
@@ -107,8 +101,9 @@ struct BriefingScreen: View {
     private var connected: Bool { self.model.connection == .on }
 
     var body: some View {
-        let enabled = self.model.cards.briefing
-        let times = self.box.times
+        let enabled = self.model.cards.briefing ?? self.model.briefing.enabled
+        let times = self.box.times ?? self.model.briefing.deliveryTimes
+        let letter = self.box.letter ?? self.model.briefing.latestLetter
         ZStack {
             Glass.base.ignoresSafeArea()
             HomePaper(charm: false)
@@ -116,21 +111,23 @@ struct BriefingScreen: View {
                 LetterHeader(title: "早晚报", english: "Post", pull: self.pull, onClose: self.onClose)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Glass.Space.xl) {
-                        if let letter = self.box.letter { LetterEnvelope(letter: letter).id(letter.time) }
-                        if self.reading, times == nil { PageSkeleton() }
-                        if enabled != nil || times != nil { self.settings(enabled, times) }
+                        if let letter { LetterEnvelope(letter: letter).id(letter.time) }
+                        if self.reading, self.connected, self.box.times == nil { PageSkeleton() }
+                        self.settings(enabled, times)
                         if !self.connected {
-                            Button { self.onConnect() } label: { Text("电脑未连接 · 去连接").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
+                            Text("未连接电脑时，手机会自动调用你的官方模型额度按时写早晚报并提醒。")
+                                .font(.footnote)
+                                .foregroundStyle(Glass.inkSoft)
                         } else if self.failed {
                             Button { self.attempt += 1 } label: { Text("没读到早晚报 · 重试").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
                         }
                         Problem(text: self.doing.problem)
                         if !self.notice.isEmpty { Text(self.notice).foregroundStyle(Glass.inkSoft) }
-                        if self.connected, times != nil, enabled == true { self.send }
+                        if enabled { self.send }
                     }
                     .padding(Glass.Space.l)
                     .animation(self.still ? Motion.fade : Motion.travel, value: self.choosing)
-                    .animation(self.still ? Motion.fade : Motion.travel, value: self.box.letter)
+                    .animation(self.still ? Motion.fade : Motion.travel, value: letter)
                 }
                 .onScrollGeometryChange(for: CGFloat.self, of: { max(0, -($0.contentOffset.y + $0.contentInsets.top)) }) { _, over in
                     self.pull.overscrolled(over)
@@ -138,10 +135,15 @@ struct BriefingScreen: View {
                 .onScrollPhaseChange { old, new in if old == .interacting, new != .interacting { self.pull.letGo() } }
             }
             .accessibilityHidden(self.editing != nil)
-            if let editing, let times {
+            if let editing {
                 GrowingLetter(from: editing.from, onClosed: { self.editing = nil }) { close in
-                    ClockEditor(slot: editing.slot, times: times, connected: self.connected, onClose: close) { value in
-                        self.box.times = try await self.model.cards.setBriefingTime(editing.slot, value)
+                    ClockEditor(slot: editing.slot, times: times, connected: true, onClose: close) { value in
+                        if self.connected {
+                            self.box.times = try await self.model.cards.setBriefingTime(editing.slot, value)
+                        } else {
+                            try self.model.briefing.setTime(editing.slot, value)
+                            self.box.times = self.model.briefing.deliveryTimes
+                        }
                     }
                 }
                 .id(editing.id)
@@ -175,7 +177,7 @@ struct BriefingScreen: View {
                     DeliveryRow(
                         slot: slot, clock: slot == "morning" ? times.morning : times.evening,
                         sentToday: times.sent[slot] == Day(Date()).text,
-                        editable: self.connected && !self.doing.busy) { self.editing = Editing(slot: slot, from: $0) }
+                        editable: !self.doing.busy) { self.editing = Editing(slot: slot, from: $0) }
                 }
             }
         }
@@ -193,9 +195,17 @@ struct BriefingScreen: View {
                         self.choosing = false
                         self.notice = ""
                         self.doing.run {
-                            try await self.model.cards.runBriefing(slot)
-                            self.notice = "已请 Pinkie 写" + label
-                            self.awaiting = label
+                            if self.connected {
+                                try await self.model.cards.runBriefing(slot)
+                                self.notice = "已请 Pinkie 写" + label
+                                self.awaiting = label
+                            } else {
+                                self.notice = "碧琪正在写" + label + "…"
+                                let written = try await self.model.briefing.compose(slot) { [model = self.model] in try await model.ask($0, $1) }
+                                self.box.letter = written
+                                self.box.times = self.model.briefing.deliveryTimes
+                                self.notice = ""
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -213,7 +223,11 @@ struct BriefingScreen: View {
         self.failed = false
         defer { self.reading = false }
         try? await self.model.cards.refreshBriefing()
-        guard self.connected else { return }
+        guard self.connected else {
+            self.box.times = self.model.briefing.deliveryTimes
+            if self.box.letter == nil { self.box.letter = self.model.briefing.latestLetter }
+            return
+        }
         do {
             let times = try await self.model.cards.briefingTimes()
             if self.box.times?.session != times.session { self.box.letter = nil }
