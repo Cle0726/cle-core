@@ -140,7 +140,27 @@ final class PinkieModel {
         if let old { await self.api.signOut(old) }
     }
 
-    func refreshMembership() async { try? await self.keepMembership { try await self.api.membership($0) } }
+    private var membershipVersion = 0
+
+    func refreshMembership() async { try? await self.keepMembership(refresh: true) { try await self.api.membership($0) } }
+
+    @discardableResult
+    func ackGift(_ id: String, dismiss: Bool = false) async throws -> Bool {
+        let owner = self.session
+        let receipt = try await self.signedIn { try await self.api.ackGift($0, id: id, dismiss: dismiss) }
+        guard self.session == owner, receipt.id == id, var member = self.membership,
+              var gifts = member.gifts, let i = gifts.firstIndex(where: { $0.id == id }) else { return false }
+        self.membershipVersion += 1
+        gifts[i].seenAt = receipt.seenAt
+        if let dismissedAt = receipt.dismissedAt { gifts[i].dismissedAt = dismissedAt }
+        member.gifts = gifts
+        self.membership = member
+        return receipt.first != false
+    }
+
+    func useGift(_ id: String) async throws {
+        try await self.keepMembership { try await self.api.useGift($0, id: id) }
+    }
 
     func previewCode(_ code: String) async throws -> PinkieCodePreview? {
         try await self.signedIn { try await self.api.previewCode($0, code: code) }
@@ -148,12 +168,14 @@ final class PinkieModel {
 
     func redeem(_ code: String) async throws { try await self.keepMembership { try await self.api.redeem($0, code: code) } }
 
-    private func keepMembership(_ ask: (PinkieSession) async throws -> PinkieMembership) async throws {
+    private func keepMembership(refresh: Bool = false, _ ask: (PinkieSession) async throws -> PinkieMembership) async throws {
         let before = self.session
+        let version = self.membershipVersion
         do {
             let next = try await self.signedIn(ask)
             // An answer for an account that has since signed out belongs to nobody.
-            if self.session == before {
+            if self.session == before, !refresh || version == self.membershipVersion {
+                if !refresh { self.membershipVersion += 1 }
                 self.membership = next
                 self.uninvited = nil
             }

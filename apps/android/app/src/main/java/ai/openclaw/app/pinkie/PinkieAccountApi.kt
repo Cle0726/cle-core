@@ -92,6 +92,28 @@ data class PinkiePlan(
   val models: List<String> = emptyList(),
 )
 
+@Serializable
+data class PinkieGift(
+  val id: String,
+  val title: String,
+  val message: String,
+  val sender: String = "Super Pinkie · 碧琪",
+  @SerialName("created_at") val createdAt: Long,
+  @SerialName("seen_at") val seenAt: Long? = null,
+  @SerialName("dismissed_at") val dismissedAt: Long? = null,
+  val pending: Boolean = false,
+) {
+  val unread: Boolean get() = seenAt == null && dismissedAt == null
+}
+
+@Serializable
+data class PinkieGiftAck(
+  val id: String,
+  val first: Boolean = true,
+  @SerialName("seen_at") val seenAt: Long,
+  @SerialName("dismissed_at") val dismissedAt: Long? = null,
+)
+
 /** The account's tier and how much of this week it has used. Tiers are opened with codes, never bought here. */
 @Serializable
 data class PinkieMembership(
@@ -102,6 +124,9 @@ data class PinkieMembership(
   @SerialName("expires_at") val expiresAt: Long? = null,
   val plans: List<PinkiePlan> = emptyList(),
   @SerialName("reset_applied") val resetApplied: Boolean = false,
+  val gifts: List<PinkieGift> = emptyList(),
+  @SerialName("gift_id") val giftId: String? = null,
+  @SerialName("redeemed_kind") val redeemedKind: String? = null,
 )
 
 @Serializable
@@ -297,6 +322,45 @@ class PinkieAccountApi(
   }
 
   suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
+
+  private suspend fun giftRequest(
+    session: PinkieSession,
+    id: String,
+    route: String,
+    body: JsonObject,
+  ): Reply {
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) throw PinkieException("重置卡编号无效。")
+    val reply =
+      call(
+        "/pinkie/v1/membership/gifts/$id/$route",
+        headers = session.link(),
+        body = body,
+        http = client.newBuilder().callTimeout(REDEEM_WAIT_S, TimeUnit.SECONDS).build(),
+      )
+    val error = reply.body?.get("error") as? JsonObject
+    if (reply.status == 404 && error.text("code") != "GIFT_UNAVAILABLE") {
+      throw PinkieException("当前会员服务还不支持赠卡，请稍后再试。")
+    }
+    return reply
+  }
+
+  suspend fun ackGift(
+    session: PinkieSession,
+    id: String,
+    dismiss: Boolean = false,
+  ): PinkieGiftAck = giftRequest(session, id, "ack", buildJsonObject { put("action", if (dismiss) "dismiss" else "seen") }).requireOk()
+
+  suspend fun useGift(
+    session: PinkieSession,
+    id: String,
+  ): PinkieMembership {
+    val reply = giftRequest(session, id, "use", buildJsonObject {})
+    val member = reply.requireOk<PinkieMembership>()
+    if (member.giftId != id || !member.resetApplied || member.redeemedKind != "weekly_reset" || member.usedPercent != 0 || reply.body?.get("used_percent") == null) {
+      throw PinkieException("重置结果待核实，请稍后在卡包中查看。")
+    }
+    return member
+  }
 
   /** Only a missing route means the older service. BAD_CODE is also HTTP 404. */
   suspend fun previewCode(

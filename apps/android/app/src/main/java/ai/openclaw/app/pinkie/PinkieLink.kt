@@ -74,30 +74,58 @@ class PinkieLink(
 
   suspend fun computers(): List<PinkieDevice> = signedIn { api.computers(it) }
 
-  suspend fun refreshMembership() = keepMembership { api.membership(it) }
+  private var membershipVersion = 0L
+
+  suspend fun refreshMembership() = keepMembership(refresh = true) { api.membership(it) }
+
+  suspend fun ackGift(
+    id: String,
+    dismiss: Boolean = false,
+  ): Boolean =
+    signedIn { current ->
+      val receipt = api.ackGift(current, id, dismiss)
+      if (_session.value != current || receipt.id != id) return@signedIn false
+      val member = _membership.value ?: return@signedIn false
+      if (member.gifts.none { it.id == id }) return@signedIn false
+      membershipVersion++
+      _membership.value =
+        member.copy(
+          gifts =
+            member.gifts.map {
+              if (it.id != id) it else it.copy(seenAt = receipt.seenAt, dismissedAt = receipt.dismissedAt ?: it.dismissedAt)
+            },
+        )
+      receipt.first
+    }
+
+  suspend fun useGift(id: String) = keepMembership { api.useGift(it, id) }
 
   suspend fun previewCode(code: String): PinkieCodePreview? = signedIn { api.previewCode(it, code) }
 
   suspend fun redeem(code: String) = keepMembership { api.redeem(it, code) }
 
-  private suspend fun keepMembership(ask: suspend (PinkieSession) -> PinkieMembership) =
-    signedIn { current ->
-      val next =
-        try {
-          ask(current)
-        } catch (err: PinkieException) {
-          if (err.code == "NEED_INVITE" && _session.value == current) {
-            _membership.value = null
-            _uninvited.value = err.message
-          }
-          throw err
+  private suspend fun keepMembership(
+    refresh: Boolean = false,
+    ask: suspend (PinkieSession) -> PinkieMembership,
+  ) = signedIn { current ->
+    val version = membershipVersion
+    val next =
+      try {
+        ask(current)
+      } catch (err: PinkieException) {
+        if (err.code == "NEED_INVITE" && _session.value == current) {
+          _membership.value = null
+          _uninvited.value = err.message
         }
-      // An answer for an account that has since signed out belongs to nobody.
-      if (_session.value == current) {
-        _membership.value = next
-        _uninvited.value = null
+        throw err
       }
+    // An answer for an account that has since signed out belongs to nobody.
+    if (_session.value == current && (!refresh || version == membershipVersion)) {
+      if (!refresh) membershipVersion++
+      _membership.value = next
+      _uninvited.value = null
     }
+  }
 
   /** One question to the model that comes with the account, without the computer. */
   suspend fun ask(

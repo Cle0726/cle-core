@@ -65,6 +65,34 @@ struct PinkiePlan: Codable, Equatable, Identifiable, Sendable {
     var models: [String]
 }
 
+struct PinkieGift: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var message: String
+    var sender: String
+    var createdAt: Int64
+    var seenAt: Int64?
+    var dismissedAt: Int64?
+    var pending: Bool?
+    var unread: Bool { self.seenAt == nil && self.dismissedAt == nil }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, message, sender, pending
+        case createdAt = "created_at", seenAt = "seen_at", dismissedAt = "dismissed_at"
+    }
+}
+
+struct PinkieGiftAck: Decodable, Sendable {
+    let id: String
+    let first: Bool?
+    let seenAt: Int64
+    let dismissedAt: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case id, first, seenAt = "seen_at", dismissedAt = "dismissed_at"
+    }
+}
+
 /// The account's tier and this week's use of it. Tiers are opened with codes, never bought here.
 struct PinkieMembership: Codable, Equatable, Sendable {
     var plan: String
@@ -74,9 +102,13 @@ struct PinkieMembership: Codable, Equatable, Sendable {
     var expiresAt: Int64?
     var plans: [PinkiePlan]
     var resetApplied: Bool?
+    var gifts: [PinkieGift]?
+    var giftId: String?
+    var redeemedKind: String?
 
     enum CodingKeys: String, CodingKey {
-        case plan, name, plans, resetApplied = "reset_applied"
+        case plan, name, plans, gifts, resetApplied = "reset_applied"
+        case giftId = "gift_id", redeemedKind = "redeemed_kind"
         case usedPercent = "used_percent", resetsAt = "resets_at", expiresAt = "expires_at"
     }
 }
@@ -186,6 +218,30 @@ struct PinkieAccountAPI: Sendable {
 
     func membership(_ session: PinkieSession) async throws -> PinkieMembership {
         try await self.read(PinkieMembership.self, "/pinkie/v1/membership", headers: Self.headers(session))
+    }
+
+    private func giftRequest<T: Decodable>(_ session: PinkieSession, id: String, route: String, body: [String: String]) async throws -> T {
+        guard id.range(of: "^[a-zA-Z0-9_-]{1,80}$", options: .regularExpression) != nil else {
+            throw PinkieProblem(text: "重置卡编号无效。")
+        }
+        let (status, data) = try await self.call(
+            "/pinkie/v1/membership/gifts/\(id)/\(route)", headers: Self.headers(session), body: body, timeout: 45)
+        if status == 404, (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error?.code != "GIFT_UNAVAILABLE" {
+            throw PinkieProblem(text: "当前会员服务还不支持赠卡，请稍后再试。")
+        }
+        return try self.decode(T.self, status: status, data: data)
+    }
+
+    func ackGift(_ session: PinkieSession, id: String, dismiss: Bool = false) async throws -> PinkieGiftAck {
+        try await self.giftRequest(session, id: id, route: "ack", body: ["action": dismiss ? "dismiss" : "seen"])
+    }
+
+    func useGift(_ session: PinkieSession, id: String) async throws -> PinkieMembership {
+        let member: PinkieMembership = try await self.giftRequest(session, id: id, route: "use", body: [:])
+        guard member.giftId == id, member.resetApplied == true, member.redeemedKind == "weekly_reset", member.usedPercent == 0 else {
+            throw PinkieProblem(text: "重置结果待核实，请稍后在卡包中查看。")
+        }
+        return member
     }
 
     /// Only a missing route means the old service. BAD_CODE also uses 404.

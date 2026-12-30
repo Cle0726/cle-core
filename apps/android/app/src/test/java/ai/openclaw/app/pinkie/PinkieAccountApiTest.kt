@@ -155,12 +155,42 @@ class PinkieAccountApiTest {
       val member = api().membership(session)
       assertEquals(listOf("免费", "37", "null"), listOf(member.name, "${member.usedPercent}", "${member.expiresAt}"))
       assertEquals(listOf("Hy4 Flash"), member.plans.single().models)
+      assertTrue(member.gifts.isEmpty())
       reply("POST /pinkie/v1/membership/redeem", """{"plan":"pro","name":"Pro","used_percent":0,"resets_at":null,"expires_at":1806000000000,"plans":[]}""")
       assertEquals("Pro", api().redeem(session, "PINKIE-ABCD").name)
       assertEquals("link", seen.last().getHeader("X-Pinkie-Link"))
       assertEquals("""{"code":"PINKIE-ABCD"}""", seen.last().body.readUtf8())
       reply("POST /pinkie/v1/membership/redeem", """{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}""", code = 404)
       assertEquals("兑换码不对，请检查后再试。", problem { api().redeem(session, "no") }.message)
+    }
+
+  @Test
+  fun giftDeliveryAcknowledgementAndVerifiedUse() =
+    runTest {
+      val base = "POST /pinkie/v1/membership/gifts/g-1"
+      val gift = """{"id":"g-1","created_at":1,"message":"第一行\n第二行","title":"新年","sender":"碧琪","seen_at":null,"dismissed_at":null,"pending":false}"""
+      reply("GET /pinkie/v1/membership", """{"plan":"free","name":"免费","used_percent":85,"gifts":[$gift]}""")
+      val card = api().membership(session).gifts.single()
+      assertTrue(card.unread)
+      assertFalse(card.copy(seenAt = 1).unread)
+      assertFalse(card.copy(dismissedAt = 1).unread)
+      assertEquals("第一行\n第二行", card.message)
+      reply("$base/ack", """{"id":"g-1","seen_at":2,"first":true}""")
+      assertTrue(api().ackGift(session, card.id).first)
+      assertEquals("""{"action":"seen"}""", seen.last().body.readUtf8())
+      reply("$base/ack", """{"id":"g-1","seen_at":2,"dismissed_at":3,"first":false}""")
+      assertEquals(3L, api().ackGift(session, card.id, dismiss = true).dismissedAt)
+      assertEquals("""{"action":"dismiss"}""", seen.last().body.readUtf8())
+      reply("$base/use", """{"error":{"code":"NOT_FOUND"}}""", code = 404)
+      assertTrue(problem { api().useGift(session, card.id) }.message.orEmpty().contains("不支持"))
+      reply("$base/use", """{"error":{"code":"ALREADY_FULL","message":"卡未消耗"}}""", code = 409)
+      assertEquals("ALREADY_FULL", problem { api().useGift(session, card.id) }.code)
+      val reset = """{"plan":"free","name":"免费","used_percent":0,"gift_id":"g-1","reset_applied":true,"redeemed_kind":"weekly_reset","gifts":[]}"""
+      reply("$base/use", reset.replace("g-1", "other"))
+      assertTrue(problem { api().useGift(session, card.id) }.message.orEmpty().contains("核实"))
+      reply("$base/use", reset)
+      assertTrue(api().useGift(session, card.id).gifts.isEmpty())
+      assertTrue(seen.all { it.getHeader("X-Pinkie-Link") == "link" })
     }
 
   @Test
