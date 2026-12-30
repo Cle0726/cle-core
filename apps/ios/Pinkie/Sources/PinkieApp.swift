@@ -88,12 +88,12 @@ struct RootView: View {
                     }
                 } over: {
                     ZStack {
-                        Backdrop()
+                        Backdrop(charm: false)
                         TimetableView(store: self.timetable) { self.timetable.shown = false }
                     }
                 }
             } else if self.timetable.shown, self.timetable.alone {
-                Backdrop()
+                Backdrop(charm: false)
                 TimetableView(store: self.timetable) { self.timetable.shown = false }
             } else {
                 if self.timetable.shown || self.read { Backdrop() } else { AirMail() }
