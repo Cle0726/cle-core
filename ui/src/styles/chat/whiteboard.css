@@ -87,6 +87,69 @@
 .pk-whiteboard-entry.is-inline[hidden] {
   display: none;
 }
+/* 右侧快捷栏入口：与派对空间 / 灵感圆桌 / 进阶调节同款「图标 + 白板」卡片。 */
+.pk-whiteboard-entry.is-in-rail {
+  position: static;
+  top: auto;
+  right: auto;
+  z-index: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 34px;
+  height: auto;
+  min-height: 58px;
+  margin: 2px auto;
+  padding: 4px 0;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 13px;
+  color: #8d546b;
+  background: rgb(255 250 253 / 46%);
+  font: inherit;
+  box-shadow: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    background 0.24s,
+    transform 0.24s,
+    box-shadow 0.24s;
+}
+.pk-whiteboard-entry.is-in-rail[hidden] {
+  display: none;
+}
+.pk-whiteboard-entry.is-in-rail svg {
+  width: 17px;
+  height: 17px;
+}
+.pk-whiteboard-entry.is-in-rail span {
+  width: 24px;
+  max-width: 24px;
+  color: inherit;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: 1px;
+  text-align: center;
+  white-space: normal;
+  word-break: break-all;
+  writing-mode: horizontal-tb;
+}
+.pk-whiteboard-entry.is-in-rail:hover {
+  background: #fff9fbd9;
+  box-shadow: inset 0 0 0 1px #c88aa126;
+}
+.pk-whiteboard-entry.is-in-rail:focus-visible {
+  outline: 2px solid #c6819e;
+  outline-offset: -2px;
+}
+.pk-whiteboard-entry.is-in-rail[aria-expanded="true"] {
+  color: #b04e81;
+  background: #fff9fbd9;
+  box-shadow: inset 0 0 0 1.5px #e0508f66;
+}
 
 .pk-whiteboard {
   --wb-fg: #2b2a33;
@@ -286,6 +349,26 @@
   --wb-edge: #85817a;
   --wb-hover: #2e2e32;
   --wb-ring: #8fb0ff;
+}
+:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-whiteboard-entry.is-in-rail,
+.pk-whiteboard-entry.is-in-rail:is([data-pinkie-night] *, [data-theme-mode="dark"] *) {
+  color: #e0a9c4;
+  background: transparent;
+}
+:is([data-pinkie-night], [data-theme-mode="dark"]) .pk-whiteboard-entry.is-in-rail:hover,
+.pk-whiteboard-entry.is-in-rail:hover:is([data-pinkie-night] *, [data-theme-mode="dark"] *) {
+  background: rgb(255 255 255 / 7%);
+  box-shadow: inset 0 0 0 1px #ff9ac4bf;
+}
+:is([data-pinkie-night], [data-theme-mode="dark"])
+  .pk-whiteboard-entry.is-in-rail[aria-expanded="true"],
+.pk-whiteboard-entry.is-in-rail[aria-expanded="true"]:is(
+  [data-pinkie-night] *,
+  [data-theme-mode="dark"] *
+) {
+  color: #ffb3d1;
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 0 0 1.5px #ff87b8;
 }
 .pk-whiteboard:is([data-pinkie-night] *, [data-theme-mode="dark"] *) {
   --wb-fg: #eceae4;

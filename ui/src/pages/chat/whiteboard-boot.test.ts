@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installWhiteboard } from "./whiteboard-boot.ts";
+import { syncWorkspaceRailEntries } from "./workspace-rail-entries.ts";
 
 interface WhiteboardApi {
   open: () => unknown;
@@ -218,11 +219,14 @@ describe("installWhiteboard", () => {
     expect(document.querySelector(".pk-whiteboard-entry")).toBeNull();
   });
 
-  it("allows thinking sessions on gateway and 32-hex keys on roundtable", () => {
+  it("allows thinking, learning, and project sessions on gateway and 32-hex keys on roundtable", () => {
     const gateway = install({ host: "gateway" });
     expect(api().allowed("agent:thinking:wb-1")).toBe(true);
+    expect(api().allowed("agent:learning:wb-1")).toBe(true);
+    expect(api().allowed("agent:project:wb-1")).toBe(true);
     expect(api().allowed("agent:main:wb-1")).toBe(false);
     expect(api().allowed("agent:metre:wb-1")).toBe(false);
+    expect(api().allowed("agent:unrestricted:wb-1")).toBe(false);
 
     gateway?.dispose();
     handles = handles.filter((h) => h !== gateway);
@@ -232,20 +236,74 @@ describe("installWhiteboard", () => {
     expect(api().allowed("agent:main:wb-1")).toBe(false);
   });
 
-  it("shows the entry button only for thinking chat panes", async () => {
-    const pane = mountPane("agent:thinking:demo-1");
+  it("shows the entry button for thinking, learning, and project chat panes and mounts inside the workspace rail", async () => {
+    const rail = document.createElement("aside");
+    rail.className = "chat-workspace-rail chat-workspace-rail--collapsed";
+    const browser = document.createElement("button");
+    browser.id = "laolao-browser-workspace-entry";
+    const party = document.createElement("button");
+    party.id = "pinkie-party-entry";
+    rail.append(browser, party);
+    document.body.append(rail);
+
+    const pane = mountPane("agent:learning:demo-1");
     const handle = install();
 
     await tick(handle);
-    const entry = document.querySelector<HTMLElement>(".pk-whiteboard-entry");
-    expect(isShown(entry)).toBe(true);
+    const entry = document.querySelector<HTMLElement>("#pinkie-whiteboard-entry");
+    expect(entry).not.toBeNull();
+    expect(entry?.parentElement).toBe(rail);
+    expect(entry?.classList.contains("pk-whiteboard-entry")).toBe(true);
+    expect(entry?.classList.contains("is-in-rail")).toBe(true);
+    expect(entry?.querySelector('svg.pinkie-ic[data-pinkie-ic="whiteboard"]')).not.toBeNull();
     expect(entry?.textContent).toContain("白板");
+    expect(Array.from(rail.children, (child) => child.id)).toEqual([
+      "laolao-browser-workspace-entry",
+      "pinkie-whiteboard-entry",
+      "pinkie-party-entry",
+    ]);
+
+    (pane as unknown as { state: { sessionKey: string } }).state = {
+      sessionKey: "agent:project:demo-1",
+    };
+    await tick(handle);
+    expect(document.querySelector<HTMLElement>("#pinkie-whiteboard-entry")?.parentElement).toBe(
+      rail,
+    );
+
+    (pane as unknown as { state: { sessionKey: string } }).state = {
+      sessionKey: "agent:thinking:demo-1",
+    };
+    await tick(handle);
+    expect(document.querySelector<HTMLElement>("#pinkie-whiteboard-entry")?.parentElement).toBe(
+      rail,
+    );
 
     (pane as unknown as { state: { sessionKey: string } }).state = {
       sessionKey: "agent:main:demo-1",
     };
     await tick(handle);
+    expect(document.querySelector<HTMLElement>("#pinkie-whiteboard-entry")).toBeNull();
     expect(isShown(document.querySelector<HTMLElement>(".pk-whiteboard-entry"))).toBe(false);
+    rail.remove();
+  });
+
+  it("remounts into the workspace rail immediately when syncWorkspaceRailEntries runs after a rail render", () => {
+    const pane = mountPane("agent:learning:sync-1");
+    install();
+
+    const rail = document.createElement("aside");
+    rail.className = "chat-workspace-rail chat-workspace-rail--collapsed";
+    document.body.append(rail);
+
+    syncWorkspaceRailEntries(document);
+
+    const entry = document.querySelector<HTMLElement>("#pinkie-whiteboard-entry");
+    expect(entry?.parentElement).toBe(rail);
+    const ids = Array.from(rail.children, (child) => child.id);
+    expect(ids.indexOf("pinkie-whiteboard-entry")).toBeLessThan(ids.indexOf("pinkie-party-entry"));
+    expect(pane.isConnected).toBe(true);
+    rail.remove();
   });
 
   it("uses the product gateway's key field for both loading and saving notes", async () => {

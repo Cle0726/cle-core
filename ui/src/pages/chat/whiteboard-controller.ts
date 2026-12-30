@@ -6,6 +6,8 @@
 // math lives in `chat-whiteboard.ts`; DOM building and SVG painting live in
 // `whiteboard-render.ts`.
 
+import { insertRankedWorkspaceRailEntry } from "../../lib/entry-routes/party-entry.ts";
+import { pinkieIconMarkup } from "../../lib/pinkie-icons.ts";
 import {
   WHITEBOARD_MAX_ZOOM,
   WHITEBOARD_MIN_ZOOM,
@@ -31,6 +33,9 @@ import {
   type WhiteboardDomRefs,
   type WhiteboardDraft,
 } from "./whiteboard-render.ts";
+import { onWorkspaceRailSync } from "./workspace-rail-entries.ts";
+
+export const WHITEBOARD_ENTRY_ID = "pinkie-whiteboard-entry";
 
 export type WhiteboardHostMode = "gateway" | "roundtable";
 
@@ -85,6 +90,8 @@ const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>(
 ]);
 const ENTRY_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="13" rx="2"/><path d="M7.5 13.5c1.6-2.4 3-3.2 4.3-1.4 1.1 1.5 2.3 1.2 4.4-1.6"/><path d="M9 20.5h6"/></svg><span>白板</span>';
+const RAIL_ENTRY_MARKUP = `${pinkieIconMarkup("whiteboard")}<span>白板</span>`;
+const WORKSPACE_RAIL_SELECTOR = ".chat-workbench > .chat-workspace-rail, .chat-workspace-rail";
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -913,28 +920,68 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   }
   const toggle = (): Promise<boolean> | void => (isOpen() ? close() : open());
 
+  function placeEntryInRail(rail: Element, button: HTMLButtonElement): void {
+    const domWatch = (
+      win.Pinkie as { domWatch?: { placeInRail?: (r: Element, el: Element) => unknown } } | null
+    )?.domWatch;
+    if (typeof domWatch?.placeInRail === "function") {
+      domWatch.placeInRail(rail, button);
+      return;
+    }
+    insertRankedWorkspaceRailEntry(rail, button);
+  }
+
   function syncEntry(): void {
     if (disposed || !doc.body) {
       return;
     }
     const k = currentKey();
     const show = allowed(k);
+    const rail = host === "gateway" ? doc.querySelector(WORKSPACE_RAIL_SELECTOR) : null;
     if (show && !entry) {
       entry = doc.createElement("button");
       entry.type = "button";
       entry.className = "pk-whiteboard-entry";
+      if (host === "gateway") {
+        entry.id = WHITEBOARD_ENTRY_ID;
+      }
       entry.title = "打开这个会话的白板";
       entry.setAttribute("aria-haspopup", "dialog");
-      entry.innerHTML = ENTRY_ICON;
+      entry.innerHTML = host === "gateway" ? RAIL_ENTRY_MARKUP : ENTRY_ICON;
       entry.addEventListener("click", toggle);
-      // Roundtable's top-right is the seat bar, so the entry joins the row above the composer.
-      const row = host === "roundtable" ? doc.querySelector(".compose-context") : null;
-      entry.classList.toggle("is-inline", Boolean(row));
-      (row ?? doc.body).append(entry);
     }
     if (entry) {
-      entry.hidden = !show;
-      entry.setAttribute("aria-expanded", String(isOpen()));
+      if (show) {
+        if (host === "roundtable") {
+          // Roundtable's top-right is the seat bar, so the entry joins the row above the composer.
+          const row = doc.querySelector(".compose-context");
+          entry.classList.toggle("is-inline", Boolean(row));
+          entry.classList.remove("is-in-rail");
+          const target = row ?? doc.body;
+          if (entry.parentElement !== target) {
+            target.append(entry);
+          }
+        } else if (rail) {
+          entry.classList.add("is-in-rail");
+          entry.classList.remove("is-inline");
+          if (entry.parentElement !== rail) {
+            placeEntryInRail(rail, entry);
+          }
+        } else {
+          entry.classList.remove("is-in-rail", "is-inline");
+          if (entry.parentElement !== doc.body) {
+            doc.body.append(entry);
+          }
+        }
+        entry.hidden = false;
+        entry.setAttribute("aria-expanded", String(isOpen()));
+      } else {
+        entry.hidden = true;
+        entry.setAttribute("aria-expanded", "false");
+        if (host === "gateway" && entry.classList.contains("is-in-rail")) {
+          entry.remove();
+        }
+      }
     }
     if (!refs.scrim.hidden && !isOpen()) {
       // The host removed or hid the dialog without using the bridge.
@@ -948,6 +995,19 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
 
+  const stopRailSync =
+    host === "gateway"
+      ? onWorkspaceRailSync((targetDoc) => {
+          if (targetDoc === doc) {
+            syncEntry();
+          }
+        })
+      : null;
+  if (host === "gateway") {
+    win.addEventListener("laolao:modechange", syncEntry, on);
+    win.addEventListener("popstate", syncEntry, on);
+  }
+
   if (doc.body) {
     syncEntry();
   } else {
@@ -956,6 +1016,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
 
   function dispose(): void {
     disposed = true;
+    stopRailSync?.();
     close();
     listeners.abort();
     win.clearTimeout(statusTimer);

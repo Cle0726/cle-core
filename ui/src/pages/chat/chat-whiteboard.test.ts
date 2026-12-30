@@ -216,9 +216,23 @@ describe("parseWhiteboardView", () => {
 });
 
 describe("whiteboardKeyAllowed", () => {
-  it("only allows thinking-mode session keys on the gateway host", () => {
-    expect(whiteboardKeyAllowed("agent:thinking:main")).toBe(true);
-    for (const key of ["agent:main:main", "agent:metre:main", "", "thinking"]) {
+  it("allows thinking, learning, and project session keys on the gateway host", () => {
+    for (const key of [
+      "agent:thinking:main",
+      "agent:learning:main",
+      "agent:project:main",
+      "agent:learning:dashboard:abc",
+      "agent:project:dashboard:xyz",
+    ]) {
+      expect(whiteboardKeyAllowed(key)).toBe(true);
+    }
+    for (const key of [
+      "agent:main:main",
+      "agent:metre:main",
+      "agent:unrestricted:main",
+      "",
+      "thinking",
+    ]) {
       expect(whiteboardKeyAllowed(key)).toBe(false);
     }
   });

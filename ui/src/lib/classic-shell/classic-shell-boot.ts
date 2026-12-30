@@ -51,7 +51,7 @@ const SHELL_KEY = "classicShell";
 // <script> tag is the only reliable sign that it owns the shell.
 const LEGACY_SCRIPT_SELECTOR = 'script[src*="/laolao-classic-shell.js"]';
 const LAUNCHER_SELECTOR =
-  ":scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-power-entry";
+  ":scope > #pinkie-whiteboard-entry, :scope > #pinkie-party-entry, :scope > #pinkie-roundtable-entry, :scope > #pinkie-power-entry";
 const MOUNT_SELECTOR =
   LEGACY_SCRIPT_SELECTOR +
   ", " +
