@@ -407,7 +407,7 @@ export function openModelSetupWizard(
         "span",
         "",
         everywhereRow,
-        "聊天、项目、想法、学习四个模式都用它（之后可在模型匣里单独换）",
+        "除无限制模式外，其他模式都一起换（之后可在模型匣里单独换）",
       );
 
       function syncDefault(): void {

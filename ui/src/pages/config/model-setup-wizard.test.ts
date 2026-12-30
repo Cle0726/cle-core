@@ -83,6 +83,8 @@ describe("manual additions in the model setup wizard", () => {
       ).toEqual(checked);
       expect(select().value).toBe("m7");
       expect(everywhere().checked).toBe(false);
+      // Metre 也会跟着换默认模型，只有无限制模式不动（model-setup.mjs applyDefault）。
+      expect(everywhere().parentElement?.textContent).toContain("除无限制模式外");
       expect(filter()?.value).toBe("7");
       expect(rows()[7]!.closest<HTMLElement>(".pinkie-model-setup__model")?.hidden).toBe(false);
       expect(rows()[14]!.closest<HTMLElement>(".pinkie-model-setup__model")?.hidden).toBe(true);
