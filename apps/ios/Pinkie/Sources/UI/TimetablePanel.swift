@@ -3,7 +3,9 @@ import SwiftUI
 struct TimetablePanel: View {
     let store: TimetableStore
     let panel: TimetableView.Panel
+    var canRefresh = false
     let onPanel: (TimetableView.Panel?) -> Void
+    var onRefresh: () -> Void = {}
     let onImport: () -> Void
     @State private var problem: String?
 
@@ -12,6 +14,9 @@ struct TimetablePanel: View {
         case .more:
             PaneSheet(title: "课表") {
                 VStack(spacing: 6) {
+                    if self.canRefresh {
+                        PanelRow(title: "立即更新课表", action: self.onRefresh)
+                    }
                     PanelRow(title: "从学校导入", action: self.onImport)
                     PanelRow(title: "手动加课") { self.onPanel(.new) }
                     PanelRow(title: "时间和提醒") { self.onPanel(.setup) }
