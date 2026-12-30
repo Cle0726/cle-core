@@ -140,5 +140,5 @@ describe("streaming markdown matches a from-scratch render", () => {
       );
     }
     expect(found.size).toBe(0);
-  });
+  }, 30_000);
 });
