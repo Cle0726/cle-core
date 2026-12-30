@@ -509,6 +509,31 @@ struct LiveReplyTests {
         #expect(liveReply("作品已经发出去了。", after: said) == "作品已经发出去了。")
     }
 
+    /// Two sentences saved one by one with a tool in between, as the computer does.
+    private var narrated: [OpenClawChatMessage] {
+        [
+            self.message("user", "学习通的窗口化技术是什么"), self.message("assistant", "我先查一下。"),
+            self.message("toolResult", "ok"), self.message("assistant", "查到两篇资料，接着看。"),
+        ]
+    }
+
+    @Test func aSecondSentenceStillArrivingIsNotShownTwice() {
+        #expect(liveReply("我先查一下。查到两篇资料", after: self.narrated) == nil)
+    }
+
+    @Test func twoSavedSentencesAddedUpAreNotShownTwice() {
+        #expect(liveReply("我先查一下。查到两篇资料，接着看。", after: self.narrated) == nil)
+        #expect(liveReply("我先查一下。\n\n查到两篇资料，接着看。", after: self.narrated) == nil)
+    }
+
+    @Test func onlyTheNewWordsShowAfterSavedSentences() {
+        #expect(liveReply("我先查一下。\n查到两篇资料，接着看。\n\n结论是这样。", after: self.narrated) == "结论是这样。")
+    }
+
+    @Test func differentWordsStayAsTheyAre() {
+        #expect(liveReply("换个说法：这个问题不用查。", after: self.narrated) == "换个说法：这个问题不用查。")
+    }
+
     @Test func theSameWordsAsAnEarlierTurnStillShow() {
         let said = [self.message("assistant", "知道了。"), self.message("user", "again")]
         #expect(liveReply("知道了。", after: said) == "知道了。")

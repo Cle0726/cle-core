@@ -335,12 +335,48 @@ private func pictures(_ message: OpenClawChatMessage) -> [Data] {
     message.content.filter { $0.type == "image" }.compactMap { ($0.content?.value as? String).flatMap { Data(base64Encoded: $0) } }
 }
 
-/// The reply still being written, or nil. The computer can save it to the conversation before the run ends,
-/// and it must not show twice.
+/// The reply still being written, or nil. The computer saves a turn's sentences one by one, before the
+/// run ends, while the live text keeps adding them up: none of them may show twice.
 func liveReply(_ streaming: String?, after messages: [OpenClawChatMessage]) -> String? {
     guard let streaming, !streaming.isEmpty else { return nil }
-    if let last = messages.last, last.role.lowercased() == "assistant", words(last).hasPrefix(PinkieChatText.clean(streaming)) { return nil }
-    return streaming
+    let turn = messages.reversed().prefix { $0.role.lowercased() != "user" }.reversed()
+    let saved = turn.filter { $0.role.lowercased() == "assistant" }.map { words($0) }
+    let live = PinkieChatText.clean(streaming)
+    let rest = withoutSavedNarration(live, saved: saved)
+    if rest == live { return streaming }
+    return rest.isEmpty ? nil : rest
+}
+
+/// What is left of live text once the sentences already saved are taken out. The live copy can hold one
+/// sentence, every sentence so far, or the part of the newest one that has arrived, so any run of saved
+/// sentences may be the match. Spaces and line breaks are ignored: the two copies join sentences
+/// differently. The same as `withoutSavedNarration` in the web chat.
+func withoutSavedNarration(_ text: String, saved: [String]) -> String {
+    func dense(_ value: String) -> [Unicode.Scalar] { Array(value.unicodeScalars).filter { !$0.properties.isWhitespace } }
+    let live = dense(text)
+    let lines = saved.map { dense($0) }.filter { !$0.isEmpty }
+    guard !live.isEmpty, !lines.isEmpty else { return text }
+    for first in lines.indices {
+        var run: [Unicode.Scalar] = []
+        for last in first..<lines.count {
+            run += lines[last]
+            let newest = last == lines.count - 1
+            if run == live || ((first == 0 || newest) && run.starts(with: live)) { return "" }
+            if !live.starts(with: run) { break }
+            if newest {
+                // New words follow: skip exactly the saved characters, spaces aside.
+                var left = run.count
+                var cut = text.unicodeScalars.startIndex
+                while left > 0, cut < text.unicodeScalars.endIndex {
+                    if !text.unicodeScalars[cut].properties.isWhitespace { left -= 1 }
+                    text.unicodeScalars.formIndex(after: &cut)
+                }
+                let tail = text.unicodeScalars[cut...].drop { $0.properties.isWhitespace }
+                return String(String.UnicodeScalarView(tail))
+            }
+        }
+    }
+    return text
 }
 
 /// Messages the computer itself wrote into the chat, e.g. "a watched window changed".
