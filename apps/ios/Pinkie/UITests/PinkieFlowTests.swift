@@ -276,12 +276,80 @@ final class PinkieFlowTests: XCTestCase {
         self.app.buttons["保存"].tap()
         XCTAssertTrue(self.app.buttons["删除"].waitForNonExistence(timeout: 30))
 
-        // Left as it was found, and told to the computer, so the next run starts from an empty page.
+        // Left as it was found, so the next run starts from an empty page.
         self.clearTodos()
-        Thread.sleep(forTimeInterval: 40)
         self.app.buttons["返回"].tap()
         XCTAssertTrue(self.app.buttons["返回"].waitForNonExistence(timeout: 30), "待办页没关上")
         self.shot("t6-back")
+
+        self.postShots()
+        self.memoryShots()
+        // Deletions reach the computer within one sync.
+        Thread.sleep(forTimeInterval: 40)
+    }
+
+    /// The pages after the first only take pictures: one that does not show up is noted and left.
+    private func softTap(_ label: String) -> Bool {
+        let button = self.app.buttons[label].firstMatch
+        guard button.waitForExistence(timeout: 20), button.isHittable else {
+            self.shot("failed-" + label)
+            return false
+        }
+        button.tap()
+        return true
+    }
+
+    private func postShots() {
+        self.openMenu()
+        guard self.softTap("打开早晚报") else { return }
+        Thread.sleep(forTimeInterval: 6)
+        self.shot("b1-post")
+        if self.softTap("brief-morning") {
+            Thread.sleep(forTimeInterval: 2)
+            self.shot("b2-clock")
+            _ = self.softTap("取消")
+        }
+        Thread.sleep(forTimeInterval: 1)
+        if self.softTap("现在送") {
+            Thread.sleep(forTimeInterval: 1)
+            self.shot("b3-choose")
+        }
+        _ = self.softTap("返回")
+        _ = self.app.buttons["返回"].waitForNonExistence(timeout: 30)
+    }
+
+    private func memoryShots() {
+        self.openMenu()
+        guard self.softTap("手机记忆") else { return }
+        Thread.sleep(forTimeInterval: 2)
+        if self.app.buttons["清空"].exists, self.softTap("清空") { _ = self.softTap("清空全部") }
+        Thread.sleep(forTimeInterval: 2)
+        self.shot("m1-empty")
+        guard self.softTap("新增记忆") else { return }
+        Thread.sleep(forTimeInterval: 1)
+        self.shot("m2-new")
+        for (words, pinned) in [("offline note", false), ("论文导师是周老师，周三下午在办公室", true)] {
+            if pinned, !self.softTap("新增记忆") { break }
+            let field = self.app.textFields["记什么"].exists ? self.app.textFields["记什么"] : self.app.textViews["记什么"]
+            guard field.waitForExistence(timeout: 20) else { break }
+            field.tap()
+            field.typeText(words)
+            if pinned {
+                let pin = self.app.switches["置顶优先参考"]
+                if pin.exists { pin.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+            }
+            guard self.softTap("保存") else { break }
+            _ = self.app.buttons["保存"].waitForNonExistence(timeout: 30)
+        }
+        Thread.sleep(forTimeInterval: 2)
+        self.shot("m3-list")
+        if self.softTap("清空") {
+            Thread.sleep(forTimeInterval: 1)
+            self.shot("m4-clear")
+            _ = self.softTap("清空全部")
+        }
+        Thread.sleep(forTimeInterval: 1)
+        _ = self.softTap("聊天")
     }
 
     private func tapWhenThere(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
