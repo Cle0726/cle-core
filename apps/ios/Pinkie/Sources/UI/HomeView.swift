@@ -18,7 +18,9 @@ private struct LetterPages: ViewModifier {
     let onComputers: () -> Void
 
     func body(content: Content) -> some View {
+        let open = self.todos != nil || self.post != nil || self.plans != nil || self.profile != nil
         content
+            .accessibilityHidden(open)
             .overlay {
                 if let at = self.todos {
                     GrowingPage(from: at.from, onClosed: { self.todos = nil }) { pull, close in
@@ -54,7 +56,7 @@ private struct LetterPages: ViewModifier {
                 }
             }
             // The left edge belongs to the page on top, not to the side chats underneath.
-            .onChange(of: self.todos != nil || self.post != nil || self.plans != nil || self.profile != nil) { _, open in self.model.front.covered = open }
+            .onChange(of: open) { _, isOpen in self.model.front.covered = isOpen }
     }
 }
 

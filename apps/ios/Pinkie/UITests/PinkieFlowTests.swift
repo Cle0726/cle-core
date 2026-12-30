@@ -44,11 +44,13 @@ final class PinkieFlowTests: XCTestCase {
 
     private func say(_ text: String) {
         let box = self.app.textViews.firstMatch.exists ? self.app.textViews.firstMatch : self.app.textFields["让 Pinkie 做点什么"]
+        XCTAssertTrue(box.waitForExistence(timeout: 20), "没有聊天输入框")
         box.tap()
         // The offer to save the password can also come before the typing, and keeps the keyboard away.
         if !self.app.keyboards.firstMatch.waitForExistence(timeout: 5) {
             self.dismissSavePassword(3)
-            box.tap()
+            box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = self.app.keyboards.firstMatch.waitForExistence(timeout: 5)
         }
         box.typeText(text)
         // iOS can offer to save the password this late, on top of the send button.
@@ -128,7 +130,9 @@ final class PinkieFlowTests: XCTestCase {
         self.focusAndType(code, "not-a-code\n")
         _ = self.see("兑换码不对")
         self.shot("8-wrong-code")
-        self.app.buttons["返回"].tap()
+        let back = self.app.buttons["返回"].firstMatch
+        back.tap()
+        _ = back.waitForNonExistence(timeout: 20)
         self.openMenu()
     }
 
@@ -142,6 +146,8 @@ final class PinkieFlowTests: XCTestCase {
         // A row can carry the same name; the button is below the rows.
         fresh.allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(sheetRow.waitForNonExistence(timeout: 30), "对话列表没关上")
+        // Let the room slide-in and keyboard settle so the next tap hits the composer, not the pill above it.
+        Thread.sleep(forTimeInterval: 1.5)
     }
 
     /// The start of the reply is on screen before its last line has been said.
