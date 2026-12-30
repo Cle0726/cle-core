@@ -632,3 +632,35 @@ describe("AppSidebar native memory drawer", () => {
     );
   });
 });
+
+describe("AppSidebar new session during a reply", () => {
+  it("stays enabled and starts a session without a parent", async () => {
+    const create = vi.fn(async () => "agent:main:dashboard:new");
+    const sidebar = document.createElement("openclaw-app-sidebar") as unknown as {
+      connected: boolean;
+      context: unknown;
+      sessionsResult: SessionsListResult | null;
+      getRouteSessionKey: () => string;
+      selectSession: (key: string) => void;
+      getSessionNavigationState: () => { newSessionDisabled: boolean };
+      createSession: () => Promise<void>;
+    };
+    sidebar.connected = true;
+    sidebar.sessionsResult = sessionsResult([row("agent:main:main", { hasActiveRun: true })]);
+    sidebar.getRouteSessionKey = () => "agent:main:main";
+    sidebar.selectSession = vi.fn();
+    sidebar.context = {
+      basePath: "",
+      sessions: { create },
+      agentSelection: { state: { selectedId: "main" } },
+      gateway: { snapshot: {} },
+    };
+
+    expect(sidebar.getSessionNavigationState().newSessionDisabled).toBe(false);
+    await sidebar.createSession();
+
+    // The gateway refuses a child of a running session, and "/new" would reset a running main.
+    expect(create).toHaveBeenCalledWith({ currentSessionKey: undefined, agentId: "main" });
+    expect(sidebar.selectSession).toHaveBeenCalledWith("agent:main:dashboard:new");
+  });
+});
