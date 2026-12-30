@@ -583,11 +583,11 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     }
   }
 
-  function resize(c: Controller): void {
+  function resize(c: Controller, observedWidth?: number): void {
     if (!valid(c) || c.native) {
       return;
     }
-    const width = Math.round(c.thread.getBoundingClientRect().width);
+    const width = Math.round(observedWidth ?? c.thread.getBoundingClientRect().width);
     if (!width || width === c.width) {
       // A height-only change can remove or replace ordinary rows without a
       // native pane render. Reconcile on the existing coalesced lifecycle frame.
@@ -785,7 +785,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       c.io = new (IO as unknown as typeof IntersectionObserver)(callback, init);
     }
     if (RO) {
-      c.ro = new (RO as unknown as typeof ResizeObserver)(() => resize(c));
+      c.ro = new (RO as unknown as typeof ResizeObserver)((entries) => {
+        // The observer watches both nodes. A growing transcript often only
+        // delivers the inner box. Avoid forcing layout after other observers
+        // have already written styles; retain the fallback for old runtimes.
+        const box = entries.find((entry) => entry.target === thread);
+        const width = box?.borderBoxSize?.[0]?.inlineSize;
+        resize(c, !box && entries.length ? c.width : width);
+      });
       c.ro.observe(thread);
       c.ro.observe(inner);
     }
