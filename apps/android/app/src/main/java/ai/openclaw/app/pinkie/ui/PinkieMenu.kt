@@ -52,8 +52,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 // The server checks the active subscription too. Never put a device key in the launch URL.
-internal fun cloudWorkspaceUrl(plan: String?): String? =
-  if (plan == "dev" || plan == "max") "https://api.cle0726.cv/cloud/" else null
+internal fun cloudWorkspaceUrl(plan: String?): String? = if (plan == "dev" || plan == "max") "https://api.cle0726.cv/cloud/" else null
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
