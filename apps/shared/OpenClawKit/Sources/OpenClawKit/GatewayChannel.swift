@@ -274,10 +274,10 @@ public actor GatewayChannelActor {
     private var lastAuthSource: GatewayAuthSource = .none
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
-    // Remote gateways (tailscale/wan) can take longer to deliver connect.challenge.
-    // Connect now requires this nonce before we send device-auth.
+    // Remote gateways (tailscale/wan/cloud-link + E2E handshake) can take >10s on mobile networks
+    // to establish TLS, complete E2E hello/ack, and deliver connect.challenge.
     private let connectTimeoutSeconds: Double = 30
-    private let connectChallengeTimeoutSeconds: Double = 10.0
+    private let connectChallengeTimeoutSeconds: Double = 25.0
     // Some networks will silently drop idle TCP/TLS flows around ~30s. The gateway tick is server->client,
     // but NATs/proxies often require outbound traffic to keep the connection alive.
     private let keepaliveIntervalSeconds: Double = 15.0
