@@ -38,38 +38,41 @@ struct HomeView: View {
             let room = space.size.height >= 490
             let activeDesk = self.model.live.state.showWorkWindow(connected: self.connected, hidden: self.hiddenSince)
             let expanded = activeDesk && showDesk(folded: self.expandedSince != self.model.live.state.since, waiting: waiting, room: room)
-            VStack(spacing: 0) {
-                self.bar.zIndex(1)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.barHeight = $0 }
-                if activeDesk {
-                    self.desk(expanded: expanded, flexible: room && !waiting)
-                        .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                }
-                MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
-                    if room && !waiting { self.fold(expanded) } else { self.full = true }
-                }) {
-                    self.conversation
-                }
-                    .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // The conversation runs up under the top bar and fades there.
-                    .environment(\.underBar, activeDesk ? 0 : self.barHeight)
-                    .padding(.top, activeDesk ? 0 : -self.barHeight)
-                    .opacity(self.arrived || self.still ? 1 : 0)
-                    .offset(y: self.arrived || self.still ? 0 : 48)
-                    .overlay(alignment: .topTrailing) {
-                        let since = self.model.live.state.since
-                        if activeDesk, !expanded, self.watching {
-                            GeometryReader { bounds in
-                                if bounds.size.height >= 210 {
-                                    MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
-                                        .padding(.top, 8)
-                                        .padding(.trailing, 14)
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    if activeDesk {
+                        Color.clear.frame(height: self.barHeight).allowsHitTesting(false)
+                        self.desk(expanded: expanded, flexible: room && !waiting)
+                            .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    }
+                    MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
+                        if room && !waiting { self.fold(expanded) } else { self.full = true }
+                    }) {
+                        self.conversation
+                    }
+                        .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // The conversation runs up under the top bar and fades there.
+                        .environment(\.underBar, activeDesk ? 0 : self.barHeight)
+                        .opacity(self.arrived || self.still ? 1 : 0)
+                        .offset(y: self.arrived || self.still ? 0 : 48)
+                        .overlay(alignment: .topTrailing) {
+                            let since = self.model.live.state.since
+                            if activeDesk, !expanded, self.watching {
+                                GeometryReader { bounds in
+                                    if bounds.size.height >= 210 {
+                                        MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
+                                            .padding(.top, 8)
+                                            .padding(.trailing, 14)
+                                            .frame(maxWidth: .infinity, alignment: .trailing)
+                                    }
                                 }
                             }
                         }
-                    }
+                }
+                // Keep the bar after the scroll view in view-tree order so scrolled messages never steal top-bar taps.
+                self.bar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.barHeight = $0 }
             }
             .frame(width: space.size.width, height: space.size.height)
             .environment(self.deck)
