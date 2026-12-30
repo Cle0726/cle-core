@@ -1296,6 +1296,9 @@ function handleChatAttachmentPaste(e: ClipboardEvent, props: ChatAttachmentContr
 
 // Finish the batch in selection order and publish only against the still-current draft.
 function appendReadChatAttachments(files: File[], props: ChatAttachmentControlsProps) {
+  if (!files.length) {
+    return;
+  }
   const reads = files.map((file) => {
     return new Promise<{ file: File; dataUrl: string } | null>((resolve) => {
       const reader = new FileReader();
@@ -1321,12 +1324,26 @@ function appendReadChatAttachments(files: File[], props: ChatAttachmentControlsP
   });
 }
 
+// Ordinary model sends still reject video. Only the active web conversation
+// opts its own composer into the formats the web adapter can forward.
+function webFiles(event: Event, files: FileList): File[] {
+  const target = event.target;
+  const enabled =
+    target instanceof Element &&
+    target.closest(".agent-chat__input")?.hasAttribute("data-web-media");
+  return Array.from(files).filter(
+    (file) =>
+      isSupportedChatAttachmentFile(file) ||
+      (enabled && /^video\/(mp4|quicktime|webm)$/.test(file.type)),
+  );
+}
+
 function handleChatAttachmentFileSelect(e: Event, props: ChatAttachmentControlsProps) {
   const input = e.target as HTMLInputElement;
   if (!input.files || !props.onAttachmentsChange) {
     return;
   }
-  appendReadChatAttachments(Array.from(input.files).filter(isSupportedChatAttachmentFile), props);
+  appendReadChatAttachments(webFiles(e, input.files), props);
   input.value = "";
 }
 
@@ -1338,10 +1355,7 @@ export function handleChatAttachmentDrop(e: DragEvent, props: ChatAttachmentCont
   }
   const additions: { file: File; dataUrl: string }[] = [];
   let pending = 0;
-  for (const file of files) {
-    if (!isSupportedChatAttachmentFile(file)) {
-      continue;
-    }
+  for (const file of webFiles(e, files)) {
     pending++;
     const reader = new FileReader();
     reader.addEventListener("load", () => {
@@ -2478,6 +2492,23 @@ export function renderChatComposer(props: ChatComposerProps) {
           accept=${CHAT_ATTACHMENT_ACCEPT}
           multiple
           class="agent-chat__file-input"
+          @pinkie-web-attachments-sent=${(event: CustomEvent<string[]>) => {
+            const current = props.getPasteAttachments
+              ? props.getPasteAttachments()
+              : props.attachments;
+            if (
+              !props.onAttachmentsChange ||
+              !current?.length ||
+              !Array.isArray(event.detail) ||
+              event.detail.length !== current.length ||
+              !current.every((att, index) => att.id === event.detail[index])
+            ) {
+              return;
+            }
+            event.preventDefault();
+            current.forEach((att) => releaseChatAttachmentPayload(att.id));
+            props.onAttachmentsChange([]);
+          }}
           ?disabled=${!canCompose}
           @change=${(event: Event) => {
             if (canCompose) {

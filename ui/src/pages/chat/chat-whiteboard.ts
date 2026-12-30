@@ -19,6 +19,39 @@
 
 export const WHITEBOARD_MIN_ZOOM = 0.25;
 export const WHITEBOARD_MAX_ZOOM = 4;
+export const WHITEBOARD_WINDOW_MIN_WIDTH = 420;
+export const WHITEBOARD_WINDOW_MIN_HEIGHT = 300;
+export const WHITEBOARD_INK_PALETTE_COLORS = new Set([
+  "ink",
+  "pinkie",
+  "sun",
+  "mint",
+  "sky",
+  "rose",
+  "paper",
+]);
+const WHITEBOARD_HEX_COLOR = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/u;
+
+export type WhiteboardResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export interface WhiteboardWindowBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface WhiteboardViewportMetrics {
+  width: number;
+  height: number;
+  topInset: number;
+  margin?: number;
+}
+
+export interface WhiteboardWindowPreference {
+  floating: boolean;
+  bounds: WhiteboardWindowBounds;
+}
 
 export type WhiteboardActor = "user" | "pinkie";
 
@@ -62,8 +95,10 @@ export interface WhiteboardBoxItem extends WhiteboardItemBase {
 
 export interface WhiteboardInkItem extends WhiteboardItemBase {
   kind: "ink";
+  straight?: boolean;
   points: Array<[number, number]>;
   width?: number;
+  color?: string;
 }
 
 export interface WhiteboardLinkItem extends WhiteboardItemBase {
@@ -172,8 +207,8 @@ export function roundToTenth(v: number): number {
 }
 
 /** SVG path for a freehand stroke: straight for two points, quadratic-smoothed midpoints beyond that. */
-export function whiteboardInkPath(points: Array<[number, number]>): string {
-  if (points.length < 3) {
+export function whiteboardInkPath(points: Array<[number, number]>, straight = false): string {
+  if (straight || points.length < 3) {
     return "M" + points.map((p) => p.join(" ")).join("L");
   }
   let d = `M${points[0][0]} ${points[0][1]}`;
@@ -377,4 +412,120 @@ export function formatWhiteboardExportFilename(date: Date): string {
   const hh = pad2(date.getHours());
   const mm = pad2(date.getMinutes());
   return `白板-${y}${m}${d}-${hh}${mm}.png`;
+}
+
+// ---------- ink color validation ----------
+
+export function isValidWhiteboardInkColor(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (WHITEBOARD_INK_PALETTE_COLORS.has(value) || WHITEBOARD_HEX_COLOR.test(value))
+  );
+}
+
+// ---------- floating / resizable window geometry ----------
+
+export function clampWhiteboardWindowBounds(
+  bounds: WhiteboardWindowBounds,
+  viewport: WhiteboardViewportMetrics,
+): WhiteboardWindowBounds {
+  const margin = Math.max(0, viewport.margin ?? 12);
+  const minTop = Math.max(margin, Math.ceil(viewport.topInset));
+  const availW = Math.max(240, Math.floor(viewport.width - margin * 2));
+  const availH = Math.max(220, Math.floor(viewport.height - minTop - margin));
+  const minW = Math.min(WHITEBOARD_WINDOW_MIN_WIDTH, availW);
+  const minH = Math.min(WHITEBOARD_WINDOW_MIN_HEIGHT, availH);
+  const w = Math.round(Math.min(availW, Math.max(minW, bounds.w)));
+  const h = Math.round(Math.min(availH, Math.max(minH, bounds.h)));
+  const maxX = Math.max(margin, viewport.width - margin - w);
+  const maxY = Math.max(minTop, viewport.height - margin - h);
+  const x = Math.round(Math.min(maxX, Math.max(margin, bounds.x)));
+  const y = Math.round(Math.min(maxY, Math.max(minTop, bounds.y)));
+  return { x, y, w, h };
+}
+
+export function defaultFloatingWhiteboardBounds(
+  viewport: WhiteboardViewportMetrics,
+): WhiteboardWindowBounds {
+  const margin = Math.max(0, viewport.margin ?? 16);
+  const minTop = Math.max(margin, Math.ceil(viewport.topInset));
+  const availW = Math.max(240, viewport.width - margin * 2);
+  const availH = Math.max(220, viewport.height - minTop - margin);
+  const w = Math.min(
+    availW,
+    Math.max(Math.min(520, availW), Math.min(860, Math.round(viewport.width * 0.56))),
+  );
+  const h = Math.min(
+    availH,
+    Math.max(Math.min(400, availH), Math.min(680, Math.round(viewport.height * 0.72))),
+  );
+  // Dock toward the right side by default so the chat thread on the left stays usable while Pinkie draws.
+  const x = viewport.width - margin - w;
+  const y = minTop + Math.max(0, Math.round((availH - h) / 2));
+  return clampWhiteboardWindowBounds({ x, y, w, h }, viewport);
+}
+
+export function resizeWhiteboardWindowBounds(
+  start: WhiteboardWindowBounds,
+  edge: WhiteboardResizeEdge,
+  dx: number,
+  dy: number,
+  viewport: WhiteboardViewportMetrics,
+): WhiteboardWindowBounds {
+  const margin = Math.max(0, viewport.margin ?? 12);
+  const minTop = Math.max(margin, Math.ceil(viewport.topInset));
+  const maxRight = viewport.width - margin;
+  const maxBottom = viewport.height - margin;
+  const availW = Math.max(240, maxRight - margin);
+  const availH = Math.max(220, maxBottom - minTop);
+  const minW = Math.min(WHITEBOARD_WINDOW_MIN_WIDTH, availW);
+  const minH = Math.min(WHITEBOARD_WINDOW_MIN_HEIGHT, availH);
+
+  let left = start.x;
+  let top = start.y;
+  let right = start.x + start.w;
+  let bottom = start.y + start.h;
+
+  if (edge.includes("e")) {
+    right = Math.min(maxRight, Math.max(left + minW, right + dx));
+  }
+  if (edge.includes("w")) {
+    left = Math.max(margin, Math.min(right - minW, left + dx));
+  }
+  if (edge.includes("s")) {
+    bottom = Math.min(maxBottom, Math.max(top + minH, bottom + dy));
+  }
+  if (edge.includes("n")) {
+    top = Math.max(minTop, Math.min(bottom - minH, top + dy));
+  }
+
+  return clampWhiteboardWindowBounds(
+    { x: left, y: top, w: right - left, h: bottom - top },
+    viewport,
+  );
+}
+
+export function parseWhiteboardWindowPreference(
+  raw: string | null,
+): WhiteboardWindowPreference | null {
+  try {
+    const parsed = raw ? (JSON.parse(raw) as Partial<WhiteboardWindowPreference> | null) : null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.floating !== "boolean") {
+      return null;
+    }
+    const b = parsed.bounds;
+    if (
+      !b ||
+      typeof b !== "object" ||
+      ![b.x, b.y, b.w, b.h].every((n): n is number => typeof n === "number" && Number.isFinite(n))
+    ) {
+      return null;
+    }
+    return {
+      floating: parsed.floating,
+      bounds: { x: b.x, y: b.y, w: b.w, h: b.h },
+    };
+  } catch {
+    return null;
+  }
 }

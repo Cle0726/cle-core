@@ -12,6 +12,7 @@ import {
   WHITEBOARD_NOTE_COLORS,
   WHITEBOARD_TOOLS,
   formatWhiteboardExportFilename,
+  isValidWhiteboardInkColor,
   sortWhiteboardItemsForRender,
   whiteboardBbox,
   whiteboardBounds,
@@ -21,6 +22,7 @@ import {
   wrapWhiteboardText,
   type WhiteboardItem,
   type WhiteboardNoteColorId,
+  type WhiteboardResizeEdge,
   type WhiteboardView,
 } from "./chat-whiteboard.ts";
 
@@ -41,6 +43,7 @@ export interface WhiteboardPalette {
   pinkie: string;
   onPinkie: string;
   note: Record<WhiteboardNoteColorId, string>;
+  inkColor: Record<WhiteboardNoteColorId, string>;
 }
 
 export const WHITEBOARD_PALETTE: Record<"day" | "night", WhiteboardPalette> = {
@@ -57,6 +60,13 @@ export const WHITEBOARD_PALETTE: Record<"day" | "night", WhiteboardPalette> = {
     pinkie: "#B0476E",
     onPinkie: "#FFFFFF",
     note: { sun: "#FFF1B8", mint: "#D9F2E3", sky: "#DCEBFA", rose: "#FBE0E6", paper: "#FFFFFF" },
+    inkColor: {
+      sun: "#C48400",
+      mint: "#208658",
+      sky: "#256CC2",
+      rose: "#C64572",
+      paper: "#6B675F",
+    },
   },
   night: {
     bg: "#1B1B1E",
@@ -71,8 +81,35 @@ export const WHITEBOARD_PALETTE: Record<"day" | "night", WhiteboardPalette> = {
     pinkie: "#F09AB8",
     onPinkie: "#1B1B1E",
     note: { sun: "#4A4123", mint: "#203D2E", sky: "#1F3247", rose: "#4A2630", paper: "#2C2C30" },
+    inkColor: {
+      sun: "#F5CF5F",
+      mint: "#64D49E",
+      sky: "#7BB8FF",
+      rose: "#F493B5",
+      paper: "#C8C4BC",
+    },
   },
 };
+
+function resolveInkStrokeColor(
+  color: string | undefined,
+  p: WhiteboardPalette,
+  mine: boolean,
+): string {
+  if (!color || !isValidWhiteboardInkColor(color)) {
+    return mine ? p.pinkie : p.ink;
+  }
+  if (color === "ink") {
+    return p.ink;
+  }
+  if (color === "pinkie") {
+    return p.pinkie;
+  }
+  if (color in p.inkColor) {
+    return p.inkColor[color as WhiteboardNoteColorId];
+  }
+  return color;
+}
 
 export function isWhiteboardNight(doc: Document): boolean {
   return doc.querySelector('[data-pinkie-night],[data-theme-mode="dark"]') !== null;
@@ -94,6 +131,7 @@ export interface WhiteboardDomHandlers {
   onZoom: (direction: "in" | "out" | "reset") => void;
   onDelete: () => void;
   onExport: () => void;
+  onToggleWindowSize?: () => void;
   onClose: () => void;
 }
 
@@ -111,6 +149,7 @@ export interface WhiteboardDomRefs {
   colorsBox: HTMLDivElement;
   delBtn: HTMLButtonElement;
   exportBtn: HTMLButtonElement;
+  windowSizeBtn: HTMLButtonElement;
   closeBtn: HTMLButtonElement;
   zoomLabel: HTMLButtonElement;
   empty: HTMLParagraphElement;
@@ -298,14 +337,28 @@ export function createWhiteboardDom(
     "把白板导出成图片",
     handlers.onExport,
   );
+  const windowSizeBtn = button(
+    doc,
+    "pk-whiteboard__btn pk-whiteboard__win-toggle",
+    "缩小窗口",
+    "切换为可拖拽缩放的浮动窗口",
+    () => handlers.onToggleWindowSize?.(),
+  );
+  setAttrs(windowSizeBtn, { "data-action": "toggle-window-size", "aria-pressed": "false" });
   const closeBtn = button(doc, "pk-whiteboard__btn", "关闭", "关闭白板（Esc）", handlers.onClose);
   closeBtn.setAttribute("aria-label", "关闭白板");
   const actionsBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__actions");
-  actionsBox.append(exportBtn, closeBtn);
+  actionsBox.append(exportBtn, windowSizeBtn, closeBtn);
   const statusEl = htmlEl(doc, "p", "pk-whiteboard__status");
   setAttrs(statusEl, { role: "status", "aria-live": "polite" });
   bar.append(title, toolsBox, colorsBox, delBtn, zoomBox, actionsBox);
   dialog.append(bar, stage, statusEl);
+  const resizeEdges: WhiteboardResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+  for (const edge of resizeEdges) {
+    const grip = htmlEl(doc, "div", `pk-whiteboard__win-resize pk-whiteboard__win-resize--${edge}`);
+    setAttrs(grip, { "data-win-resize": edge, "aria-hidden": "true" });
+    dialog.append(grip);
+  }
   return {
     scrim,
     dialog,
@@ -320,6 +373,7 @@ export function createWhiteboardDom(
     colorsBox,
     delBtn,
     exportBtn,
+    windowSizeBtn,
     closeBtn,
     zoomLabel,
     empty,
@@ -408,8 +462,8 @@ function itemNode(
       ),
     );
   } else if (it.kind === "ink") {
-    const d = whiteboardInkPath(it.points);
-    const stroke = picked ? p.pick : mine ? p.pinkie : p.ink;
+    const d = whiteboardInkPath(it.points, it.straight);
+    const stroke = picked ? p.pick : resolveInkStrokeColor(it.color, p, mine);
     g.append(
       svgEl(doc, "path", {
         d,

@@ -6,13 +6,18 @@
 // and the PNG export filename.
 import { describe, expect, it } from "vitest";
 import {
+  clampWhiteboardWindowBounds,
   clampWhiteboardZoom,
+  defaultFloatingWhiteboardBounds,
   describeWhiteboardHint,
   fitWhiteboardView,
   formatWhiteboardExportFilename,
   generateWhiteboardId,
+  isValidWhiteboardInkColor,
   parseWhiteboardView,
+  parseWhiteboardWindowPreference,
   reconcileWhiteboardItem,
+  resizeWhiteboardWindowBounds,
   roundToTenth,
   sortWhiteboardItemsForRender,
   whiteboardBbox,
@@ -25,6 +30,8 @@ import {
   WHITEBOARD_MIN_ZOOM,
   WHITEBOARD_NOTE_COLORS,
   WHITEBOARD_TOOLS,
+  WHITEBOARD_WINDOW_MIN_HEIGHT,
+  WHITEBOARD_WINDOW_MIN_WIDTH,
   wrapWhiteboardText,
   type WhiteboardBoxItem,
   type WhiteboardInkItem,
@@ -159,6 +166,16 @@ describe("roundToTenth", () => {
 });
 
 describe("whiteboardInkPath", () => {
+  it("keeps geometric corners sharp while smoothing freehand strokes", () => {
+    const points: Array<[number, number]> = [
+      [0, 0],
+      [100, 0],
+      [100, 80],
+      [0, 0],
+    ];
+    expect(whiteboardInkPath(points, true)).toBe("M0 0L100 0L100 80L0 0");
+    expect(whiteboardInkPath(points)).toContain("Q");
+  });
   it("draws a straight segment for two points", () => {
     expect(
       whiteboardInkPath([
@@ -365,5 +382,39 @@ describe("formatWhiteboardExportFilename", () => {
     expect(formatWhiteboardExportFilename(new Date(2026, 0, 5, 9, 3))).toBe(
       "白板-20260105-0903.png",
     );
+  });
+});
+
+describe("whiteboard window resize & ink colors", () => {
+  it("clamps floating window bounds and enforces min dimensions during resize", () => {
+    const vp = { width: 1440, height: 900, topInset: 52 };
+    const def = defaultFloatingWhiteboardBounds(vp);
+    expect(def.w).toBeGreaterThanOrEqual(WHITEBOARD_WINDOW_MIN_WIDTH);
+    expect(def.h).toBeGreaterThanOrEqual(WHITEBOARD_WINDOW_MIN_HEIGHT);
+    expect(def.y).toBeGreaterThanOrEqual(52);
+    expect(def.x + def.w).toBeLessThanOrEqual(1440);
+
+    const shrunk = resizeWhiteboardWindowBounds(def, "se", -1000, -1000, vp);
+    expect(shrunk.w).toBe(WHITEBOARD_WINDOW_MIN_WIDTH);
+    expect(shrunk.h).toBe(WHITEBOARD_WINDOW_MIN_HEIGHT);
+
+    const moved = clampWhiteboardWindowBounds({ x: -200, y: 0, w: 600, h: 450 }, vp);
+    expect(moved.x).toBe(12);
+    expect(moved.y).toBe(52);
+
+    const parsed = parseWhiteboardWindowPreference(
+      JSON.stringify({ floating: true, bounds: { x: 100, y: 80, w: 640, h: 480 } }),
+    );
+    expect(parsed).toEqual({ floating: true, bounds: { x: 100, y: 80, w: 640, h: 480 } });
+    expect(parseWhiteboardWindowPreference("bad-json")).toBeNull();
+  });
+
+  it("validates named palette and hex ink colors", () => {
+    expect(isValidWhiteboardInkColor("sky")).toBe(true);
+    expect(isValidWhiteboardInkColor("pinkie")).toBe(true);
+    expect(isValidWhiteboardInkColor("#e0508f")).toBe(true);
+    expect(isValidWhiteboardInkColor("#abc")).toBe(true);
+    expect(isValidWhiteboardInkColor("javascript:alert(1)")).toBe(false);
+    expect(isValidWhiteboardInkColor("red")).toBe(false);
   });
 });
