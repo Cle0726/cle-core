@@ -255,6 +255,11 @@ describe("installWhiteboard", () => {
     expect(entry?.parentElement).toBe(rail);
     expect(entry?.classList.contains("pk-whiteboard-entry")).toBe(true);
     expect(entry?.classList.contains("is-in-rail")).toBe(true);
+    const writes = new MutationObserver(() => {});
+    writes.observe(entry!, { attributes: true, attributeFilter: ["class", "aria-expanded"] });
+    handle?.controller.syncEntry();
+    expect(writes.takeRecords()).toHaveLength(0);
+    writes.disconnect();
     expect(entry?.querySelector('svg.pinkie-ic[data-pinkie-ic="whiteboard"]')).not.toBeNull();
     expect(entry?.textContent).toContain("白板");
     expect(Array.from(rail.children, (child) => child.id)).toEqual([
