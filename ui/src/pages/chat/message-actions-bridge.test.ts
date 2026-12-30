@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FAILURE_SAY,
   MESSAGE_ACTIONS_KEY,
+  desktopOwnsMessageMetadata,
   installMessageActionsBridge,
   startMessageActionsBridge,
   type MessageActionsBridge,
@@ -417,4 +418,18 @@ describe("message-actions bridge members", () => {
     expect(bridge?.failureSay.other("Grok 4.5")).toBe("「Grok 4.5」这次没能完成回复。");
     expect(bridge?.failureSay.other("Grok 4.5")).not.toMatch(/没连上|网络|代理/);
   });
+});
+
+it("hands metadata reads only to a desktop bridge that owns this pane", () => {
+  const left = document.createElement("div");
+  const right = document.createElement("div");
+  try {
+    vi.stubGlobal(MESSAGE_ACTIONS_KEY, { reloadHistory: vi.fn() });
+    expect(desktopOwnsMessageMetadata(left)).toBe(false);
+    vi.stubGlobal(MESSAGE_ACTIONS_KEY, { ownsMetadata: (pane: Element) => pane === left });
+    expect(desktopOwnsMessageMetadata(left)).toBe(true);
+    expect(desktopOwnsMessageMetadata(right)).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
