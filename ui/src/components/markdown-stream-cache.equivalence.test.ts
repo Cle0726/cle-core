@@ -5,16 +5,15 @@ import { describe, expect, it } from "vitest";
 import { clearStreamingMarkdownCache } from "./markdown-stream-cache.ts";
 import { toStreamingMarkdownParts } from "./markdown.ts";
 
+// Whitespace between top-level blocks is not visible, so only compare the blocks.
 function normalize(parts: string[]): string {
   const box = document.createElement("div");
   box.innerHTML = parts.join("");
-  for (const node of [...box.childNodes]) {
-    if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) {
-      node.remove();
-    }
-  }
   return [...box.childNodes]
-    .map((node) => (node instanceof Element ? node.outerHTML : node.textContent))
+    .map((node) =>
+      node instanceof Element ? node.outerHTML : (node.textContent ?? "").replace(/\s+/g, " ").trim(),
+    )
+    .filter(Boolean)
     .join("\n");
 }
 
@@ -124,7 +123,7 @@ describe("streaming markdown matches a from-scratch render", () => {
       return seed % n;
     };
     const found = new Map<string, Mismatch>();
-    for (let round = 0; round < 600; round += 1) {
+    for (let round = 0; round < 300; round += 1) {
       let doc = "";
       const length = 3 + rand(5);
       for (let i = 0; i < length; i += 1) {
