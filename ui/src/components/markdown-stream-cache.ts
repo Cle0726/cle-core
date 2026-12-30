@@ -13,7 +13,13 @@ const STREAMING_PREFIX_CACHE_LIMIT = 6;
 const REFERENCE_DEF_RE = /^[ \t]{0,3}\[[^\]]+\]:/m;
 const SAFE_PREFIX_END_RE = /(?:\n[ \t]*\n|(?:^|\n)[ \t]{0,3}(?:`{3,}|~{3,})[ \t]*\n)$/;
 const UNSAFE_PREFIX_TAIL_RE = /^[ \t]*(?:[-*+]|\d+[.)]|>|\|)/;
-const UNSAFE_DELTA_START_RE = /^(?:[ \t]*(?:[-*+]|\d+[.)])[ \t]|[ \t]*>|[ \t]{2,}|[ \t]*\|)/;
+// Any leading whitespace counts: each chunk is trimmed before rendering, which would
+// drop indented code, list continuations and full-width paragraph indents.
+const UNSAFE_DELTA_START_RE = /^(?:\s|(?:[-*+]|\d+[.)])(?:\s|$)|>|\|)/;
+// Constructs that keep going across blank lines until their closer shows up.
+const BRACKET_MATH_OPEN_RE = /^[ \t]{0,3}\\\[/gm;
+const RAW_HTML_OPEN_RE = /^[ \t]{0,3}<(!--|!\[cdata\[|\?|pre\b|script\b|style\b|textarea\b)/gm;
+const RAW_HTML_CLOSERS: Record<string, string> = { "!--": "-->", "![cdata[": "]]>", "?": "?>" };
 const SETEXT_UNDERLINE_RE = /^[ \t]{0,3}(?:=+|-+)[ \t]*$/m;
 const DISPLAY_MATH_FENCE_RE = /\$\$/g;
 
@@ -72,6 +78,22 @@ function hasEvenDisplayMathFences(text: string): boolean {
   return !matches || matches.length % 2 === 0;
 }
 
+function hasOpenBlock(text: string): boolean {
+  for (const match of text.matchAll(BRACKET_MATH_OPEN_RE)) {
+    if (!text.includes("\\]", match.index + match[0].length)) {
+      return true;
+    }
+  }
+  const lower = text.toLowerCase();
+  for (const match of lower.matchAll(RAW_HTML_OPEN_RE)) {
+    const closer = RAW_HTML_CLOSERS[match[1]] ?? `</${match[1]}`;
+    if (!lower.includes(closer, match.index + match[0].length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function lastNonEmptyLine(text: string): string {
   let end = text.length;
   while (end > 0) {
@@ -103,6 +125,9 @@ export function isSafeIncrementalMarkdownBoundary(prefix: string, delta: string)
     return false;
   }
   if (!hasEvenDisplayMathFences(prefix) || !hasEvenDisplayMathFences(delta)) {
+    return false;
+  }
+  if (hasOpenBlock(prefix)) {
     return false;
   }
   if (UNSAFE_PREFIX_TAIL_RE.test(lastNonEmptyLine(prefix))) {

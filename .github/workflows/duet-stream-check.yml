@@ -30,4 +30,4 @@ jobs:
           cd ui && pnpm exec vitest run --config vitest.config.ts \
             src/components/markdown-stream-cache.equivalence.test.ts \
             src/components/markdown-stream-cache.test.ts \
-            src/pages/chat/streaming-blocks.test.ts 2>&1 | tail -250
+            src/pages/chat/streaming-blocks.test.ts src/components/markdown.test.ts 2>&1
