@@ -115,7 +115,7 @@ struct HomeView: View {
                     MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
                         if room && !waiting { self.fold(expanded) } else { self.full = true }
                     }) {
-                        self.conversation
+                        self.conversation(topInset: activeDesk ? 0 : self.barHeight)
                     }
                         .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -303,7 +303,7 @@ struct HomeView: View {
             })
     }
 
-    @ViewBuilder private var conversation: some View {
+    @ViewBuilder private func conversation(topInset: CGFloat) -> some View {
         if self.directMode {
             DirectChatPane(
                 direct: self.model.directChat,
@@ -328,7 +328,7 @@ struct HomeView: View {
                                     .glass(.capsule)
                             }
                             .buttonStyle(Jelly())
-                            .padding(.top, 8)
+                            .padding(.top, topInset + 8)
                         }
                     }
             }

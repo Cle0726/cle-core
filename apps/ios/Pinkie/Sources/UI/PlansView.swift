@@ -541,15 +541,21 @@ func modelHighlight(_ models: [String], previous: [String]) -> String {
 
 /// The line a ticket tears along.
 private struct Perforation: View {
-    var body: some View {
-        Canvas { context, size in
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
             var line = Path()
-            line.move(to: CGPoint(x: size.width / 2, y: 0))
-            line.addLine(to: CGPoint(x: size.width / 2, y: size.height))
-            context.stroke(line, with: .color(Glass.gold), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            line.move(to: CGPoint(x: rect.midX, y: 0))
+            line.addLine(to: CGPoint(x: rect.midX, y: rect.height))
+            return line
         }
-        .frame(width: 1)
-        .frame(maxHeight: 68)
-        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        Line()
+            .stroke(Glass.gold, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .frame(width: 1)
+            .frame(maxHeight: 68)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

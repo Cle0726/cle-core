@@ -267,6 +267,13 @@ struct AccountTests {
         let old = FakeWeb.api([route: (404, #"{"error":{"code":"NOT_FOUND"}}"#)])
         let missing = try await old.previewCode(self.session, code: "old")
         #expect(missing == nil)
+        let oldAuth = FakeWeb.api([route: (401, #"{"error":{"code":"UNAUTHORIZED","message":"请先登录。"}}"#)])
+        let missingAuth = try await oldAuth.previewCode(self.session, code: "old")
+        #expect(missingAuth == nil)
+        let revoked = FakeWeb.api([route: (401, #"{"error":{"code":"UNAUTHORIZED","message":"这台设备已下线，请重新登录。"}}"#)])
+        await #expect(throws: PinkieProblem(text: "这台设备已下线，请重新登录。", signedOut: true, code: "UNAUTHORIZED")) {
+            try await revoked.previewCode(self.session, code: "old")
+        }
         let invalid = FakeWeb.api([route: (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对"}}"#)])
         await #expect(throws: PinkieProblem(text: "兑换码不对")) { try await invalid.previewCode(self.session, code: "no") }
     }

@@ -280,13 +280,18 @@ struct PinkieAccountAPI: Sendable {
         return member
     }
 
-    /// Only a missing route means the old service. BAD_CODE also uses 404.
+    /// Only a missing route means the old service. BAD_CODE also uses 404, and pre-preview cloud-link
+    /// servers fall through to Bearer auth (401 UNAUTHORIZED "请先登录。") on unknown routes with X-Pinkie-Link.
     func previewCode(_ session: PinkieSession, code: String) async throws -> PinkieCodePreview? {
         let (status, data) = try await self.call(
             "/pinkie/v1/membership/code/preview", headers: Self.headers(session), body: ["code": code])
         if status == 404 {
             let detail = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
             if detail == nil || detail?.code == "NOT_FOUND" { return nil }
+        }
+        if status == 401 {
+            let detail = (try? JSONDecoder().decode(ServiceFailure.self, from: data))?.error
+            if detail?.code == "UNAUTHORIZED", detail?.message == "请先登录。" { return nil }
         }
         return try self.decode(PinkieCodePreview.self, status: status, data: data)
     }
