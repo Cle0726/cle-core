@@ -117,6 +117,7 @@ import { createNativeLiveVoice } from "./live-voice-native.ts";
 import { draftFromSentText } from "./mention-draft.ts";
 import {
   createMessageActionsBridge,
+  desktopOwnsMessageMetadata,
   type MessageActionsBridgeTarget,
 } from "./message-actions-bridge.ts";
 import { isChatPaneBusy } from "./message-actions-helpers.ts";
@@ -1388,6 +1389,10 @@ class ChatPane extends LitElement {
     });
   }
 
+  recentSessionPlan(key: string) {
+    return this.active ? this.planController?.recentPlan(key) : undefined;
+  }
+
   private syncPlanCard() {
     const controller = this.planController;
     const dom = this.planCardDom;
@@ -1741,9 +1746,16 @@ class ChatPane extends LitElement {
       (this.messageActionsHistory !== state.chatMessages ||
         this.messageActionsKey !== state.sessionKey)
     ) {
-      this.messageActionsHistory = state.chatMessages;
-      this.messageActionsKey = state.sessionKey;
-      void this.messageActionsRuntime.refresh();
+      // Route changes render an empty array before the transcript arrives.
+      // There are no controls to populate until the first message is present.
+      if (state.chatMessages.length && !desktopOwnsMessageMetadata(this)) {
+        this.messageActionsHistory = state.chatMessages;
+        this.messageActionsKey = state.sessionKey;
+        void this.messageActionsRuntime.refresh();
+      } else {
+        this.messageActionsHistory = null;
+        this.messageActionsKey = "";
+      }
     }
     if (state.connected) {
       this.checkpointNative?.sync();
