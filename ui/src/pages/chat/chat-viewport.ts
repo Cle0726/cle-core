@@ -28,6 +28,7 @@
  * `window.__laolaoPerf` is owned by chat-viewport-boot.ts.
  */
 import { normalizeMessageKey, OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
+import { clearStreamingBlockHeights, measureStreamingBlocks } from "./streaming-blocks.ts";
 
 export const OFFSCREEN_ATTR = "data-pinkie-offscreen";
 const READER_KEYS = /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
@@ -471,6 +472,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
 
   function wakeNearby(c: Controller): void {
     const box = c.thread.getBoundingClientRect();
+    measureStreamingBlocks(c.inner, box, OFFSCREEN_BUFFER_PX);
     const kids = c.rows;
     // Binary search avoids walking the whole history on each scroll event.
     let lo = 0;
@@ -542,12 +544,17 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       // A height-only change can remove or replace ordinary rows without a
       // native pane render. Reconcile on the existing coalesced lifecycle frame.
       const kids = groups(c.inner);
-      if (kids.length !== c.rows.length || kids.some((el, index) => el !== c.rows[index])) {
+      if (
+        kids.length !== c.rows.length ||
+        kids.some((el, index) => el !== c.rows[index]) ||
+        c.inner.querySelector(".chat-bubble.streaming") !== null
+      ) {
         schedule(c);
       }
       return;
     }
     c.width = width;
+    clearStreamingBlockHeights(c.inner);
     const snapshot = c.pendingSnapshot || c.lastSnapshot || captureController(c);
     // Sidebar/split changes resize the container without a window resize event.
     // Drop all cached heights at once and remeasure under the new wrapping width.
@@ -745,6 +752,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     for (const el of c.observed) {
       wake(el);
     }
+    clearStreamingBlockHeights(c.inner);
     c.observed.clear();
     c.rows = [];
     c.lastSnapshot = null;
