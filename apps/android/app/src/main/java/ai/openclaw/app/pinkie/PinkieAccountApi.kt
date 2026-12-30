@@ -11,10 +11,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -114,6 +117,39 @@ data class PinkieGiftAck(
   @SerialName("dismissed_at") val dismissedAt: Long? = null,
 )
 
+@Serializable
+data class PinkiePaymentMethod(
+  val name: String,
+  val qr: String,
+)
+
+// A bad optional entry must not prevent the rest of the membership from loading.
+private object PaymentMethods : JsonTransformingSerializer<List<PinkiePaymentMethod>>(ListSerializer(PinkiePaymentMethod.serializer())) {
+  private val raster = Regex("data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}")
+
+  override fun transformDeserialize(element: JsonElement): JsonElement {
+    val methods = mutableListOf<JsonObject>()
+    for (item in (element as? JsonArray).orEmpty()) {
+      val fields = item as? JsonObject ?: continue
+      val name =
+        (fields["name"] as? JsonPrimitive)
+          ?.takeIf { it.isString }
+          ?.content
+          ?.trim()
+          .orEmpty()
+      val qr = (fields["qr"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+      if (name.isEmpty() || qr.length > 500_000 || !raster.matches(qr)) continue
+      methods +=
+        buildJsonObject {
+          put("name", name.take(20))
+          put("qr", qr)
+        }
+      if (methods.size == 4) break
+    }
+    return JsonArray(methods)
+  }
+}
+
 /** The account's tier and how much of this week it has used. Tiers are opened with codes, never bought here. */
 @Serializable
 data class PinkieMembership(
@@ -125,6 +161,7 @@ data class PinkieMembership(
   val plans: List<PinkiePlan> = emptyList(),
   @SerialName("reset_applied") val resetApplied: Boolean = false,
   val gifts: List<PinkieGift> = emptyList(),
+  @Serializable(with = PaymentMethods::class) val payment: List<PinkiePaymentMethod> = emptyList(),
   @SerialName("gift_id") val giftId: String? = null,
   @SerialName("redeemed_kind") val redeemedKind: String? = null,
 )
