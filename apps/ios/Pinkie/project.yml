@@ -26,6 +26,9 @@ targets:
       # The website's italic serif, used on the membership page.
       - path: Fonts
         buildPhase: resources
+      # The papers after dark, the same files as on Android.
+      - path: Night
+        buildPhase: resources
       # The conversation protocol is the core's own; only the pages are ours.
       - path: ../Sources/Chat/IOSGatewayChatTransport.swift
       - path: ../../shared/PinkieInk/engraving

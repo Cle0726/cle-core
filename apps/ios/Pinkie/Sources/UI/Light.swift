@@ -1,4 +1,24 @@
 import SwiftUI
+import UIKit
+
+/// The chosen paper travels with the screen's traits, so every colour follows it the moment it changes.
+struct LensLightTrait: UITraitDefinition {
+    static let defaultValue = LensLight.folio
+    static let affectsColorAppearance = true
+}
+
+struct LensLightKey: UITraitBridgedEnvironmentKey {
+    static let defaultValue = LensLight.folio
+    static func read(from traitCollection: UITraitCollection) -> LensLight { traitCollection[LensLightTrait.self] }
+    static func write(to mutableTraits: inout UIMutableTraits, value: LensLight) { mutableTraits[LensLightTrait.self] = value }
+}
+
+extension EnvironmentValues {
+    var lensLight: LensLight {
+        get { self[LensLightKey.self] }
+        set { self[LensLightKey.self] = newValue }
+    }
+}
 
 enum LensLight: String, CaseIterable, Identifiable {
     case folio, mist, pine, iris
@@ -13,6 +33,8 @@ enum LensLight: String, CaseIterable, Identifiable {
         case .iris: "pinkie_iris"
         }
     }
+    /// A bundled file, not an asset: the same picture Android ships.
+    var nightArtwork: String { self.artwork + "_night.webp" }
     // Normalized to the artwork bounds, not the conversation viewport.
     var charm: (asset: String, rect: CGRect)? {
         switch self {
@@ -25,7 +47,11 @@ enum LensLight: String, CaseIterable, Identifiable {
 
     var ink: Color { Glass.both(self.values.ink, self.values.ink) }
     var accent: Color { Glass.both(self.values.accent, self.values.glint) }
-    var sky: [Color] { [Glass.both(self.values.sky, self.values.dusk), Glass.both(self.middle, 0x121923), Glass.both(self.values.ground, self.values.night)] }
+    var sky: [Color] { [Glass.both(self.values.sky, self.veil), Glass.both(self.middle, Glass.mix(self.veil, self.floor, 0.5)), Glass.both(self.values.ground, self.floor)] }
+
+    /// The page after dark, head and foot; cards and panels keep their tint from the dusk.
+    private var veil: UInt32 { self == .folio ? 0x3E3841 : self.values.dusk }
+    private var floor: UInt32 { self == .folio ? 0x342C34 : self.values.night }
 
     private var middle: UInt32 {
         switch self {
@@ -36,7 +62,7 @@ enum LensLight: String, CaseIterable, Identifiable {
         }
     }
 
-    private var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
+    var values: (title: String, sky: UInt32, ground: UInt32, ink: UInt32, accent: UInt32, glint: UInt32, dusk: UInt32, night: UInt32) {
         switch self {
         case .folio: ("花笺", 0xCADCEA, 0xF6D2B7, 0x742741, 0x822744, 0xFFBACB, 0x2D2632, 0x362229)
         case .mist: ("海风", 0xBDD8EF, 0xF9E6D6, 0x233552, 0x345E92, 0xA3CEFF, 0x16283F, 0x262334)
