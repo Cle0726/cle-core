@@ -43,6 +43,13 @@ func groupTodos(_ items: [Todo], now: Date, calendar: Calendar = .gregorian) -> 
     return groups
 }
 
+/// Which to-do a reminder card is about: its id, "" for a card about several, nil when it is no
+/// reminder. The card carries no id, only the title the computer cut to 60 characters.
+func todoForNotice(_ title: String, _ items: [Todo]) -> String? {
+    if title.wholeMatch(of: /\d+ 件事快到时间了/) != nil { return "" }
+    return items.first { Array($0.title.utf16.prefix(60)) == Array(title.utf16) }?.id
+}
+
 /// What a row says on its right: the whole of it, or only the hour under a named day.
 func todoRowWhen(_ words: String, showDay: Bool) -> String {
     if showDay { return words }

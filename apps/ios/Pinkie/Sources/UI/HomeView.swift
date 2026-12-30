@@ -1,6 +1,12 @@
 import OpenClawChatUI
 import SwiftUI
 
+/// The to-do page: what it grew out of, and the one a reminder was about.
+private struct TodosAt {
+    let from: GrowFrom
+    var focus = ""
+}
+
 struct HomeView: View {
     enum Sheet: String, Identifiable {
         case chats
@@ -16,8 +22,9 @@ struct HomeView: View {
     @State private var full = false
     @State private var plans = false
     @State private var menu = false
-    /// The to-do page, grown out of what was tapped to open it.
-    @State private var todos: GrowFrom?
+    @State private var todos: TodosAt?
+    /// Asked for from a reminder card: it opens once the card has left.
+    @State private var askedTodos: TodosAt?
     @State private var deck = Deck()
     @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
@@ -111,7 +118,7 @@ struct HomeView: View {
             SideDrawer(open: self.$menu) {
                 MenuSheet(model: self.model, onTodos: { from in
                     self.menu = false
-                    self.todos = from
+                    self.todos = TodosAt(from: from)
                 }, onMemory: {
                     self.menu = false
                     self.deck.select(.memory)
@@ -125,15 +132,22 @@ struct HomeView: View {
             }
         }
         .overlay {
-            if let from = self.todos {
-                GrowingPage(from: from, onClosed: { self.todos = nil }) { pull, close in
-                    TodoScreen(todos: self.model.todos, pull: pull, onClose: close)
+            if let at = self.todos {
+                GrowingPage(from: at.from, onClosed: { self.todos = nil }) { pull, close in
+                    TodoScreen(todos: self.model.todos, focus: at.focus, pull: pull, onClose: close)
                 }
             }
         }
         .onChange(of: self.todos == nil) { _, closed in self.model.front.covered = !closed }
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
-        .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
+        .sheet(item: self.$card, onDismiss: {
+            if let asked = self.askedTodos {
+                self.askedTodos = nil
+                self.todos = asked
+            }
+        }) { card in
+            CardSheet(cards: self.model.cards, card: card, onTodos: self.toTodos(card)) { self.card = nil }.presentationDetents([.medium, .large])
+        }
         .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
         .task(id: self.connected ? self.model.computerId : nil) {
             if self.connected { await self.model.memory.checkRouting() }
@@ -186,6 +200,15 @@ struct HomeView: View {
         chat.input = joinLines(chat.input, draft.text)
         for (index, picture) in draft.pictures.enumerated() {
             chat.addImageAttachment(data: picture, fileName: "shared-\(index + 1).jpg", mimeType: "image/jpeg")
+        }
+    }
+
+    /// Only a reminder about something still on the list leads to it.
+    private func toTodos(_ card: PinkieCard) -> (@MainActor (GrowFrom) -> Void)? {
+        guard card.what == .notice, let focus = todoForNotice(card.title, self.model.todos.items.filter { !$0.done }) else { return nil }
+        return { from in
+            self.askedTodos = TodosAt(from: from, focus: focus)
+            self.card = nil
         }
     }
 

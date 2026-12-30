@@ -42,6 +42,15 @@ private func item(_ title: String, _ due: Int64, done: Bool = false) -> Todo {
     #expect(groups.map(\.rows.count) == [1, 1, 1, 1, 1, 1])
 }
 
+@Test func aReminderCardFindsItsTodo() {
+    let long = String(repeating: "长", count: 70)
+    let rows = [item("交数学作业", 0), item(long, 0)]
+    #expect(todoForNotice("交数学作业", rows) == rows[0].id)
+    #expect(todoForNotice(String(repeating: "长", count: 60), rows) == rows[1].id)
+    #expect(todoForNotice("3 件事快到时间了", rows) == "")
+    #expect(todoForNotice("早报", rows) == nil)
+}
+
 @Test func todoEditorReadsBackWhatItWrote() throws {
     var draft = TodoDraft()
     #expect(draft.due(calendar: shanghai) == "")

@@ -114,7 +114,10 @@ private struct OptionLabel: View {
 struct CardSheet: View {
     let cards: PinkieCards
     let card: PinkieCard
+    /// Set on a reminder: goes on to the to-do it is about, growing out of the key that asked.
+    let onTodos: (@MainActor (GrowFrom) -> Void)?
     let onClose: () -> Void
+    @State private var todoKey = CGRect.zero
     @State private var content: String
     @State private var note = ""
     @State private var refusing = false
@@ -122,9 +125,10 @@ struct CardSheet: View {
     @State private var doing = Doing()
     @State private var done = false
 
-    init(cards: PinkieCards, card: PinkieCard, onClose: @escaping () -> Void) {
+    init(cards: PinkieCards, card: PinkieCard, onTodos: (@MainActor (GrowFrom) -> Void)? = nil, onClose: @escaping () -> Void) {
         self.cards = cards
         self.card = card
+        self.onTodos = onTodos
         self.onClose = onClose
         self._content = State(initialValue: card.body)
     }
@@ -180,7 +184,19 @@ struct CardSheet: View {
 
     @ViewBuilder private var buttons: some View {
         switch self.card.what {
-        case .notice: self.main("知道了") { try await self.cards.seen(self.card) }
+        case .notice:
+            if let onTodos {
+                // Seen first: this sheet's work stops once it has left.
+                Button {
+                    self.doing.run {
+                        try await self.cards.seen(self.card)
+                        onTodos(GrowFrom(rect: self.todoKey, radius: 25))
+                    }
+                } label: { Text("看待办").frame(maxWidth: .infinity) }
+                    .buttonStyle(QuietPill())
+                    .place(self.$todoKey)
+            }
+            self.main("知道了") { try await self.cards.seen(self.card) }
         case .ask:
             let order = (self.card.options ?? []).map(\.label).filter(self.picks.contains)
             self.main("发送") { try await self.cards.answer(self.card, picks: order, note: self.note) }
