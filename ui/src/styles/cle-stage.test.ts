@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const strip = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "");
+const strip = (source: string) => source.replaceAll("\r\n", "\n").replace(/\/\*[\s\S]*?\*\//g, "");
 const guardedCss = strip(readFileSync(join(import.meta.dirname, "cle-stage.css"), "utf8"));
 // The zero-specificity coexistence predicate does not change the theme tokens.
 const css = guardedCss
@@ -91,7 +91,7 @@ describe("cle-stage colour samples", () => {
 });
 
 describe("cle-stage focus dim", () => {
-  const dimStart = css.indexOf(".chat-thread-inner:has(> [data-cle-focus])");
+  const dimStart = css.indexOf(".chat-group:not([data-pinkie-offscreen]):has(~ [data-cle-focus])");
   const dimRule = css.slice(dimStart, css.indexOf("}", dimStart));
 
   it("recedes by colour tokens, not opacity, and lets hover restore", () => {

@@ -762,6 +762,17 @@ export function createCleStageController(
     return root.getAttribute("data-laolao-mode") === "metre";
   }
 
+  // Preserve live text nodes. Replacing children on every timer tick makes
+  // WebView2 invalidate ancestor :has() selectors across the entire history.
+  function writeLabel(node: Element, value: string): void {
+    const text = node.firstChild;
+    if (value && text?.nodeType === 3 && !text.nextSibling) {
+      text.nodeValue = value;
+    } else {
+      node.textContent = value;
+    }
+  }
+
   function isReducedMotion(): boolean {
     if (typeof options.reducedMotion === "boolean") {
       return options.reducedMotion;
@@ -1083,17 +1094,17 @@ export function createCleStageController(
       (kind === "git" && refiner?.ing ? refiner.ing("git", text) : CLE_STAGE_VERB[kind]) ||
       CLE_STAGE_VERB.think;
     if (b.textContent !== verb) {
-      b.textContent = verb;
+      writeLabel(b, verb);
     }
     if (em.textContent !== text) {
-      em.textContent = text;
+      writeLabel(em, text);
     }
     span.toggleAttribute("data-mono", Boolean(mono && text));
     if (span.hidden !== !text) {
       span.hidden = !text;
     }
     if (i.textContent !== right) {
-      i.textContent = right;
+      writeLabel(i, right);
     }
   }
 
@@ -1806,12 +1817,12 @@ export function createCleStageController(
           if (b.textContent && liveCard && !isReducedMotion() && !btn.hasAttribute("data-bump")) {
             btn.setAttribute("data-bump", "");
           }
-          b.textContent = label;
+          writeLabel(b, label);
         }
         const span = btn.querySelector<HTMLElement>("span");
         if (span) {
           if (span.textContent !== text) {
-            span.textContent = text;
+            writeLabel(span, text);
           }
           span.toggleAttribute("data-mono", Boolean(a?.m));
         }

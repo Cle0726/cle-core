@@ -255,3 +255,9 @@ html[data-theme-mode="dark"]
     animation: none;
   }
 }
+
+/* Windows: the value, live dot and state colours already convey progress. */
+html[data-pinkie-platform="windows"] .laolao-usage--live .laolao-usage__chip,
+html[data-pinkie-platform="windows"] .laolao-usage__chip--runtime[data-state="live"]::before {
+  animation: none;
+}
