@@ -219,8 +219,56 @@ struct AccountTests {
         let member = try await api.membership(self.session)
         #expect(member.name == "免费" && member.usedPercent == 37 && member.expiresAt == nil)
         #expect(member.plans.first?.models == ["Hy4 Flash"])
+        #expect(member.gifts == nil)
         #expect(FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
         await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
+    }
+
+    @Test func giftDeliveryAndVerifiedReset() async throws {
+        let route = "POST /pinkie/v1/membership/gifts/g-1"
+        let gift = #"{"id":"g-1","sender":"碧琪","title":"新年","message":"第一行\n第二行","created_at":1,"seen_at":null,"dismissed_at":null,"pending":false}"#
+        let reset = #"{"plan":"free","name":"免费","plans":[],"used_percent":0,"gifts":[],"redeemed_kind":"weekly_reset","reset_applied":true,"gift_id":"g-1"}"#
+        let api = FakeWeb.api([
+            "GET /pinkie/v1/membership": (200, #"{"plan":"free","name":"免费","plans":[],"used_percent":85,"gifts":[\#(gift)]}"#),
+            route + "/ack": (200, #"{"id":"g-1","seen_at":2,"dismissed_at":3,"first":false}"#),
+            route + "/use": (200, reset),
+        ])
+        let member = try await api.membership(self.session)
+        var card = try #require(member.gifts?.first)
+        #expect(card.unread && card.message == "第一行\n第二行")
+        let receipt = try await api.ackGift(self.session, id: card.id, dismiss: true)
+        card.dismissedAt = receipt.dismissedAt
+        #expect(!card.unread && receipt.first == false)
+        let result = try await api.useGift(self.session, id: card.id)
+        #expect(result.gifts == [] && result.usedPercent == 0 && result.resetApplied == true)
+        #expect(FakeWeb.calls.allSatisfy { $0.headers["X-Pinkie-Link"] == "link" })
+        let old = FakeWeb.api([route + "/use": (404, "{}")])
+        await #expect(throws: PinkieProblem(text: "当前会员服务还不支持赠卡，请稍后再试。")) {
+            try await old.useGift(self.session, id: "g-1")
+        }
+        let mismatched = FakeWeb.api([route + "/use": (200, reset.replacingOccurrences(of: "g-1", with: "g-2"))])
+        await #expect(throws: PinkieProblem(text: "重置结果待核实，请稍后在卡包中查看。")) {
+            try await mismatched.useGift(self.session, id: "g-1")
+        }
+    }
+
+    @Test func resetPreviewAndMissingRouteAreDistinctFromInvalidCodes() async throws {
+        let route = "POST /pinkie/v1/membership/code/preview"
+        let reset = #"{"kind":"weekly_reset","plan_name":"免费","used_percent":37,"already_full":false}"#
+        let api = FakeWeb.api([
+            route: (200, reset),
+            "POST /pinkie/v1/membership/redeem": (200, #"{"plan":"free","name":"免费","used_percent":0,"plans":[],"reset_applied":true}"#),
+        ])
+        let preview = try await api.previewCode(self.session, code: "ABC")
+        #expect(preview?.kind == .weeklyReset && preview?.usedPercent == 37 && preview?.alreadyFull == false)
+        #expect(FakeWeb.calls.count == 1 && FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
+        let result = try await api.redeem(self.session, code: "ABC")
+        #expect(result.resetApplied == true && result.usedPercent == 0)
+        let old = FakeWeb.api([route: (404, #"{"error":{"code":"NOT_FOUND"}}"#)])
+        let missing = try await old.previewCode(self.session, code: "old")
+        #expect(missing == nil)
+        let invalid = FakeWeb.api([route: (404, #"{"error":{"code":"BAD_CODE","message":"兑换码不对"}}"#)])
+        await #expect(throws: PinkieProblem(text: "兑换码不对")) { try await invalid.previewCode(self.session, code: "no") }
     }
 
     @Test func signingUpAsksForACodeThenMakesTheAccount() async throws {

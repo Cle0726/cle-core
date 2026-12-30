@@ -166,6 +166,7 @@ internal fun HomeScreen(
   val activeDesk = live.showWorkWindow(connection.isConnected, hiddenSince)
   val expanded = activeDesk && showDesk(expandedSince != start, cards.isNotEmpty() || approvals.isNotEmpty(), enoughRoom)
   val watching = lifecycle == Lifecycle.State.RESUMED && sheet == null && openCard == null && todosAt == null && post == null && profileAt == null && plans == null && !fullScreen && tab == HomeTab.CHAT
+  GiftLetters(app.pinkie, member, eligible = watching && !typing && !expanded && approvals.isEmpty())
   val pick: (String) -> Unit = { app.pinkieShare.offer(PinkieSharedDraft(text = it)) }
   LaunchedEffect(start) {
     if (start == 0L) {

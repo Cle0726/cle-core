@@ -92,6 +92,28 @@ data class PinkiePlan(
   val models: List<String> = emptyList(),
 )
 
+@Serializable
+data class PinkieGift(
+  val id: String,
+  val title: String,
+  val message: String,
+  val sender: String = "Super Pinkie · 碧琪",
+  @SerialName("created_at") val createdAt: Long,
+  @SerialName("seen_at") val seenAt: Long? = null,
+  @SerialName("dismissed_at") val dismissedAt: Long? = null,
+  val pending: Boolean = false,
+) {
+  val unread: Boolean get() = seenAt == null && dismissedAt == null
+}
+
+@Serializable
+data class PinkieGiftAck(
+  val id: String,
+  val first: Boolean = true,
+  @SerialName("seen_at") val seenAt: Long,
+  @SerialName("dismissed_at") val dismissedAt: Long? = null,
+)
+
 /** The account's tier and how much of this week it has used. Tiers are opened with codes, never bought here. */
 @Serializable
 data class PinkieMembership(
@@ -101,6 +123,19 @@ data class PinkieMembership(
   @SerialName("resets_at") val resetsAt: Long? = null,
   @SerialName("expires_at") val expiresAt: Long? = null,
   val plans: List<PinkiePlan> = emptyList(),
+  @SerialName("reset_applied") val resetApplied: Boolean = false,
+  val gifts: List<PinkieGift> = emptyList(),
+  @SerialName("gift_id") val giftId: String? = null,
+  @SerialName("redeemed_kind") val redeemedKind: String? = null,
+)
+
+@Serializable
+data class PinkieCodePreview(
+  val kind: String,
+  @SerialName("plan_name") val planName: String,
+  @SerialName("used_percent") val usedPercent: Int,
+  @SerialName("already_full") val alreadyFull: Boolean,
+  val pending: Boolean = false,
 )
 
 /** Account service (sign-in) and link service (devices, reminders, membership), which share one host. */
@@ -288,7 +323,59 @@ class PinkieAccountApi(
 
   suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
 
-  /** Opens a tier with a code; a refusal comes back as a message already written for the user. */
+  private suspend fun giftRequest(
+    session: PinkieSession,
+    id: String,
+    route: String,
+    body: JsonObject,
+  ): Reply {
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) throw PinkieException("重置卡编号无效。")
+    val reply =
+      call(
+        "/pinkie/v1/membership/gifts/$id/$route",
+        headers = session.link(),
+        body = body,
+        http = client.newBuilder().callTimeout(REDEEM_WAIT_S, TimeUnit.SECONDS).build(),
+      )
+    val error = reply.body?.get("error") as? JsonObject
+    if (reply.status == 404 && error.text("code") != "GIFT_UNAVAILABLE") {
+      throw PinkieException("当前会员服务还不支持赠卡，请稍后再试。")
+    }
+    return reply
+  }
+
+  suspend fun ackGift(
+    session: PinkieSession,
+    id: String,
+    dismiss: Boolean = false,
+  ): PinkieGiftAck = giftRequest(session, id, "ack", buildJsonObject { put("action", if (dismiss) "dismiss" else "seen") }).requireOk()
+
+  suspend fun useGift(
+    session: PinkieSession,
+    id: String,
+  ): PinkieMembership {
+    val reply = giftRequest(session, id, "use", buildJsonObject {})
+    val member = reply.requireOk<PinkieMembership>()
+    if (member.giftId != id || !member.resetApplied || member.redeemedKind != "weekly_reset" || member.usedPercent != 0 || reply.body?.get("used_percent") == null) {
+      throw PinkieException("重置结果待核实，请稍后在卡包中查看。")
+    }
+    return member
+  }
+
+  /** Only a missing route means the older service. BAD_CODE is also HTTP 404. */
+  suspend fun previewCode(
+    session: PinkieSession,
+    code: String,
+  ): PinkieCodePreview? {
+    val reply = call("/pinkie/v1/membership/code/preview", headers = session.link(), body = buildJsonObject { put("code", code) })
+    val error = reply.body?.get("error") as? JsonObject
+    if (reply.status == 404 && (error == null || error.text("code") == "NOT_FOUND")) return null
+    val preview = reply.requireOk<PinkieCodePreview>()
+    if (preview.kind !in setOf("membership", "weekly_reset")) throw PinkieException("无法识别兑换码类型。")
+    return preview
+  }
+
+  /** Redeems either kind of code via the original endpoint. */
   suspend fun redeem(
     session: PinkieSession,
     code: String,

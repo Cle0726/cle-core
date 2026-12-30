@@ -1,17 +1,26 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.R
+import ai.openclaw.app.pinkie.PinkieCodePreview
+import ai.openclaw.app.pinkie.PinkieGift
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieMembership
 import ai.openclaw.app.pinkie.PinkiePlan
+import ai.openclaw.app.pinkie.PinkieSession
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -34,22 +44,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,11 +84,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** The same italic serif the website uses; Latin only, so Chinese falls back to the system serif. */
 internal val cormorant = FontFamily(Font(R.font.pinkie_cormorant_italic, FontWeight.Medium, FontStyle.Italic))
@@ -151,6 +175,222 @@ internal fun modelHighlight(
   }
 }
 
+private data class GiftLetter(
+  val gift: PinkieGift,
+  val owner: PinkieSession,
+  val used: Int,
+)
+
+@Composable
+private fun ResetEmblem(modifier: Modifier) {
+  Image(
+    painterResource(R.drawable.pinkie_reset_card),
+    null,
+    modifier.clip(CircleShape),
+    colorFilter = ColorFilter.tint(Color(0xFFFBF8F1), BlendMode.Multiply),
+  )
+}
+
+@Composable
+internal fun GiftLetters(
+  link: PinkieLink,
+  member: PinkieMembership?,
+  eligible: Boolean,
+  showPack: Boolean = false,
+) {
+  val owner by link.session.collectAsState()
+  val scope = rememberCoroutineScope()
+  var letter by remember(owner) { mutableStateOf<GiftLetter?>(null) }
+  val gifts = member?.gifts.orEmpty()
+  val unread = gifts.firstOrNull { it.unread }
+  LaunchedEffect(eligible, owner, unread?.id, letter) {
+    val session = owner ?: return@LaunchedEffect
+    if (!eligible || letter != null || unread == null || member == null) return@LaunchedEffect
+    quietly {
+      if (link.ackGift(unread.id) && link.session.value == session) {
+        letter = GiftLetter(unread, session, member.usedPercent)
+      }
+    }
+  }
+  if (showPack && gifts.isNotEmpty()) {
+    Column(Modifier.fillMaxWidth().letterPaper().padding(Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+      Text("碧琪送你的重置卡（${gifts.size} 张）", color = LocalGlass.current.ink, fontFamily = songti)
+      gifts.forEach { gift ->
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .clickable(enabled = eligible, role = Role.Button) {
+              val session = owner ?: return@clickable
+              letter = GiftLetter(gift, session, member?.usedPercent ?: 0)
+              if (gift.unread) scope.launch { quietly { link.ackGift(gift.id) } }
+            }.padding(vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ResetEmblem(Modifier.size(42.dp))
+          Text((if (gift.pending) "核实结果 · " else "") + gift.title, Modifier.padding(start = 10.dp), fontFamily = songti, color = LocalGlass.current.ink)
+        }
+      }
+    }
+  }
+  letter?.let { item ->
+    ResetLetter(
+      title = item.gift.title,
+      used = item.used,
+      pending = item.gift.pending,
+      gift = item.gift,
+      dismiss = { used ->
+        letter = null
+        if (!used && link.session.value == item.owner) {
+          scope.launch { quietly { link.ackGift(item.gift.id, dismiss = true) } }
+        }
+      },
+      apply = {
+        if (link.session.value == item.owner) link.useGift(item.gift.id)
+        link.session.value == item.owner && link.membership.value?.giftId == item.gift.id
+      },
+    )
+  }
+}
+
+@Composable
+private fun ResetLetter(
+  title: String,
+  used: Int,
+  pending: Boolean,
+  gift: PinkieGift? = null,
+  dismiss: (Boolean) -> Unit,
+  apply: suspend () -> Boolean,
+) {
+  val action = rememberAction()
+  val progress = remember { Animatable(0f) }
+  val arrival = remember { Animatable(0f) }
+  LaunchedEffect(Unit) { arrival.animateTo(1f, tween(370)) }
+  var done by remember { mutableStateOf(false) }
+  val full = !pending && used == 0
+  val night = isSystemInDarkTheme()
+  val paper = if (night) Color(0xFF241C1F) else Color(0xFFFBF8F1)
+  val ink = if (night) Color(0xFFF1E8DD) else Color(0xFF2C2321)
+  val rose = Color(0xFF822744)
+  val accent = if (night) Color(0xFFEFABC0) else rose
+  val edge = Color(0xFFB49468)
+  val close = { if (!action.busy) dismiss(done) }
+  Dialog(onDismissRequest = close) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+          alpha = arrival.value
+          scaleX = 0.97f + 0.03f * arrival.value
+          scaleY = scaleX
+        }.background(paper)
+        .border(1.dp, edge)
+        .padding(5.dp)
+        .border(0.5.dp, edge)
+        .verticalScroll(rememberScrollState())
+        .padding(20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      if (gift != null && !done) {
+        Text("来自 ${gift.sender}", Modifier.fillMaxWidth(), fontFamily = songti, fontSize = 13.sp, color = accent)
+      }
+      ResetEmblem(
+        Modifier.size(96.dp).graphicsLayer {
+          val p = progress.value
+          rotationZ = -360f * p
+          val stamp =
+            when {
+              p < 0.64f -> 1f + 0.16f * p / 0.64f
+              p < 0.8f -> 1.16f - (p - 0.64f) * 1.75f
+              p < 0.91f -> 0.88f + (p - 0.8f) * 1.55f
+              else -> 1f + (1f - p) * 0.56f
+            }
+          scaleX = stamp
+          scaleY = stamp
+        },
+      )
+      Text(if (done) "本周额度已满血回满" else title, fontFamily = songti, fontSize = 22.sp, lineHeight = 30.sp, color = ink, textAlign = TextAlign.Center)
+      val copy =
+        when {
+          done -> "怀表拨回了起点。碧琪陪你，慢慢把想做的事做完。"
+          gift != null -> gift.message
+          else -> "只清零本周用量，不改变档位、到期日和下次自然重置时间。"
+        }
+      Text(copy, Modifier.fillMaxWidth(), fontFamily = songti, fontSize = 16.sp, lineHeight = 26.sp, color = ink)
+      if (!done) {
+        if (pending || full) {
+          Text(
+            if (pending) "只核实上次的结果，不会再次清零。" else "本周额度还是满的，先替你收进卡包，用完随时一键重置！",
+            fontFamily = songti,
+            color = accent,
+          )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("本周已用", fontFamily = songti, color = ink, fontSize = 14.sp)
+          val remaining by remember(used) { derivedStateOf { (used * (1f - progress.value)).roundToInt() } }
+          Text("$remaining%", fontFamily = cormorant, color = accent, fontSize = 28.sp, fontStyle = FontStyle.Italic, modifier = Modifier.width(65.dp))
+          Box(Modifier.weight(1f).height(3.dp).background(edge.copy(alpha = 0.4f))) {
+            Box(
+              Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                  transformOrigin = TransformOrigin(0f, 0.5f)
+                  scaleX = used.coerceIn(0, 100) / 100f * (1f - progress.value)
+                }.background(accent),
+            )
+          }
+        }
+      }
+      action.problem?.let { Text(it, color = accent, fontFamily = songti) }
+      val label =
+        when {
+          done -> "知道了"
+          action.busy -> "正在恢复…"
+          full -> "开心收下"
+          pending -> "核实结果"
+          gift != null -> "立即使用 · 恢复本周额度"
+          else -> "确认重置"
+        }
+      Text(
+        label,
+        Modifier
+          .background(rose, CircleShape)
+          .clickable(enabled = !action.busy, role = Role.Button) {
+            if (done || full) {
+              close()
+            } else {
+              action.run {
+                if (apply()) {
+                  progress.animateTo(1f, tween(1380, easing = CubicBezierEasing(0.35f, 0.04f, 0.22f, 1f)))
+                  done = true
+                } else {
+                  dismiss(false)
+                }
+              }
+            }
+          }.padding(horizontal = 20.dp, vertical = 12.dp),
+        color = Color(0xFFFFFDF7),
+        fontFamily = songti,
+        textAlign = TextAlign.Center,
+      )
+      if (!done && !full) {
+        Text(
+          if (gift == null) "取消" else "先收进卡包",
+          Modifier.border(1.dp, edge, CircleShape).clickable(enabled = !action.busy, role = Role.Button, onClick = close).padding(horizontal = 22.dp, vertical = 11.dp),
+          fontFamily = songti,
+          color = ink,
+        )
+      }
+    }
+  }
+}
+
+private class ResetPrompt(
+  val code: String,
+  val session: PinkieSession,
+  val preview: PinkieCodePreview,
+)
+
 @Composable
 internal fun PlansScreen(
   member: PinkieMembership?,
@@ -163,20 +403,51 @@ internal fun PlansScreen(
   var code by remember { mutableStateOf("") }
   var note by remember { mutableStateOf<String?>(null) }
   val keyboard = LocalSoftwareKeyboardController.current
+  val owner by link.session.collectAsState()
+  var prompt by remember(owner) { mutableStateOf<ResetPrompt?>(null) }
+  LaunchedEffect(owner) { quietly { link.refreshMembership() } }
+
+  suspend fun applyCode(
+    typed: String,
+    owner: PinkieSession,
+  ) {
+    if (link.session.value != owner) return
+    link.redeem(typed)
+    if (link.session.value != owner) return
+    code = ""
+    val next = link.membership.value
+    val restored = next?.resetApplied == true
+    note = if (restored) "本周额度已恢复。" else "已开通 " + next?.name.orEmpty()
+  }
+
   val redeem = {
     val typed = code.trim()
     note = if (typed.isEmpty()) "请填写兑换码" else null
     if (typed.isNotEmpty()) {
       keyboard?.hide()
       action.run {
-        link.redeem(typed)
-        code = ""
-        note = "已开通 " +
-          link.membership.value
-            ?.name
-            .orEmpty()
+        val owner = link.session.value ?: return@run
+        val preview = link.previewCode(typed)
+        if (link.session.value != owner) return@run
+        when {
+          preview == null || preview.kind == "membership" -> applyCode(typed, owner)
+          preview.alreadyFull && !preview.pending -> note = "本周额度尚未使用，无需重置，卡未消耗。"
+          else -> prompt = ResetPrompt(typed, owner, preview)
+        }
       }
     }
+  }
+  prompt?.takeIf { it.session == owner }?.let { request ->
+    ResetLetter(
+      title = "周额度重置卡",
+      used = request.preview.usedPercent,
+      pending = request.preview.pending,
+      dismiss = { prompt = null },
+      apply = {
+        applyCode(request.code, request.session)
+        link.session.value == request.session && link.membership.value?.resetApplied == true
+      },
+    )
   }
   Backdrop {
     Column(
@@ -201,6 +472,7 @@ internal fun PlansScreen(
           }
         } else {
           MembershipCard(member)
+          GiftLetters(link, member, eligible = prompt == null && !action.busy, showPack = true)
           Spacer(Modifier.height(Space.M))
           member.plans.forEachIndexed { index, plan ->
             PlanTicket(
@@ -216,7 +488,7 @@ internal fun PlansScreen(
         }
       }
       Text(
-        action.problem ?: note ?: "用兑换码开通",
+        action.problem ?: note ?: "输入会员卡或周额度重置卡兑换码",
         Modifier.fillMaxWidth().padding(vertical = Space.S),
         color = if (action.problem != null) MaterialTheme.colorScheme.error else colors.inkSoft,
         style = MaterialTheme.typography.bodySmall,

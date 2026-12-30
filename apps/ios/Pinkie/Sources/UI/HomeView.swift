@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var card: PinkieCard?
     @State private var full = false
     @State private var plans = false
+    @State private var giftLetter: GiftLetterItem?
     @State private var menu = false
     @State private var deck = Deck()
     @State private var barHeight: CGFloat = 66
@@ -122,6 +123,7 @@ struct HomeView: View {
                 }, onClose: { self.menu = false })
             }
         }
+        .modifier(GiftLetters(model: self.model, eligible: self.watching && !self.timetable.shown, letter: self.$giftLetter))
         .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card) { card in CardSheet(cards: self.model.cards, card: card) { self.card = nil }.presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
