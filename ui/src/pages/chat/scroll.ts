@@ -53,12 +53,11 @@ export function scheduleChatScroll(
   const pickScrollTarget = () => {
     const container = queryHost(host, ".chat-thread") as HTMLElement | null;
     if (container) {
+      if (container.scrollHeight - container.clientHeight > 1) {
+        return container;
+      }
       const overflowY = getComputedStyle(container).overflowY;
-      const canScroll =
-        overflowY === "auto" ||
-        overflowY === "scroll" ||
-        container.scrollHeight - container.clientHeight > 1;
-      if (canScroll) {
+      if (overflowY === "auto" || overflowY === "scroll") {
         return container;
       }
     }

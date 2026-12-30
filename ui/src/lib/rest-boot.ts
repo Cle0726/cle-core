@@ -247,6 +247,7 @@ export function installRest(
       pauseLoops();
     }
   };
+  let kick = (): void => {};
   const wake = (): void => {
     lastInput = clock();
     if (doc.hasFocus()) {
@@ -255,6 +256,7 @@ export function installRest(
     if (away || rest) {
       apply(false, false);
     }
+    kick();
   };
 
   for (const type of WAKE_EVENTS) {
@@ -275,7 +277,12 @@ export function installRest(
     }
   });
   // 碧琪开始干活：小碧琪和状态动画要动起来，哪怕窗口还在后台。
-  deps.watchRunning(root, evaluate);
+  deps.watchRunning(root, () => {
+    evaluate();
+    if (running()) {
+      kick();
+    }
+  });
   let tickTimer: Handle | 0 = deps.setInterval(evaluate, REST_TICK_MS);
 
   // ── 自动减负 ──────────────────────────────────────────────────────────
@@ -332,8 +339,14 @@ export function installRest(
     calmSince = result.calmSince;
     setLevel(result.level);
   };
+  const PROBE_IDLE_MS = 3_000;
+  const probeNeeded = (): boolean => running() || level > 0 || clock() - lastInput < PROBE_IDLE_MS;
   const measuring = (): boolean =>
-    !doc.hidden && !away && doc.hasFocus() && !(target[QUIET_KEY] as QuietLike | undefined)?.quiet;
+    !doc.hidden &&
+    !away &&
+    doc.hasFocus() &&
+    !(target[QUIET_KEY] as QuietLike | undefined)?.quiet &&
+    probeNeeded();
   const frame = (t: number): void => {
     probe = 0;
     if (!measuring()) {
@@ -355,10 +368,14 @@ export function installRest(
       frames = 0;
       slow = 0;
     }
+    if (!allowed() && level === 0) {
+      lastFrame = 0;
+      return;
+    }
     lastFrame = t;
     probe = deps.requestAnimationFrame(frame);
   };
-  const kick = (): void => {
+  kick = (): void => {
     if (!probe && measuring()) {
       probe = deps.requestAnimationFrame(frame);
     }
@@ -369,6 +386,8 @@ export function installRest(
   target.addEventListener?.("pinkie:tuning-change", () => {
     if (!allowed() && level) {
       setLevel(0);
+    } else if (allowed()) {
+      kick();
     }
   });
   kick();

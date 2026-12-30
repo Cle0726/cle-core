@@ -772,14 +772,27 @@ export function createCleStageController(
     return Boolean(win.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   }
 
+  let webglSupportedCache: boolean | null = null;
   function isWebglOk(): boolean {
     if (options.webglSupported) {
       return Boolean(options.webglSupported());
     }
+    if (webglSupportedCache !== null) {
+      return webglSupportedCache;
+    }
     try {
       const c = doc.createElement("canvas");
-      return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+      const gl = c.getContext("webgl2") || c.getContext("webgl");
+      const ok = Boolean(gl);
+      try {
+        (gl as WebGLRenderingContext | null)?.getExtension?.("WEBGL_lose_context")?.loseContext?.();
+      } catch {
+        // Ignore loseContext errors in software/mock WebGL environments.
+      }
+      webglSupportedCache = ok;
+      return ok;
     } catch {
+      webglSupportedCache = false;
       return false;
     }
   }

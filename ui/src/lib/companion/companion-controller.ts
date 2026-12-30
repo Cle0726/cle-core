@@ -2751,7 +2751,9 @@ export function createCompanionController(
     focus = null;
     root.removeAttribute("data-pinkie-focus");
     root.style.removeProperty("--pinkie-focus-progress");
-    caption?.classList.remove("is-shown");
+    if (caption?.classList.contains("is-shown")) {
+      caption.classList.remove("is-shown");
+    }
     if (done) {
       happyUntil = nowFn() + 3000;
       setState("happy");
@@ -3124,7 +3126,9 @@ export function createCompanionController(
         hideBubble();
       }
     } else if (key === "narrate" && !prefs.narrate) {
-      caption?.classList.remove("is-shown");
+      if (caption?.classList.contains("is-shown")) {
+        caption.classList.remove("is-shown");
+      }
     }
   };
 
@@ -3476,7 +3480,9 @@ export function createCompanionController(
     if (wasRunning && !run) {
       happyUntil = now + 2200;
       lastNarrated = "";
-      caption?.classList.remove("is-shown");
+      if (caption?.classList.contains("is-shown")) {
+        caption.classList.remove("is-shown");
+      }
       trackTimeout(() => {
         burstFrom(figure, "done");
       }, 120);
@@ -3507,7 +3513,9 @@ export function createCompanionController(
     if (run) {
       narrate();
     } else if (!focus) {
-      caption?.classList.remove("is-shown");
+      if (caption?.classList.contains("is-shown")) {
+        caption.classList.remove("is-shown");
+      }
     }
     tickFocus();
     quotes.tick(now);
