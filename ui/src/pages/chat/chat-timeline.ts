@@ -497,7 +497,7 @@ export function withoutSavedNarration(text: string, saved: readonly string[]): s
     for (let last = first; last < lines.length; last += 1) {
       run += lines[last];
       const newest = last === lines.length - 1;
-      if (run === live || ((first === 0 || newest) && run.startsWith(live))) {
+      if (run === live || run.startsWith(live)) {
         return "";
       }
       if (!live.startsWith(run)) {

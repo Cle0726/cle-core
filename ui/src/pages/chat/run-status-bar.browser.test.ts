@@ -24,7 +24,7 @@ it.each(["light", "dark"])(
     shell.append(container);
     document.head.append(style);
     document.body.append(shell);
-    html.setAttribute("data-laolao-mode", "chat");
+    html.setAttribute("data-laolao-mode", "metre");
     html.setAttribute("data-theme-mode", theme);
     const view = describeRunStatus({
       now: 2000,
@@ -37,9 +37,9 @@ it.each(["light", "dark"])(
       const dot = container.querySelector<HTMLButtonElement>(".pk-run__dot")!;
       const body = section.querySelector<HTMLElement>(".pk-run__body")!;
       expect(container.getBoundingClientRect().width).toBe(390);
-      expect(section.getAttribute("aria-label")).toBe("碧琪的进度");
+      expect(section.getAttribute("aria-label")).toBe("运行进度");
       expect(getComputedStyle(dot).display).toBe("grid");
-      await page.getByRole("button", { name: "看看碧琪在做什么", exact: true }).click();
+      await page.getByRole("button", { name: "看看在做什么", exact: true }).click();
       expect(dot.getAttribute("aria-expanded")).toBe("true");
       expect(getComputedStyle(body).visibility).toBe("visible");
       dot.blur();
@@ -67,7 +67,9 @@ it.each(["light", "dark"])(
   },
 );
 
-it("does not reserve an empty native grid row beside the retained Product run-status dock", () => {
+it("does not reserve an empty native grid row in non-Metre modes or beside a retained owner", () => {
+  const html = document.documentElement;
+  const savedMode = html.getAttribute("data-laolao-mode");
   const key = "__pinkieRunStatus";
   const host = window as Window & { [key]?: unknown };
   const previous = host[key];
@@ -88,6 +90,13 @@ it("does not reserve an empty native grid row beside the retained Product run-st
     live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
   });
   try {
+    html.setAttribute("data-laolao-mode", "chat");
+    render(renderRunStatusBar(view, vi.fn()), wrapper);
+    expect(wrapper.hidden).toBe(true);
+    expect(wrapper.querySelector(".pk-run")).toBeNull();
+    expect(shell.getBoundingClientRect().height - input.getBoundingClientRect().height).toBe(0);
+
+    html.setAttribute("data-laolao-mode", "metre");
     host[key] = {
       state: null,
       describe: describeRunStatus,
@@ -111,6 +120,11 @@ it("does not reserve an empty native grid row beside the retained Product run-st
     render(nothing, wrapper);
     style.remove();
     shell.remove();
+    if (savedMode === null) {
+      html.removeAttribute("data-laolao-mode");
+    } else {
+      html.setAttribute("data-laolao-mode", savedMode);
+    }
     if (previous === undefined) {
       delete host[key];
     } else {
@@ -119,7 +133,7 @@ it("does not reserve an empty native grid row beside the retained Product run-st
   }
 });
 
-it("uses the actual dock reserve once for a native narrow run, including Escape and Metre handoff", async () => {
+it("suppresses the native run bar outside Metre and shows it in Metre without composer dock reserve", async () => {
   const html = document.documentElement;
   const mode = html.getAttribute("data-laolao-mode");
   const style = document.createElement("style");
@@ -164,56 +178,26 @@ it("uses the actual dock reserve once for a native narrow run, including Escape 
     const view = runtime.view(2000);
     expect(view.visible).toBe(true);
     render(renderRunStatusBar(view, vi.fn()), wrapper);
-    const run = wrapper.querySelector<HTMLElement>(".pinkie-run-native")!;
-    const dot = run.querySelector<HTMLButtonElement>(".pk-run__dot")!;
-    const body = run.querySelector<HTMLElement>(".pk-run__body")!;
-    const reserved = () =>
-      Number.parseFloat(shell.style.getPropertyValue("--pinkie-composer-dock-space"));
-    const flow = () =>
-      wrapper.getBoundingClientRect().height + Number.parseFloat(getComputedStyle(shell).rowGap);
-    await vi.waitFor(() => {
-      expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(true);
-      expect(reserved()).toBe(6);
-      expect(reserved() + flow()).toBe(46);
-      expect(run.dataset.layout).toBe("dot");
-    });
-    expect(getComputedStyle(run).position).toBe("relative");
-    expect(run.getBoundingClientRect().width).toBe(wrapper.getBoundingClientRect().width);
-    await page.getByRole("button", { name: "看看碧琪在做什么", exact: true }).click();
-    await vi.waitFor(() => expect(reserved() + flow()).toBe(46 + 6 + body.offsetHeight));
-    expect(dot.getAttribute("aria-expanded")).toBe("true");
-    shell.style.width = "650px";
-    window.dispatchEvent(new Event("resize"));
-    await vi.waitFor(() => {
-      expect(run.dataset.layout).toBe("bar");
-      expect(dot.getAttribute("aria-expanded")).toBe("false");
-      expect(reserved() + flow()).toBe(46);
-    });
-    shell.style.width = "314px";
-    window.dispatchEvent(new Event("resize"));
-    await vi.waitFor(() => {
-      expect(run.dataset.layout).toBe("dot");
-      expect(dot.getAttribute("aria-expanded")).toBe("false");
-    });
-    await page.getByRole("button", { name: "看看碧琪在做什么", exact: true }).click();
-    dot.blur();
-    await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(reserved() + flow()).toBe(46));
-    expect(dot.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(dot);
+    expect(wrapper.hidden).toBe(true);
+    expect(wrapper.querySelector(".pinkie-run-native")).toBeNull();
+    expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(false);
 
     html.setAttribute("data-laolao-mode", "metre");
     window.dispatchEvent(new Event("laolao:modechange"));
-    await vi.waitFor(() => {
-      expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(false);
-      expect(run.dataset.layout).toBeUndefined();
-    });
+    render(renderRunStatusBar(view, vi.fn()), wrapper);
+    const run = wrapper.querySelector<HTMLElement>(".pinkie-run-native")!;
+    expect(run).not.toBeNull();
+    expect(wrapper.hidden).toBe(false);
+    expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(false);
+    expect(run.dataset.layout).toBeUndefined();
     expect(wrapper.getBoundingClientRect().height).toBe(34);
+
     html.setAttribute("data-laolao-mode", "chat");
     window.dispatchEvent(new Event("laolao:modechange"));
-    await vi.waitFor(() => expect(reserved() + flow()).toBe(46));
-    render(nothing, wrapper);
-    await vi.waitFor(() => expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(false));
+    render(renderRunStatusBar(view, vi.fn()), wrapper);
+    expect(wrapper.hidden).toBe(true);
+    expect(wrapper.querySelector(".pinkie-run-native")).toBeNull();
+    expect(shell.hasAttribute("data-pinkie-composer-dock")).toBe(false);
   } finally {
     render(nothing, wrapper);
     runtime.dispose();

@@ -722,10 +722,13 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
   }
 
   const now = Date.now();
+  const startedAt = typeof payload.ts === "number" ? payload.ts : now;
   let entry = host.toolStreamById.get(toolCallId);
   if (!entry) {
     // Commit any in-progress streaming text as a segment so it renders
-    // above the tool card instead of below it.
+    // above the tool card instead of below it. Match the tool's server
+    // timestamp so browser/server clock skew cannot sort a parallel tool
+    // ahead of the narration that introduced the batch.
     if (
       host.chatRunId &&
       payload.runId === host.chatRunId &&
@@ -734,7 +737,7 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
     ) {
       host.chatStreamSegments = [
         ...host.chatStreamSegments,
-        { text: host.chatStream, ts: now, toolCallId },
+        { text: host.chatStream, ts: startedAt, toolCallId },
       ];
       host.chatStream = null;
       host.chatStreamStartedAt = null;
@@ -746,7 +749,7 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
       name,
       args,
       output: output || undefined,
-      startedAt: typeof payload.ts === "number" ? payload.ts : now,
+      startedAt,
       updatedAt: now,
       message: {},
     };

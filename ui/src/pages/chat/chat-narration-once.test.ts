@@ -138,6 +138,68 @@ describe("a sentence said between two steps", () => {
       }),
     ).toEqual([FIRST, SECOND, next]);
   });
+
+  it("shows once when a parallel tool call and clock-skewed stream segment sit beside saved narration", () => {
+    const note = "Documents 里都是老板自己的项目，不能乱删。碧琪去看里面哪些是可再生的构建产物，同时扫 F 盘。";
+    expect(
+      prose({
+        messages: saved([note]),
+        toolMessages: [
+          { ...tool(0), timestamp: 11 },
+          { ...tool(1), timestamp: 12 },
+        ],
+        streamSegments: [{ text: note, ts: 25, toolCallId: "call-0" }],
+      }),
+    ).toEqual([note]);
+  });
+
+  it("shows once even when the saved pre-tool assistant message has no stopReason", () => {
+    expect(
+      prose({
+        messages: [
+          user,
+          {
+            role: "assistant",
+            timestamp: 10,
+            __openclaw: { id: "a-no-stop" },
+            content: [{ type: "text", text: FIRST }],
+          },
+        ],
+        toolMessages: [tool(0), tool(1)],
+        streamSegments: [segment(FIRST, 0)],
+      }),
+    ).toEqual([FIRST]);
+  });
+
+  it("drops a duplicate materialized stream fallback separated from durable narration by a tool row", () => {
+    expect(
+      prose({
+        messages: [
+          ...saved([FIRST]),
+          {
+            role: "assistant",
+            timestamp: 15,
+            content: [{ type: "text", text: FIRST }],
+            openclawStreamFallback: { replacementText: FIRST, source: "segment" },
+          },
+        ],
+        toolMessages: [tool(0), tool(1)],
+      }),
+    ).toEqual([FIRST]);
+  });
+
+  it("shows once when two live stream segments carry the same narration across tool rows before save", () => {
+    expect(
+      prose({
+        messages: [user],
+        toolMessages: [tool(0), tool(1)],
+        streamSegments: [
+          { text: FIRST, ts: 10, itemId: "preamble-1" },
+          { text: FIRST, ts: 20, toolCallId: "call-1" },
+        ],
+      }),
+    ).toEqual([FIRST]);
+  });
 });
 
 describe("withoutSavedNarration", () => {
@@ -146,6 +208,9 @@ describe("withoutSavedNarration", () => {
   });
   it("hides the part of a saved sentence that has arrived so far", () => {
     expect(withoutSavedNarration("浏览器小窗", [FIRST, SECOND])).toBe("");
+  });
+  it("hides a partial copy of a middle saved sentence in a three-step turn", () => {
+    expect(withoutSavedNarration("浏览器小窗", [FIRST, SECOND, "第三步开始。"])).toBe("");
   });
   it("leaves different words alone", () => {
     expect(withoutSavedNarration("换个办法。", [FIRST, SECOND])).toBe("换个办法。");
