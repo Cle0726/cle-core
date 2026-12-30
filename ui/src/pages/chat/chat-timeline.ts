@@ -479,3 +479,41 @@ export function pinkieSplitTimelineMessage(
 
   return rows;
 }
+
+const dense = (value: string) => value.replace(/\s+/gu, "");
+
+/** What is left of live text once the narration this turn has already saved is
+ * taken out. The live copy can hold one sentence, every sentence so far, or the
+ * part of the newest one that has arrived, so any run of saved sentences may be
+ * the match. Line breaks are ignored: the two copies join sentences differently. */
+export function withoutSavedNarration(text: string, saved: readonly string[]): string {
+  const live = dense(text);
+  const lines = saved.map(dense).filter(Boolean);
+  if (!live || !lines.length) {
+    return text;
+  }
+  for (let first = 0; first < lines.length; first += 1) {
+    let run = "";
+    for (let last = first; last < lines.length; last += 1) {
+      run += lines[last];
+      const newest = last === lines.length - 1;
+      if (run === live || ((first === 0 || newest) && run.startsWith(live))) {
+        return "";
+      }
+      if (!live.startsWith(run)) {
+        break;
+      }
+      if (newest) {
+        // New words follow: skip exactly the saved characters, spaces aside.
+        let left = run.length;
+        let cut = 0;
+        while (left > 0) {
+          left -= /\s/u.test(text[cut] ?? "") ? 0 : 1;
+          cut += 1;
+        }
+        return text.slice(cut).trimStart();
+      }
+    }
+  }
+  return text;
+}
