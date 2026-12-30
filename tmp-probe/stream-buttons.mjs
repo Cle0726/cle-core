@@ -107,7 +107,7 @@ async function load(browser, origin, turns, latency) {
     const link = page.locator(`aside a[href*="${tail}"]`).first();
     if (!(await link.count())) { console.log('LOAD ' + JSON.stringify({label, turns, latency, name, missing: 'no sidebar link'})); break; }
     const at = await page.evaluate(() => { window.__sent.length = 0; window.__long = {n: 0, ms: 0, max: 0}; window.__load.first = 0; window.__load.groups = -1; return performance.now(); });
-    await link.click({timeout: 30_000});
+    await link.evaluate((el) => el.click());   // 产品自己的会话列表盖在原生链接上，这里直接触发点击
     await settle(page);
     const r = await page.evaluate((from) => ({first: Math.round(window.__load.first - from), done: Math.round(window.__load.lastChange - from), groups: window.__load.groups, long: window.__long, sent: window.__sent}), at);
     console.log('LOAD ' + JSON.stringify({label, turns, latency, name, firstMs: r.first, doneMs: r.done, groups: r.groups, longMs: Math.round(r.long.ms), requests: methods(r.sent)}));

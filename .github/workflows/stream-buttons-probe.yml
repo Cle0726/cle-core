@@ -72,6 +72,28 @@ jobs:
       - name: Measure
         run: |
           for v in 2.5.59 2.5.60; do
-            node sp/tools/perf/stream-buttons.mjs --control-ui "ui-$v" --label "$v" || echo "FAIL run $v"
+            node sp/tools/perf/stream-buttons.mjs --control-ui "ui-$v" --label "$v" --only load || echo "FAIL run $v"
           done
-          node sp/tools/perf/stream-buttons.mjs --control-ui core-fix/dist/control-ui --label fix || echo "FAIL run fix"
+          node sp/tools/perf/stream-buttons.mjs --control-ui core-fix/dist/control-ui --label fix --only load || echo "FAIL run fix"
+
+  integrity:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Time the install check of the released packages
+        shell: bash
+        run: |
+          curl -sSfL -o pkg.zip https://github.com/Cle0726/super-pinkie/releases/download/v2.5.60/super-pinkie-windows-2.5.60-portable.zip
+          7z x -y -bso0 -opkg pkg.zip
+          rm pkg.zip
+          root="$(dirname "$(dirname "$(find pkg -name package-files.json -path '*_internal*' | head -1)")")"
+          echo "PACKAGE $root"
+          git clone -q --depth 1 --branch v2.5.60 https://github.com/Cle0726/super-pinkie sp
+          python probe/tmp-probe/integrity_time.py "$root" sp/app
