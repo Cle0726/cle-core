@@ -197,9 +197,9 @@ struct PinkieAccountAPI: Sendable {
         "spark-x2.6",
     ]
 
-    private static let streamTimeout: TimeInterval = 180
-    private static let primaryNetworkRetries = 2
-    private static let maxConsecutiveNetworkDrops = 5
+    private static let streamTimeout: TimeInterval = 45
+    private static let primaryNetworkRetries = 1
+    private static let maxConsecutiveNetworkDrops = 4
 
     let base: URL
     private let session: URLSession
@@ -207,8 +207,8 @@ struct PinkieAccountAPI: Sendable {
 
     private static func defaultSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 120
-        config.timeoutIntervalForResource = 300
+        config.timeoutIntervalForRequest = 35
+        config.timeoutIntervalForResource = 180
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }
 

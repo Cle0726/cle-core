@@ -154,23 +154,21 @@ struct DirectChatPane: View {
                 if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
             }
             .onScrollPhaseChange { _, phase in
-                self.scrolling = phase == .interacting || phase == .decelerating
-                if !self.scrolling, let amount = self.touch.fraction {
+                let nextScrolling = phase == .interacting || phase == .decelerating
+                if self.scrolling != nextScrolling { self.scrolling = nextScrolling }
+                if !nextScrolling, self.touch.fraction != nil {
                     self.touch.fraction = nil
-                    self.reading = amount >= 0.5
-                    self.folded = self.busy || self.reading || self.composing
                 }
             }
-            .onScrollGeometryChange(for: Int.self) {
-                Int(min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
-            } action: { _, value in
-                let zone = RibbonZone(distance: CGFloat(value))
-                if self.scrolling && !self.composing && !(self.busy && self.folded) {
-                    self.touch.fraction = RibbonDrag.travel(CGFloat(value))
-                }
+            .onScrollGeometryChange(for: RibbonZone.self) {
+                RibbonZone(distance: min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+            } action: { _, zone in
+                // Only switch at discrete zone boundaries so scrolling never resizes the bottom safeAreaInset per pixel.
                 if zone == .end || (self.scrolling && zone == .far) {
-                    self.reading = zone == .far
-                    self.folded = self.busy || self.reading || self.composing
+                    let nextReading = zone == .far
+                    if self.reading != nextReading { self.reading = nextReading }
+                    let nextFolded = self.busy || nextReading || self.composing
+                    if self.folded != nextFolded { self.folded = nextFolded }
                 }
             }
         }

@@ -20,9 +20,14 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     var address = ""
     private(set) var loading = false
     private(set) var desktop = false
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private(set) var progress: Double = 0
     /// The page did not come: no network, or nobody at that address.
     private(set) var unreachable = false
     @ObservationIgnored private var failed: URL?
+    @ObservationIgnored private var httpFallbackURL: URL?
+    @ObservationIgnored private var progressObservation: NSKeyValueObservation?
     var notice: Notice?
     @ObservationIgnored let view: WKWebView
     /// Where the user went in, before the school sent them on.
@@ -34,6 +39,10 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     override init() {
         let setup = WKWebViewConfiguration()
+        // Keep persistent login cookies and local storage across visits.
+        setup.websiteDataStore = .default()
+        setup.defaultWebpagePreferences.allowsContentJavaScript = true
+        setup.allowsInlineMediaPlayback = true
         // By default iOS halts the scripts of a page that is in no window, and a look by itself would never end.
         setup.preferences.inactiveSchedulingPolicy = .none
         self.view = WKWebView(frame: .zero, configuration: setup)
@@ -41,6 +50,10 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.view.navigationDelegate = self
         self.view.uiDelegate = self
         self.view.allowsBackForwardNavigationGestures = true
+        self.progressObservation = self.view.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
+            guard let next = change.newValue else { return }
+            Task { @MainActor [weak self] in self?.progress = next }
+        }
     }
 
     /// The page keeps its message handler, and with it this object, alive until `close`.
@@ -63,22 +76,99 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func close() {
         if self.quiet { self.view.removeFromSuperview() }
-        self.notice?.answer(false)
-        self.notice = nil
+        self.progressObservation?.invalidate()
+        self.progressObservation = nil
+        self.cancelNotice()
         self.view.stopLoading()
         self.view.configuration.userContentController.removeScriptMessageHandler(forName: "pinkieTimetable")
     }
 
+    func cancelNotice() {
+        guard let pending = self.notice else { return }
+        self.notice = nil
+        pending.answer(false)
+    }
+
+    /// Normalizes a user-typed address into a loadable URL, noting whether `https://` was inferred
+    /// so campus sites that only speak plain HTTP can fall back automatically.
+    nonisolated static func normalizeURL(_ typed: String) -> (url: URL, assumedHTTPS: Bool)? {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        let hasScheme = lower.hasPrefix("http://") || lower.hasPrefix("https://")
+        let assumedHTTPS: Bool
+        let raw: String
+        if hasScheme {
+            assumedHTTPS = false
+            raw = trimmed
+        } else {
+            let hostPart = trimmed.split(separator: "/", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
+            let bareHost = hostPart.split(separator: ":", maxSplits: 1).first.map(String.init) ?? hostPart
+            let isLocalOrLAN = bareHost == "localhost"
+                || bareHost == "127.0.0.1"
+                || bareHost.hasPrefix("10.")
+                || bareHost.hasPrefix("192.168.")
+                || bareHost.range(of: #"^172\.(1[6-9]|2\d|3[0-1])\."#, options: .regularExpression) != nil
+            assumedHTTPS = !isLocalOrLAN
+            raw = (isLocalOrLAN ? "http://" : "https://") + trimmed
+        }
+        let parsed = URL(string: raw)
+            ?? raw.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init(string:))
+        guard let url = parsed, let host = url.host, !host.isEmpty else { return nil }
+        return (url, assumedHTTPS)
+    }
+
     func go(_ typed: String) {
-        let wanted = typed.trimmingCharacters(in: .whitespaces)
-        guard !wanted.isEmpty, let url = URL(string: wanted.hasPrefix("http://") || wanted.hasPrefix("https://") ? wanted : "https://\(wanted)") else { return }
-        self.entrance = url.absoluteString
-        self.view.load(URLRequest(url: url))
+        guard let normalized = Self.normalizeURL(typed) else { return }
+        self.unreachable = false
+        self.failed = nil
+        self.loading = true
+        if normalized.assumedHTTPS, var parts = URLComponents(url: normalized.url, resolvingAgainstBaseURL: false) {
+            parts.scheme = "http"
+            self.httpFallbackURL = parts.url
+        } else {
+            self.httpFallbackURL = nil
+        }
+        self.entrance = normalized.url.absoluteString
+        self.address = normalized.url.absoluteString
+        self.view.load(URLRequest(url: normalized.url))
+    }
+
+    func goBack() {
+        guard self.view.canGoBack else { return }
+        self.unreachable = false
+        self.view.goBack()
+    }
+
+    func goForward() {
+        guard self.view.canGoForward else { return }
+        self.unreachable = false
+        self.view.goForward()
+    }
+
+    func stopOrReload() {
+        if self.loading {
+            self.view.stopLoading()
+            self.loading = false
+            self.syncNavigationState()
+        } else {
+            self.retry()
+        }
     }
 
     /// The page that did not come, again; a failed first load leaves nothing to reload.
     func retry() {
-        if let failed { self.view.load(URLRequest(url: failed)) } else { self.view.reload() }
+        self.unreachable = false
+        self.loading = true
+        if let failed {
+            self.view.load(URLRequest(url: failed))
+        } else if self.view.url != nil {
+            self.view.reload()
+        } else if !self.address.isEmpty {
+            self.go(self.address)
+        } else {
+            self.loading = false
+        }
     }
 
     /// The code on the page goes to the photos: a phone cannot scan its own screen.
@@ -115,26 +205,55 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (allowed ? .allow : .cancel, preferences)
     }
 
-    func webView(_ view: WKWebView, didStartProvisionalNavigation _: WKNavigation!) { self.loading = true }
+    private func syncNavigationState() {
+        self.canGoBack = self.view.canGoBack
+        self.canGoForward = self.view.canGoForward
+    }
 
-    func webView(_ view: WKWebView, didCommit _: WKNavigation!) { self.address = view.url?.absoluteString ?? self.address }
+    func webView(_ view: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        self.loading = true
+        self.unreachable = false
+        self.syncNavigationState()
+    }
+
+    func webView(_ view: WKWebView, didCommit _: WKNavigation!) {
+        self.unreachable = false
+        self.httpFallbackURL = nil
+        self.address = view.url?.absoluteString ?? self.address
+        self.syncNavigationState()
+    }
 
     func webView(_ view: WKWebView, didFinish _: WKNavigation!) {
         self.loading = false
         self.unreachable = false
         self.failed = nil
+        self.httpFallbackURL = nil
         self.address = view.url?.absoluteString ?? self.address
+        self.syncNavigationState()
         self.keepSignIn()
     }
 
-    func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) { self.stopped(error) }
-    func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) { self.stopped(error) }
+    func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) { self.stopped(error, provisional: false) }
+    func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) { self.stopped(error, provisional: true) }
 
-    private func stopped(_ error: Error) {
+    private func stopped(_ error: Error, provisional: Bool) {
         self.loading = false
-        guard (error as? URLError)?.code != .cancelled, (error as NSError).domain == NSURLErrorDomain else { return }
+        self.syncNavigationState()
+        let nsError = error as NSError
+        if (error as? URLError)?.code == .cancelled { return }
+        if nsError.domain == "WebKitErrorDomain", nsError.code == 102 { return }
+        guard nsError.domain == NSURLErrorDomain else { return }
+        if provisional, let fallback = self.httpFallbackURL {
+            self.httpFallbackURL = nil
+            self.entrance = fallback.absoluteString
+            self.address = fallback.absoluteString
+            self.loading = true
+            self.view.load(URLRequest(url: fallback))
+            return
+        }
         NSLog("PinkieTimetable: page not opened: %@", error.localizedDescription)
         if self.quiet { return }
+        if !provisional, self.view.url != nil { return }
         self.failed = (error as? URLError)?.failingURL ?? URL(string: self.entrance)
         self.unreachable = true
     }
@@ -153,9 +272,11 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
     }
 
-    /// Pages that open a second window get the same one.
+    /// Pages that open a second window get the same one when it carries a real web URL.
     func webView(_ view: WKWebView, createWebViewWith _: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
-        view.load(action.request)
+        if let scheme = action.request.url?.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            view.load(action.request)
+        }
         return nil
     }
 

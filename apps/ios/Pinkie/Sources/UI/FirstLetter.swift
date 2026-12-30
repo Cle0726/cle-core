@@ -150,11 +150,11 @@ struct FirstLetter: View {
                     .multilineTextAlignment(.center)
                     .contentShape(.rect)
                     .offset(x: self.still ? 0 : self.pull)
-                    .simultaneousGesture(self.pageGesture)
                     .id(self.page)
                     .transition(self.still ? .opacity : .asymmetric(
                         insertion: .opacity.combined(with: .offset(x: self.arrival)).combined(with: .scale(scale: 0.94)),
                         removal: .opacity))
+                    .simultaneousGesture(self.pageGesture)
                     Spacer(minLength: 22)
                     HStack(alignment: .center) {
                         HStack(spacing: 7) {

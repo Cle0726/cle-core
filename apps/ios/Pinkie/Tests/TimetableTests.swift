@@ -168,4 +168,33 @@ struct TimetableImportTests {
         for adapter in schools.flatMap(\.adapters) { #expect(try SchoolScripts.runnable(adapter).count > 1000) }
         #expect(SchoolScripts.matching(schools, "重庆大学").first?.name == "重庆大学")
     }
+
+    @Test func browserAddressNormalizationAndSchoolScriptMatching() {
+        let bare = SchoolSite.normalizeURL("jwxt.demo.edu.cn/login")
+        #expect(bare?.url.absoluteString == "https://jwxt.demo.edu.cn/login")
+        #expect(bare?.assumedHTTPS == true)
+
+        let local = SchoolSite.normalizeURL("127.0.0.1:28765/other/")
+        #expect(local?.url.absoluteString == "http://127.0.0.1:28765/other/")
+        #expect(local?.assumedHTTPS == false)
+
+        let chinese = SchoolSite.normalizeURL("https://jwxt.demo.edu.cn/课表?a=1")
+        #expect(chinese?.url.host == "jwxt.demo.edu.cn")
+        #expect(chinese?.assumedHTTPS == false)
+
+        #expect(SchoolScripts.looksLikeURL("jwxt.demo.edu.cn"))
+        #expect(SchoolScripts.looksLikeURL("http://10.0.0.5:8080/jw"))
+        #expect(!SchoolScripts.looksLikeURL("清华大学"))
+
+        let demo = School(id: "demo", name: "测试大学", initial: "C", adapters: [
+            SchoolAdapter(name: "教务", script: "demo.js", url: "https://jwxt.demo.edu.cn/index", note: "", by: "test"),
+        ])
+        let generic = School(id: "any_jiaowu", name: "其他学校", initial: "Q", adapters: [
+            SchoolAdapter(name: "自动找课表", script: "PINKIE-any.js", url: "", note: "", by: "Pinkie"),
+        ])
+        let matched = SchoolScripts.matchAdapter(for: "https://jwxt.demo.edu.cn/kb/mine", in: [generic, demo])
+        #expect(matched?.school.id == "demo")
+        #expect(matched?.adapter.script == "demo.js")
+        #expect(SchoolScripts.matchAdapter(for: "https://unknown.example.edu.cn/", in: [generic, demo]) == nil)
+    }
 }
