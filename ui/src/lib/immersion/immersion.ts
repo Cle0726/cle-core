@@ -249,6 +249,11 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
 
   const off = () =>
     suspended || isOff({ documentElement: deps.doc.documentElement, matchMedia: deps.matchMedia });
+  // 轻量模式与「减少动效」不停消息气泡渐入羽化动效（和思考动画一致，保持打开）。
+  const bubbleEntranceOff = () =>
+    suspended ||
+    deps.doc.documentElement.hasAttribute("data-r2-off") ||
+    deps.doc.documentElement.hasAttribute("data-laolao-plain-composer");
   const runningFn = () => isRunning(deps.doc);
 
   const kickEnergy = () => {
@@ -399,6 +404,15 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     );
   };
 
+  const markSend = () => {
+    const ta = deps.doc.querySelector<HTMLTextAreaElement>(
+      ".agent-chat__composer-combobox textarea",
+    );
+    if (ta?.value.trim()) {
+      lastSendAt = deps.now();
+    }
+  };
+
   const onKeydown = (event: KeyboardEvent) => {
     if (
       event.key !== "Enter" ||
@@ -412,6 +426,7 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     }
     const target = event.target as HTMLElement | null;
     if (target?.closest?.(".agent-chat__composer-combobox textarea")) {
+      markSend();
       flyAwayImpl();
     }
   };
@@ -419,6 +434,7 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest?.(".agent-chat__input .chat-send-btn:not(.chat-send-btn--stop)")) {
+      markSend();
       flyAwayImpl();
     }
   };
@@ -442,7 +458,7 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       return;
     }
     threadObserver = deps.observe(thread, { childList: true }, (records) => {
-      if (off()) {
+      if (bubbleEntranceOff()) {
         return;
       }
       const now = deps.now();

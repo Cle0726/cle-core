@@ -919,6 +919,21 @@ describe("watchThread", () => {
     expect(durable.classList.contains("r3-in--assistant")).toBe(false);
     expect(durable.classList.contains("r3-settled")).toBe(true);
   });
+
+  it("keeps user and assistant bubble entrance active under Lite Mode / reduced motion", () => {
+    document.documentElement.setAttribute("data-pinkie-lite-mode", "");
+    deps.reducedMotion.value = true;
+    try {
+      const userGroup = makeGroup(true);
+      const assistantGroup = makeGroup(false);
+      dom.thread.append(userGroup, assistantGroup);
+      deps.fakeObserve.trigger(dom.thread, [{ addedNodes: [userGroup, assistantGroup] }]);
+      expect(userGroup.classList.contains("r3-in--user")).toBe(true);
+      expect(assistantGroup.classList.contains("r3-in--assistant")).toBe(true);
+    } finally {
+      document.documentElement.removeAttribute("data-pinkie-lite-mode");
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

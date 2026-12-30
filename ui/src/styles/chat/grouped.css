@@ -502,9 +502,13 @@ img.chat-avatar {
   box-shadow: none;
 }
 
-/* Fade-in animation for new messages */
+/* Fade-in animation for new messages (stays active in Lite Mode alongside thinking motion) */
 .chat-bubble.fade-in {
+  --pinkie-reduced-motion-duration: 320ms;
   animation: chat-bubble-fade-in 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.chat-bubble.fade-in > * {
+  --pinkie-reduced-motion-duration: 0.01ms;
 }
 
 @keyframes chat-bubble-fade-in {
@@ -517,16 +521,6 @@ img.chat-avatar {
     opacity: 1;
     transform: none;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-bubble.fade-in {
-    animation: none;
-  }
-}
-
-html[data-pinkie-reduce-motion] .chat-bubble.fade-in {
-  animation: none;
 }
 
 @keyframes fade-in {
