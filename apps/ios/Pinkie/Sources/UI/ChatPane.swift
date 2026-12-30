@@ -59,11 +59,12 @@ struct ChatPane: View {
     /// A fresh side chat. Its first line is not offered over something already typed.
     private func opening(_ room: PinkieRoom) -> some View {
         let clear = self.chat.input.isEmpty && self.chat.attachments.isEmpty
+        let send: (String) -> Void = { words in
+            self.chat.input = words
+            self.refusal = sendDraft(self.chat)
+        }
         return ScrollView {
-            RoomEmpty(room: room, onOpener: clear ? { words in
-                self.chat.input = words
-                self.refusal = sendDraft(self.chat)
-            } : nil)
+            RoomEmpty(room: room, onOpener: clear ? send : nil)
         }
         .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollBounceBehavior(.basedOnSize)
