@@ -1,0 +1,63 @@
+name: stream lag temporary measure
+
+# 临时量测分支用：同一台机器上打包改动前后的内核界面，分别装上对应的碧琪文件，量长回复出字时的开销。只读。
+on:
+  push:
+    branches:
+      - duet/stream-lag-measure
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 5120b9d1a
+          path: core-before
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 62dd30726
+          path: core-after
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: tools-src
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.20.0"
+          package-manager-cache: false
+      - name: Build both UIs
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.2.2 --activate
+          for d in core-before core-after; do (cd $d && pnpm install --frozen-lockfile && pnpm ui:build); done
+      - name: Fetch Super Pinkie and Playwright
+        run: |
+          git clone --depth 1 --branch main https://github.com/Cle0726/super-pinkie sp-after
+          git -C sp-after rev-parse --short HEAD
+          git clone --depth 30 --branch main https://github.com/Cle0726/super-pinkie sp-before
+          git -C sp-before checkout -q ec45f38c3
+          mkdir -p sp-after/tools/perf && cp tools-src/tools/duet-perf/chat-perf-long.mjs sp-after/tools/perf/
+          deps="$RUNNER_TEMP/perf-deps"
+          version="$(node -p "require('./sp-after/tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Install Pinkie files
+        run: |
+          for side in before after; do
+            python3 sp-$side/tools/ui-parity/bundle.py install --root sp-$side --control-ui core-$side/dist/control-ui
+            node sp-$side/tools/assets/stamp.mjs --root sp-$side --control-ui core-$side/dist/control-ui
+          done
+      - name: Measure a long streamed reply, twice each
+        run: |
+          for round in 1 2; do
+            node sp-after/tools/perf/chat-perf-long.mjs --control-ui core-before/dist/control-ui --label before-$round --mode long --out perf-out
+            node sp-after/tools/perf/chat-perf-long.mjs --control-ui core-after/dist/control-ui --label after-$round --mode long --out perf-out
+          done
