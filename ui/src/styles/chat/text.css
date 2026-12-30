@@ -30,6 +30,14 @@
   margin: 0;
 }
 
+/* Long streaming replies park off-screen blocks with their measured content
+   height so Blink skips style recalculation above the viewport; once streaming
+   ends, the rule stops matching and settled rows use normal layout. */
+.chat-bubble.streaming .chat-text > [data-cle-measured] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--cle-stream-height);
+}
+
 /* Tables always carry top margin (not just after paragraphs); see the sibling
    :where(p + ...) spacing rule below which intentionally omits table. */
 .chat-text :where(table) {
@@ -123,7 +131,9 @@
 }
 
 /* 聊天里的网址和文件名：前面一个小图标，名字带下划线，点一下打开。 */
-.chat-group.assistant .chat-text :where(a[href^="http"]:not(:has(img)), .markdown-file-link)::before {
+.chat-group.assistant
+  .chat-text
+  :where(a[href^="http"]:not(:has(img)), .markdown-file-link)::before {
   content: "";
   display: inline-block;
   width: 0.95em;
@@ -131,8 +141,10 @@
   margin-inline: 0.15em 0.2em;
   vertical-align: -0.1em;
   background-color: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 
 .chat-group.assistant .chat-text :where(.markdown-file-link)::before {
@@ -302,7 +314,10 @@
 }
 
 /* 文件名链接和网址同一个颜色。 */
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .chat-group.assistant .chat-text .markdown-file-link,
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
+  .chat-group.assistant
+  .chat-text
+  .markdown-file-link,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3)
   .pinkie-link-file
   :is(
