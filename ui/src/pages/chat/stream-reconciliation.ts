@@ -280,6 +280,7 @@ function hasAssistantStreamReplacement(
   isHiddenAssistantMessage: AssistantMessageVisibility,
 ): boolean {
   const expected = stream.trim();
+  const denseExpected = expected.replace(/\s+/gu, "");
   if (!expected) {
     return false;
   }
@@ -296,7 +297,16 @@ function hasAssistantStreamReplacement(
       return false;
     }
     const text = extractText(message)?.trim();
-    return Boolean(text && (text === expected || text.startsWith(expected)));
+    if (!text) {
+      return false;
+    }
+    if (text === expected || text.startsWith(expected)) {
+      return true;
+    }
+    const denseText = text.replace(/\s+/gu, "");
+    return Boolean(
+      denseExpected && (denseText === denseExpected || denseText.startsWith(denseExpected)),
+    );
   });
 }
 

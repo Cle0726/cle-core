@@ -166,26 +166,27 @@ export function renderRunStatusBar(view: RunStatusView, onAction: (id: RunStatus
   if (!view.visible) {
     return nothing;
   }
-  if (hasForeignRunStatusPresentation()) {
-    // A retained Product owner that loaded first still drives its own bar.
-    // Lit removes our disclosure, including the document Escape listener.
+  const metre = globalThis.document?.documentElement.getAttribute("data-laolao-mode") === "metre";
+  if (!metre || hasForeignRunStatusPresentation()) {
+    // Only Metre keeps the floating run-status bar (for its pixel cat and
+    // memory chip). Normal chat modes already show live steps inside the
+    // process card and keep Stop on the composer; hide the empty wrapper too.
     return runStatusWrapper(nothing, true);
   }
-  const metre = globalThis.document?.documentElement.getAttribute("data-laolao-mode") === "metre";
   const src = `/laolao-pinkie-status-${STICKERS.has(view.sticker) ? view.sticker : "thinking"}.png`;
   return runStatusWrapper(
     html`
       <section
         class="pk-run pinkie-run-native is-shown"
         data-tone=${view.tone}
-        aria-label=${metre ? "运行进度" : "碧琪的进度"}
+        aria-label="运行进度"
         ${runStatusDisclosure()}
       >
         <div class="pinkie-run-native__details">
           <button
             class="pk-run__dot"
             type="button"
-            aria-label=${metre ? "看看在做什么" : "看看碧琪在做什么"}
+            aria-label="看看在做什么"
             aria-expanded="false"
             @click=${(event: MouseEvent) =>
               toggleDisclosure(event.currentTarget as HTMLButtonElement)}
