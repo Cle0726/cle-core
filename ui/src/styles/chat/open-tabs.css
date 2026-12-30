@@ -544,13 +544,15 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pinkie-work-more, .p
 
 /* ── Full-page artifact panel (fills main.content edge-to-edge) ── */
 
-.shell--chat > main.content:has(> .pinkie-tab-panel),
-.chat-main:has(> .pinkie-tab-panel) {
+/* The tab owner knows the host. A relational selector on main.content can
+   invalidate the full message tree on every unrelated streaming DOM edit. */
+.shell--chat > main.content[data-pinkie-tab-host],
+.chat-main[data-pinkie-tab-host] {
   position: relative;
 }
 
-.shell--chat > main.content:has(> .pinkie-tab-panel) > :not(.pinkie-tab-panel),
-.chat-main:has(> .pinkie-tab-panel) > :not(.pinkie-tab-panel) {
+.shell--chat > main.content[data-pinkie-tab-host] > :not(.pinkie-tab-panel),
+.chat-main[data-pinkie-tab-host] > :not(.pinkie-tab-panel) {
   visibility: hidden;
   pointer-events: none;
   isolation: isolate;

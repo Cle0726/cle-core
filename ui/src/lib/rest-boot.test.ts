@@ -138,6 +138,33 @@ describe("installRest · 打盹", () => {
     expect(h.intervals.size).toBe(0);
   });
 
+  it("parks Windows ambience after 30s without input but keeps run status live", () => {
+    const h = makeHarness();
+    h.target.chrome = { webview: {} };
+    const bridge = install(h);
+    const previous = root.dataset.pinkiePlatform;
+    try {
+      root.dataset.pinkiePlatform = "windows";
+      h.advance(29_999);
+      bridge._evaluate();
+      expect(bridge.away).toBe(false);
+      h.advance(1);
+      bridge._evaluate();
+      expect([bridge.away, bridge.rest]).toEqual([true, true]);
+      root.setAttribute("data-pinkie-running", "");
+      h.runningChanged();
+      expect([bridge.away, bridge.rest]).toEqual([true, false]);
+      h.events.dispatchEvent(new Event("keydown"));
+      expect([bridge.away, bridge.rest]).toEqual([false, false]);
+    } finally {
+      if (previous === undefined) {
+        delete root.dataset.pinkiePlatform;
+      } else {
+        root.dataset.pinkiePlatform = previous;
+      }
+    }
+  });
+
   it("dozes after 5 idle minutes, and rests once Pinkie has been idle 30s", () => {
     const h = makeHarness();
     const bridge = install(h);

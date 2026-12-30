@@ -1519,6 +1519,8 @@ describe("stage-controller", () => {
     expect(statusEl?.querySelector("em")?.textContent).toBe("~/demo.ts");
     expect(mockSpaces[0]?.setSpy).toHaveBeenCalledWith("write", { quick: false });
 
+    const verbText = statusEl?.querySelector("b")?.firstChild;
+    expect(verbText?.nodeType).toBe(3);
     // Tool trace refines write -> create
     window.dispatchEvent(
       new CustomEvent("pinkie:tool-trace", {
@@ -1528,6 +1530,8 @@ describe("stage-controller", () => {
     vi.advanceTimersByTime(150);
     expect(controller.args["call-1"]?.k).toBe("create");
     expect(statusEl?.dataset.kind).toBe("create");
+    expect(statusEl?.querySelector("b")?.firstChild).toBe(verbText);
+    expect(verbText?.textContent).not.toBe("正在写入");
 
     // Consecutive tool rows fold and toggle on click
     const runBtn = details.querySelector<HTMLButtonElement>(".cle-run");

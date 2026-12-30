@@ -27,6 +27,7 @@ import {
   resetChatThreadState,
   stableBooleanMapSignature,
   syncToolCardExpansionState,
+  timelineDomKey,
 } from "../chat-thread.ts";
 import {
   pinkieEarlierHistory,
@@ -795,6 +796,14 @@ export function renderChatThread(input: ChatThreadProps) {
       aria-live="polite"
       ${ref((element) => {
         const threadElement = element instanceof HTMLElement ? element : null;
+        // On Windows a ref runs on every delta. Read geometry once the stream
+        // settles; appending text cannot require more history to fill the view.
+        if (
+          displayStream &&
+          threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows"
+        ) {
+          return;
+        }
         scheduleChatHistoryRenderWindowFill(
           state,
           threadElement,
@@ -856,7 +865,7 @@ export function renderChatThread(input: ChatThreadProps) {
           () =>
             repeat(
               coalesceStreamRuns(chatItems),
-              (item) => item.key,
+              timelineDomKey(props.sessionKey),
               (item) => {
                 if (item.kind === "divider") {
                   return html`

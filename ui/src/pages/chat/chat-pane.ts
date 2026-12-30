@@ -1410,7 +1410,11 @@ class ChatPane extends LitElement {
       controller.handleSessionChange(key);
       void controller.refresh();
     }
-    dom.paint(this, controller.getPlan());
+    // A plan is part of the assistant turn, never a sibling of the composer.
+    const thread = this.querySelector(".chat-thread-inner");
+    if (thread) {
+      dom.paint(thread, controller.getPlan());
+    }
   }
 
   // K6-12d: a process card's typewriter effect (`visibleText`) advances with

@@ -3,7 +3,7 @@
  * `ui/injections/laolao-rest.js` (打盹和自动减负). All decisions come from the
  * pure `pages/config/rest-state.ts`; this file only observes and applies.
  *
- * 打盹: window in the background 20s, or 5 min without input -> `away`
+ * 打盹: window in the background 20s, or 5 min without input (30s in WebView2) -> `away`
  * (`html[data-pinkie-away]`; the ambience canvas stops redrawing). Away and
  * Pinkie idle for 30s after the last run -> `rest` (`html[data-pinkie-rest]`;
  * infinite CSS/Web animations and looping videos pause). Pointer, key, wheel,
@@ -234,6 +234,9 @@ export function installRest(
     const next = decideRest({
       now: t,
       lastInputAt: lastInput,
+      windows:
+        root.dataset.pinkiePlatform === "windows" &&
+        Boolean((target.chrome as { webview?: unknown } | undefined)?.webview),
       blurredAt,
       runEndedAt,
       running: run,

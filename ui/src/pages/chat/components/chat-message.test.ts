@@ -29,9 +29,11 @@ const streamingTextRenderMock = vi.hoisted(() =>
   vi.fn((value: string) => `<div class="markdown-plain-text-fallback">${value}</div>`),
 );
 const streamingMarkdownRenderMock = vi.hoisted(() =>
-  vi.fn((value: string, _options?: { codeBlockChrome?: "copy" | "none"; fileLinks?: boolean }) => [
-    `<div class="streaming-markdown">${value}</div>`,
-  ]),
+  vi.fn(
+    (value: string): Array<{ html: string } | { text: string }> => [
+      { html: `<div class="streaming-markdown">${value}</div>` },
+    ],
+  ),
 );
 
 vi.mock("../../../local-storage.ts", () => ({
@@ -47,7 +49,7 @@ vi.mock("../../../components/markdown.ts", async (importOriginal) => {
   return {
     ...actual,
     toSanitizedMarkdownHtml: markdownRenderMock,
-    toStreamingMarkdownParts: streamingMarkdownRenderMock,
+    streamingMarkdownChunks: streamingMarkdownRenderMock,
     toStreamingPlainTextHtml: streamingTextRenderMock,
   };
 });
@@ -1125,6 +1127,30 @@ describe("grouped chat rendering", () => {
     expect(text?.textContent).toBe("**live**\nreply");
   });
 
+  it("keeps unfinished model output in the same live text node", async () => {
+    const actual = await vi.importActual<typeof import("../../../components/markdown.ts")>(
+      "../../../components/markdown.ts",
+    );
+    const host = document.createElement("div");
+    const show = (text: string) => {
+      streamingMarkdownRenderMock.mockImplementationOnce(actual.streamingMarkdownChunks);
+      render(
+        renderStreamGroup([
+          { kind: "stream", key: "stream:1", text, startedAt: 1, isStreaming: true },
+        ]),
+        host,
+      );
+      return host.querySelector(".chat-bubble.streaming .markdown-plain-text-fallback");
+    };
+    const text = "未完成 & <em>不是标签</em>";
+    const node = show(text)?.lastChild;
+    expect(node?.nodeType).toBe(3);
+    const tail = show(text + "继续");
+    expect(tail?.lastChild).toBe(node);
+    expect(tail?.textContent).toBe(text + "继续");
+    expect(tail?.querySelector("em")).toBeNull();
+  });
+
   it("renders a multi-segment stream run as one group with one avatar/footer", () => {
     const container = document.createElement("div");
 
@@ -1820,7 +1846,9 @@ describe("grouped chat rendering", () => {
     renderAssistantMessage(container, message, { isToolMessageExpanded: () => true });
     expect(container.querySelector(".chat-tool-diff")).toBeNull();
     expect(container.querySelector(".chat-tool-diffstat")).toBeNull();
-    expect(container.querySelector(".chat-tool-card__block code")?.textContent).toContain('"edits"');
+    expect(container.querySelector(".chat-tool-card__block code")?.textContent).toContain(
+      '"edits"',
+    );
   });
 
   it("reads an apply_patch call file by file", () => {

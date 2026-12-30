@@ -9,6 +9,7 @@ import {
   getExpandedToolCards,
   resetChatThreadState,
   syncToolCardExpansionState,
+  timelineDomKey,
   type BuildChatItemsProps,
 } from "./chat-thread.ts";
 
@@ -27,6 +28,23 @@ function createProps(overrides: Partial<BuildChatItemsProps> = {}): BuildChatIte
     ...overrides,
   };
 }
+
+it("retains history DOM across a sliding page, not across sessions or duplicate rows", () => {
+  const messages = Array.from({ length: 102 }, (_, i) => ({
+    role: i % 2 ? "assistant" : "user",
+    timestamp: 1000 + i,
+    content: "row " + i,
+  }));
+  const before = buildChatTimelineItems(createProps({ messages: messages.slice(0, 100) }));
+  const after = buildChatTimelineItems(createProps({ messages: messages.slice(2) }));
+  expect(before).toHaveLength(100);
+  const keys = before.map(timelineDomKey("a"));
+  expect(after.map(timelineDomKey("a")).slice(0, 98)).toEqual(keys.slice(2));
+  expect(after[0].key).not.toBe(before[2].key);
+  expect(before.map(timelineDomKey("b"))[0]).not.toBe(keys[0]);
+  const duplicate = [before[0], before[0]].map(timelineDomKey("a"));
+  expect(new Set(duplicate).size).toBe(2);
+});
 
 function messageGroups(props: Partial<BuildChatItemsProps>): MessageGroup[] {
   return buildChatItems(createProps(props)).filter((item) => item.kind === "group");
@@ -1817,9 +1835,9 @@ describe("pinkie chat timeline", () => {
     });
     const opened = (sessionKey: string, messages: unknown[]) =>
       (
-        buildChatTimelineItems(
-          createProps({ sessionKey, messages }),
-        ) as unknown as Array<Record<string, unknown>>
+        buildChatTimelineItems(createProps({ sessionKey, messages })) as unknown as Array<
+          Record<string, unknown>
+        >
       )
         .filter((item) => item.isProcessCard === true)
         .map((item) => item.processOpen);
@@ -1851,9 +1869,7 @@ describe("pinkie chat timeline", () => {
         answer("working on it", 4),
       ];
       expect(opened("agent:open:e", messages)).toEqual([true]);
-      expect(opened("agent:open:f", [...messages, answer("MEDIA:/tmp/a.png", 5)])).toEqual([
-        false,
-      ]);
+      expect(opened("agent:open:f", [...messages, answer("MEDIA:/tmp/a.png", 5)])).toEqual([false]);
       // Gateway history hands tool results over as content blocks.
       const blocks = [...messages];
       blocks[2] = result(

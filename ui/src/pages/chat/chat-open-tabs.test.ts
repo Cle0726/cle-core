@@ -53,6 +53,7 @@ it("keeps a live conversation, unsent attachments, scroll and draft while previe
     expect(view).toHaveBeenCalledOnce();
     expect(document.documentElement.hasAttribute("data-work-active")).toBe(true);
     expect(document.querySelector("main.content > .pinkie-tab-panel")).toBeTruthy();
+    expect(document.querySelector("main.content")?.hasAttribute("data-pinkie-tab-host")).toBe(true);
     expect(thread.inert).toBe(true);
     pane.state.chatStream += "…";
     thread.scrollTop = 504;
@@ -60,6 +61,9 @@ it("keeps a live conversation, unsent attachments, scroll and draft while previe
     expect(document.querySelector(".pinkie-tab.has-reply")).toBeTruthy();
     document.querySelector<HTMLButtonElement>(".pinkie-tab-label")!.click();
     expect(document.documentElement.hasAttribute("data-work-active")).toBe(false);
+    expect(document.querySelector("main.content")?.hasAttribute("data-pinkie-tab-host")).toBe(
+      false,
+    );
     expect(pane.querySelector("textarea")).toBe(input);
     expect(input?.value).toBe("没发");
     expect(pane.state.chatAttachments).toEqual([{ name: "hello" }]);
