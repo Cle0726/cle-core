@@ -11,7 +11,7 @@ import { CleInk, type CleInkSetOptions } from "./ink.ts";
 import { buildSignature, worldX, worldY, type BuiltSignature } from "./kit.ts";
 import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.ts";
 
-export const CLE_SPACE_FRAME_INTERVAL = 1 / 100; // 120 / 240 Hz 的屏隔帧画（60–80 帧）：小标看不出差别，省一半以上 CPU
+export const CLE_SPACE_FRAME_INTERVAL = 1 / 30; // 30 fps 足够小签名字形流畅，同时显著降低 WebGL 与 Windows GPU 合成负载
 
 export type CleSpacePaletteName = "cle" | "pinkie";
 

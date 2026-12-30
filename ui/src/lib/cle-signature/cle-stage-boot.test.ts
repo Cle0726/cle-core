@@ -285,15 +285,15 @@ describe("K6 cle-stage boot coexistence", () => {
 
   it("defers during interactive readyState and installs __cleStage + Pinkie.cleStage on DOMContentLoaded", () => {
     vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
-    const domWatchCalls: string[] = [];
+    const domWatchCalls: Array<{ selector: string; options: unknown }> = [];
     const fakeTarget: CleStageTarget = {
       document,
       devicePixelRatio: 2,
       localStorage: window.localStorage,
       Pinkie: {
         domWatch: {
-          watch: (selector: string) => {
-            domWatchCalls.push(selector);
+          watch: (selector: string, _handler: () => void, options?: unknown) => {
+            domWatchCalls.push({ selector, options });
             return { disconnect: () => {} };
           },
         },
@@ -327,7 +327,12 @@ describe("K6 cle-stage boot coexistence", () => {
     expect(stageApi?.markSvg).toContain("<svg");
     expect(stageApi?.markSvgDataUri).toContain("data:image/svg+xml");
     expect(typeof stageApi?.createSpaceFactory).toBe("function");
-    expect(domWatchCalls).toEqual([".chat-thread-inner"]);
+    expect(domWatchCalls).toEqual([
+      {
+        selector: ".chat-thread-inner",
+        options: { always: true, attributes: false, characterData: false },
+      },
+    ]);
 
     // Second start is a no-op
     expect(startCleStage(fakeTarget)).toBeNull();

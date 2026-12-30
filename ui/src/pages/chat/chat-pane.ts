@@ -1410,7 +1410,7 @@ class ChatPane extends LitElement {
       controller.handleSessionChange(key);
       void controller.refresh();
     }
-    dom.paint(this.querySelector(".chat-thread-inner") ?? this, controller.getPlan());
+    dom.paint(this, controller.getPlan());
   }
 
   // K6-12d: a process card's typewriter effect (`visibleText`) advances with

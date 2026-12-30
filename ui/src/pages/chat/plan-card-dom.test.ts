@@ -473,3 +473,63 @@ describe("disclosure and focus continuity", () => {
     expect(head.isConnected).toBe(false);
   });
 });
+
+describe("composer dock placement", () => {
+  function paneWithComposer(): HTMLElement {
+    const pane = document.createElement("openclaw-chat-pane");
+    pane.innerHTML = `
+      <div class="chat-thread">
+        <div class="chat-thread-inner">
+          <div class="chat-group assistant" id="g1">
+            <div class="chat-group-messages">
+              <details class="pinkie-process"></details>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="agent-chat__composer-shell">
+        <div class="pinkie-run-native-container"></div>
+        <div class="agent-chat__input"></div>
+      </div>`;
+    document.body.append(pane);
+    return pane;
+  }
+
+  it("docks above the composer input and stays pinned as new chat output arrives", () => {
+    const pane = paneWithComposer();
+    const dom = createPlanCardDom();
+    dom.paint(pane, plan(["completed", "in_progress", "pending"], { title: "体检计划" }), NOW);
+
+    const card = dom.card()!;
+    const shell = pane.querySelector(".agent-chat__composer-shell")!;
+    expect(card.parentElement).toBe(shell);
+    expect(card.classList.contains("pk-plan--docked")).toBe(true);
+    expect(card.nextElementSibling?.classList.contains("pinkie-run-native-container")).toBe(true);
+    expect(pane.querySelector(".chat-thread-inner .pk-plan")).toBeNull();
+
+    // Appending lots of new assistant messages never moves the docked plan up into the thread.
+    pane.querySelector(".chat-thread-inner")!.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group assistant"><div class="chat-group-messages">输出 1</div></div>
+         <div class="chat-group assistant"><div class="chat-group-messages">输出 2</div></div>`,
+    );
+    dom.paint(pane, plan(["completed", "completed", "in_progress"], { title: "体检计划" }), NOW);
+    expect(dom.card()?.parentElement).toBe(shell);
+    expect(q(card, ".pk-plan__count")?.textContent).toBe("2 / 3");
+  });
+
+  it("auto-folds when completed and removes when empty while docked above the composer", () => {
+    const pane = paneWithComposer();
+    const dom = createPlanCardDom();
+    dom.paint(pane, plan(["in_progress", "pending"], { title: "扫描" }), NOW);
+    dom.paint(pane, plan(["completed", "completed"], { title: "扫描" }), NOW);
+
+    const card = dom.card()!;
+    expect(card.classList.contains("pk-plan--docked")).toBe(true);
+    expect(card.classList.contains("is-folded")).toBe(true);
+    expect(q(card, ".pk-plan__title")?.textContent).toBe("扫描 · 2 项都完成了");
+
+    dom.paint(pane, { items: [] }, NOW);
+    expect(pane.querySelector(".pk-plan")).toBeNull();
+  });
+});
