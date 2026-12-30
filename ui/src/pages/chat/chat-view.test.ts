@@ -678,44 +678,70 @@ describe("side-by-side send label", () => {
 });
 
 describe("run status composer integration", () => {
-  it("does not render the fallback status alongside the native status bar", () => {
-    const view = describeRunStatus({
-      now: 2000,
-      live: { active: true, startedAt: 1000 },
-      plan: {
-        items: [
-          { text: "一", status: "completed" },
-          { text: "二", status: "in_progress" },
-        ],
-      },
-    });
-    const container = renderChatView({
-      pinkieRunStatus: view,
-      runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
-    });
-    expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
-    expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+  it("hides both the floating status bar and fallback status outside Metre", () => {
+    const previous = document.documentElement.getAttribute("data-laolao-mode");
+    document.documentElement.setAttribute("data-laolao-mode", "chat");
+    try {
+      const view = describeRunStatus({
+        now: 2000,
+        live: { active: true, startedAt: 1000 },
+        plan: {
+          items: [
+            { text: "一", status: "completed" },
+            { text: "二", status: "in_progress" },
+          ],
+        },
+      });
+      const container = renderChatView({
+        pinkieRunStatus: view,
+        runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+      });
+      expect(container.querySelectorAll(".pk-run")).toHaveLength(0);
+      expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+    } finally {
+      if (previous === null) {
+        document.documentElement.removeAttribute("data-laolao-mode");
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", previous);
+      }
+    }
   });
 
-  it("renders a plan status and invokes stop only after a click", () => {
-    const action = vi.fn();
-    const view = describeRunStatus({
-      now: 2000,
-      live: { active: true, startedAt: 1000 },
-      plan: {
-        items: [
-          { text: "一", status: "completed" },
-          { text: "二", status: "in_progress" },
-        ],
-      },
-    });
-    const container = renderChatView({ pinkieRunStatus: view, onPinkieRunStatusAction: action });
-    expect(
-      container.querySelector(".agent-chat__composer-shell .pk-run__text")?.textContent,
-    ).toContain("第 2 步");
-    expect(action).not.toHaveBeenCalled();
-    container.querySelector<HTMLButtonElement>('.pk-run__btn[data-act="stop"]')?.click();
-    expect(action).toHaveBeenCalledWith("stop");
+  it("renders a plan status in Metre without the fallback and invokes stop only after a click", () => {
+    const previous = document.documentElement.getAttribute("data-laolao-mode");
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    try {
+      const action = vi.fn();
+      const view = describeRunStatus({
+        now: 2000,
+        live: { active: true, startedAt: 1000 },
+        plan: {
+          items: [
+            { text: "一", status: "completed" },
+            { text: "二", status: "in_progress" },
+          ],
+        },
+      });
+      const container = renderChatView({
+        pinkieRunStatus: view,
+        runStatus: { phase: "in-progress", runId: "r", sessionKey: "main", occurredAt: 1000 },
+        onPinkieRunStatusAction: action,
+      });
+      expect(container.querySelectorAll(".pk-run")).toHaveLength(1);
+      expect(container.querySelector(".agent-chat__run-status")).toBeNull();
+      expect(
+        container.querySelector(".agent-chat__composer-shell .pk-run__text")?.textContent,
+      ).toContain("第 2 步");
+      expect(action).not.toHaveBeenCalled();
+      container.querySelector<HTMLButtonElement>('.pk-run__btn[data-act="stop"]')?.click();
+      expect(action).toHaveBeenCalledWith("stop");
+    } finally {
+      if (previous === null) {
+        document.documentElement.removeAttribute("data-laolao-mode");
+      } else {
+        document.documentElement.setAttribute("data-laolao-mode", previous);
+      }
+    }
   });
 });
 

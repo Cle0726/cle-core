@@ -128,6 +128,40 @@ export function projectTimelineTurn(
   const steps: TimelineItem[] = [];
   const tail: TimelineItem[] = [];
   const historySegments: TimelineThinkingSegment[] = [];
+  // Collect narration already saved in this turn (tool preambles and any
+  // non-final assistant prose before a tool call) so live stream segments or
+  // materialized fallbacks never paint a second copy across tool rows.
+  const durableNarration: string[] = [];
+  const savedNarration: string[] = [];
+  for (let index = firstStepIndex; index < entries.length; index += 1) {
+    const entryItem = entries[index];
+    if (
+      entryItem?.kind !== "group" ||
+      lowerRole(entryItem.role) !== "assistant" ||
+      index === finalAssistantIndex
+    ) {
+      continue;
+    }
+    for (const msgEntry of entryItem.messages || []) {
+      const msg = asLoose(msgEntry?.message);
+      if (
+        !isToolPreamble(msg) &&
+        !(lastToolIndex >= 0 && index < lastToolIndex) &&
+        !textParts(msg).some(isToolCallPart)
+      ) {
+        continue;
+      }
+      const text = userText(msg);
+      if (!text.trim()) {
+        continue;
+      }
+      savedNarration.push(text);
+      if (!msg["openclawStreamFallback"]) {
+        durableNarration.push(text);
+      }
+    }
+  }
+  const emittedNarration: string[] = [];
   const captureHistoryThinking = (entry: TimelineEntry) => {
     const message = asLoose(entry?.message);
     if (lowerRole(message.role) !== "assistant") {
@@ -161,14 +195,7 @@ export function projectTimelineTurn(
             continue;
           }
           const text = String(item.text || "");
-          const rest = withoutSavedNarration(
-            text,
-            entries
-              .flatMap((entry) => entry.messages || [])
-              .map((entry) => entry.message || {})
-              .filter(isToolPreamble)
-              .map(userText),
-          );
+          const rest = withoutSavedNarration(text, [...savedNarration, ...emittedNarration]);
           if (text.trim() && !rest) {
             continue;
           }
@@ -180,6 +207,7 @@ export function projectTimelineTurn(
         // it must stay visible now, not only after the history sync.
         if (item.kind === "stream" && index < lastToolIndex && String(item.text || "").trim()) {
           const key = String(item.key || `stream:${index}`);
+          emittedNarration.push(String(item.text));
           steps.push({
             kind: "group",
             role: "assistant",
@@ -228,6 +256,18 @@ export function projectTimelineTurn(
       const augmented =
         role === "tool" ? attachToolResults(entry, results, pairedResultKeys, getToolCalls) : entry;
       for (const part of pinkieSplitTimelineMessage(augmented, getToolCalls)) {
+        if (part.role === "assistant") {
+          const partText = userText(part.message);
+          if (partText.trim()) {
+            if (
+              asLoose(part.message)["openclawStreamFallback"] &&
+              !withoutSavedNarration(partText, [...durableNarration, ...emittedNarration])
+            ) {
+              continue;
+            }
+            emittedNarration.push(partText);
+          }
+        }
         steps.push(timelineGroup(item, { ...part, entry: augmented }));
       }
     }

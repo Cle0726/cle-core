@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { nothing, render } from "lit";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderRunStatusBar } from "./run-status-bar.ts";
 import { describeRunStatus, layoutFor } from "./run-status-describe.ts";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
@@ -33,6 +33,51 @@ function ruleBodies(css: string, selector: string): string[] {
 }
 
 describe("run status bar", () => {
+  let savedMode: string | null = null;
+  beforeEach(() => {
+    savedMode = document.documentElement.getAttribute("data-laolao-mode");
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+  });
+  afterEach(() => {
+    if (savedMode === null) {
+      document.documentElement.removeAttribute("data-laolao-mode");
+    } else {
+      document.documentElement.setAttribute("data-laolao-mode", savedMode);
+    }
+  });
+
+  it("hides the floating bar and its empty wrapper in non-Metre modes", () => {
+    const view = describeRunStatus({
+      now: 2000,
+      live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
+    });
+    const shell = document.createElement("div");
+    shell.className = "agent-chat__composer-shell";
+    const wrapper = document.createElement("div");
+    wrapper.className = "pinkie-run-native-container";
+    shell.append(wrapper);
+    document.body.append(shell);
+    try {
+      for (const mode of [null, "chat", "project", "thinking", "learning", "unrestricted"]) {
+        if (mode === null) {
+          document.documentElement.removeAttribute("data-laolao-mode");
+        } else {
+          document.documentElement.setAttribute("data-laolao-mode", mode);
+        }
+        render(renderRunStatusBar(view, vi.fn()), wrapper);
+        expect(wrapper.querySelector(".pk-run")).toBeNull();
+        expect(wrapper.hidden).toBe(true);
+      }
+      document.documentElement.setAttribute("data-laolao-mode", "metre");
+      render(renderRunStatusBar(view, vi.fn()), wrapper);
+      expect(wrapper.hidden).toBe(false);
+      expect(wrapper.querySelector(".pinkie-run-native")).not.toBeNull();
+    } finally {
+      render(nothing, wrapper);
+      shell.remove();
+    }
+  });
+
   it("renders the described state and only calls an action on user input", () => {
     const view = describeRunStatus({
       now: 2000,
@@ -243,19 +288,15 @@ describe("run status bar", () => {
         getComputedStyle(root.querySelector<HTMLElement>('[role="status"]')!).display,
       ).not.toBe("none");
       document.documentElement.setAttribute("data-laolao-mode", "chat");
-      expect(getComputedStyle(root.querySelector<HTMLElement>(".pk-run__face")!).display).not.toBe(
-        "none",
-      );
+      expect(getComputedStyle(legacyFace).display).not.toBe("none");
     } finally {
-      document.documentElement.removeAttribute("data-laolao-mode");
       root.remove();
       style.remove();
     }
   });
 
-  it("uses the legacy non-Metre names and keeps Metre neutral", () => {
+  it("uses Metre neutral aria labels and suppresses the bar outside Metre", () => {
     const root = document.createElement("div");
-    const mode = document.documentElement.getAttribute("data-laolao-mode");
     const view = describeRunStatus({
       now: 2000,
       live: { active: true, state: "asking", ask: { text: "继续？" }, startedAt: 1000 },
@@ -263,20 +304,12 @@ describe("run status bar", () => {
     try {
       document.documentElement.setAttribute("data-laolao-mode", "project");
       render(renderRunStatusBar(view, vi.fn()), root);
-      expect(root.querySelector(".pk-run")?.getAttribute("aria-label")).toBe("碧琪的进度");
-      expect(root.querySelector(".pk-run__dot")?.getAttribute("aria-label")).toBe(
-        "看看碧琪在做什么",
-      );
+      expect(root.querySelector(".pk-run")).toBeNull();
       document.documentElement.setAttribute("data-laolao-mode", "metre");
       render(renderRunStatusBar(view, vi.fn()), root);
       expect(root.querySelector(".pk-run")?.getAttribute("aria-label")).toBe("运行进度");
       expect(root.querySelector(".pk-run__dot")?.getAttribute("aria-label")).toBe("看看在做什么");
     } finally {
-      if (mode === null) {
-        document.documentElement.removeAttribute("data-laolao-mode");
-      } else {
-        document.documentElement.setAttribute("data-laolao-mode", mode);
-      }
       render(nothing, root);
     }
   });
