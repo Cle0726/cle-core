@@ -462,7 +462,7 @@ function itemNode(
       ),
     );
   } else if (it.kind === "ink") {
-    const d = whiteboardInkPath(it.points);
+    const d = whiteboardInkPath(it.points, it.straight);
     const stroke = picked ? p.pick : resolveInkStrokeColor(it.color, p, mine);
     g.append(
       svgEl(doc, "path", {

@@ -166,6 +166,16 @@ describe("roundToTenth", () => {
 });
 
 describe("whiteboardInkPath", () => {
+  it("keeps geometric corners sharp while smoothing freehand strokes", () => {
+    const points: Array<[number, number]> = [
+      [0, 0],
+      [100, 0],
+      [100, 80],
+      [0, 0],
+    ];
+    expect(whiteboardInkPath(points, true)).toBe("M0 0L100 0L100 80L0 0");
+    expect(whiteboardInkPath(points)).toContain("Q");
+  });
   it("draws a straight segment for two points", () => {
     expect(
       whiteboardInkPath([

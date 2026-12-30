@@ -184,7 +184,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   const inerted = new Set<Element>();
   let windowFloating = false;
   let windowBounds: WhiteboardWindowBounds | null = null;
-  let lastBarPress = 0;
+  let lastBarPress = -Infinity;
   let windowDrag:
     | {
         mode: "move";
@@ -307,6 +307,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       windowFloating = true;
     }
     place();
+    if (items.size) {
+      fit();
+    }
     saveWindowPreference();
     say(windowFloating ? "已切到浮动窗口，拖四边或角落可缩放，旁边可继续跟碧琪聊天" : hint());
   }
@@ -588,6 +591,15 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         }
         say(`碧琪刚动了白板上的 ${byPinkie} 处`);
       } else if (first) {
+        if (items.size && [...items.values()].some((it) => it.by === "pinkie")) {
+          try {
+            if (!win.localStorage.getItem(viewKey(k))) {
+              fit();
+            }
+          } catch {
+            fit();
+          }
+        }
         say(hint());
       }
       render();
@@ -937,7 +949,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     const nowMs = win.performance.now();
     if (nowMs - lastBarPress < 400) {
-      lastBarPress = 0;
+      lastBarPress = -Infinity;
       ev.preventDefault();
       toggleWindowSize();
       return;
@@ -1003,6 +1015,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const dx = ev.clientX - windowDrag.sx;
     const dy = ev.clientY - windowDrag.sy;
     const vp = viewportMetrics();
+    if (Math.abs(dx) + Math.abs(dy) > 4) {
+      lastBarPress = -Infinity;
+    }
     if (windowDrag.mode === "move") {
       windowBounds = clampWhiteboardWindowBounds(
         {
@@ -1023,8 +1038,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!windowDrag || ev.pointerId !== windowDrag.pointerId) {
       return;
     }
+    const resized = windowDrag.mode === "resize";
     windowDrag = null;
     refs.dialog.classList.remove("is-resizing");
+    if (resized && items.size) {
+      fit();
+    }
     saveWindowPreference();
   }
 

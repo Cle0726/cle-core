@@ -95,6 +95,7 @@ export interface WhiteboardBoxItem extends WhiteboardItemBase {
 
 export interface WhiteboardInkItem extends WhiteboardItemBase {
   kind: "ink";
+  straight?: boolean;
   points: Array<[number, number]>;
   width?: number;
   color?: string;
@@ -206,8 +207,8 @@ export function roundToTenth(v: number): number {
 }
 
 /** SVG path for a freehand stroke: straight for two points, quadratic-smoothed midpoints beyond that. */
-export function whiteboardInkPath(points: Array<[number, number]>): string {
-  if (points.length < 3) {
+export function whiteboardInkPath(points: Array<[number, number]>, straight = false): string {
+  if (straight || points.length < 3) {
     return "M" + points.map((p) => p.join(" ")).join("L");
   }
   let d = `M${points[0][0]} ${points[0][1]}`;
