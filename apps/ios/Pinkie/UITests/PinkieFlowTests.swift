@@ -98,14 +98,14 @@ final class PinkieFlowTests: XCTestCase {
     /// Four tiers and the code field; a wrong code says why. Ends back on the open menu.
     private func plans(_ upgrade: XCUIElement) {
         upgrade.tap()
-        _ = self.see("四种档位")
+        _ = self.see("兑换码")
         self.shot("7-plans")
         let code = self.app.textFields["输入兑换码"]
         code.tap()
         code.typeText("not-a-code\n")
         _ = self.see("兑换码不对")
         self.shot("8-wrong-code")
-        self.app.buttons["关闭"].tap()
+        self.app.buttons["返回"].tap()
         self.openMenu()
     }
 

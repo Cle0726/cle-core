@@ -5,7 +5,7 @@ struct DirectChatPane: View {
     let direct: PinkieDirectChat
     let timetable: Timetable
     var member: PinkieMembership?
-    var onPlans: () -> Void = {}
+    var onPlans: (GrowFrom) -> Void = { _ in }
     let onSchedule: () -> Void
     let onComputers: () -> Void
 

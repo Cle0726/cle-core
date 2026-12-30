@@ -10,7 +10,7 @@ struct MenuSheet: View {
     let onTodos: (GrowFrom) -> Void
     let onBriefing: (GrowFrom) -> Void
     let onMemory: () -> Void
-    let onPlans: () -> Void
+    let onPlans: (GrowFrom) -> Void
     let onComputers: () -> Void
     let onClose: () -> Void
     @Environment(TimetableStore.self) private var timetable
@@ -20,6 +20,7 @@ struct MenuSheet: View {
     @State private var readDevice: String?
     @State private var todoStamp = CGRect.zero
     @State private var briefingRow = CGRect.zero
+    @State private var memberKey = CGRect.zero
     private var host: String? { self.model.connection == .on ? self.model.computerId : nil }
     private var hostName: String { self.model.computers?.first { $0.id == self.host }?.name ?? "当前电脑" }
 
@@ -101,12 +102,13 @@ struct MenuSheet: View {
         if let member = self.model.membership {
             WeekUsage(member: member, onUpgrade: self.onPlans)
         } else {
-            Button(action: self.onPlans) {
+            Button { self.onPlans(GrowFrom(rect: self.memberKey)) } label: {
                 Text("会员 ›").font(.song(16, .bold)).foregroundStyle(Glass.accent)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .contentShape(.rect)
             }
             .buttonStyle(RowPress())
+            .place(self.$memberKey)
         }
         if let refused = self.model.uninvited {
             Text(refused).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)

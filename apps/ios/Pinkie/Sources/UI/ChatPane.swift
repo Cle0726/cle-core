@@ -21,7 +21,7 @@ struct ChatPane: View {
     let cards: PinkieCards
     let memory: PinkieMemory
     var member: PinkieMembership?
-    var onPlans: () -> Void = {}
+    var onPlans: (GrowFrom) -> Void = { _ in }
     let onOpen: (PinkieCard) -> Void
     let onChats: () -> Void
     let onSchedule: () -> Void

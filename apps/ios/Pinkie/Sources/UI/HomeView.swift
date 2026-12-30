@@ -13,6 +13,7 @@ private struct LetterPages: ViewModifier {
     let box: Postbox
     @Binding var todos: TodosAt?
     @Binding var post: GrowFrom?
+    @Binding var plans: GrowFrom?
     let onComputers: () -> Void
 
     func body(content: Content) -> some View {
@@ -34,8 +35,15 @@ private struct LetterPages: ViewModifier {
                     }
                 }
             }
+            .overlay {
+                if let from = self.plans {
+                    GrowingPage(from: from, onClosed: { self.plans = nil }) { pull, close in
+                        PlansView(model: self.model, pull: pull, onClose: close)
+                    }
+                }
+            }
             // The left edge belongs to the page on top, not to the side chats underneath.
-            .onChange(of: self.todos != nil || self.post != nil) { _, open in self.model.front.covered = open }
+            .onChange(of: self.todos != nil || self.post != nil || self.plans != nil) { _, open in self.model.front.covered = open }
     }
 }
 
@@ -52,7 +60,7 @@ struct HomeView: View {
     @State private var sheet: Sheet?
     @State private var card: PinkieCard?
     @State private var full = false
-    @State private var plans = false
+    @State private var plans: GrowFrom?
     @State private var menu = false
     @State private var todos: TodosAt?
     /// Asked for from a reminder card: it opens once the card has left.
@@ -74,7 +82,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && !self.plans && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && self.plans == nil && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
         GeometryReader { space in
@@ -160,18 +168,17 @@ struct HomeView: View {
                 }, onMemory: {
                     self.menu = false
                     self.deck.select(.memory)
-                }, onPlans: {
+                }, onPlans: { from in
                     self.menu = false
-                    self.plans = true
+                    self.plans = from
                 }, onComputers: {
                     self.menu = false
                     self.onComputers()
                 }, onClose: { self.menu = false })
             }
         }
-        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, onComputers: self.onComputers))
+        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, onComputers: self.onComputers))
         .onChange(of: self.model.computerId) { self.postbox = Postbox() }
-        .background { Color.clear.fullScreenCover(isPresented: self.$plans) { PlansView(model: self.model) { self.plans = false } } }
         .sheet(item: self.$card, onDismiss: {
             if let asked = self.askedTodos {
                 self.askedTodos = nil
@@ -215,7 +222,7 @@ struct HomeView: View {
         guard text != nil || !draft.isEmpty else { return }
         self.full = false
         self.takeOnOpen = false
-        self.plans = false
+        self.plans = nil
         self.menu = false
         self.todos = nil
         self.post = nil
@@ -278,12 +285,12 @@ struct HomeView: View {
                 direct: self.model.directChat,
                 timetable: self.timetable.timetable,
                 member: self.model.membership,
-                onPlans: { self.plans = true },
+                onPlans: { self.plans = $0 },
                 onSchedule: { self.timetable.shown = true },
                 onComputers: { self.preferPhoneChat = false; self.onComputers() })
         } else if let chat = self.model.chat {
             RoomPage(room: self.model.roomHere == nil ? nil : chat.sessionKey, onBack: { self.model.leaveRoom() }) {
-                ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = true }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+                ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = $0 }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
                     .overlay(alignment: .top) {
                         if !self.connected {
                             Button {
