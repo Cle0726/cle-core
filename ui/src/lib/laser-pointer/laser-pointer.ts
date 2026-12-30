@@ -64,6 +64,7 @@ import {
 } from "./laser-ink.ts";
 
 export const LASER_ON_CLASS = "laolao-laser-on";
+export const LASER_INK_CLASS = "laolao-laser-ink";
 export const LASER_ENTRY_ID = "pinkie-laser-entry";
 export const LASER_RAIL_ENTRY_ID = "pinkie-laser-rail-entry";
 /** Both launchers: a pointerdown inside either never dismisses the settings panel. */
@@ -105,6 +106,8 @@ export interface LaserPointerHost {
   placeInRail?: (rail: Element, button: HTMLElement) => boolean;
   /** The quiet scheduler can suppress the toolbox while Metre is activating. */
   quiet?: () => boolean;
+  /** Optional native viewport snapshot provider (used where getDisplayMedia is unavailable). */
+  captureViewport?: () => (() => Promise<string | null> | string | null) | null | undefined;
   /** Defaults to `win.matchMedia('(prefers-reduced-motion: reduce)')`, read once. */
   reducedMotion?: boolean;
   now?: () => number;
@@ -349,16 +352,31 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     c.stroke();
   };
 
-  // Magnifier: a circular lens sampling the live screen-capture video around
-  // the cursor. Screen coordinates come from pointer events, so the crop
-  // stays aligned even when the window is not fullscreen.
+  // Magnifier: a circular lens sampling either a native viewport snapshot
+  // (macOS WKWebView has no getDisplayMedia) or a live screen-capture stream.
   let magStream: MediaStream | null = null;
   let magVideo: HTMLVideoElement | null = null;
+  let magVideoViewport = false;
+  let magImage: HTMLImageElement | null = null;
+  let magRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let magSnapRefresh: (() => void) | null = null;
   // Bumped by every start / stop so a capture that resolves late (the tool
   // changed, or the overlay closed, while the picker was up) is released.
   let magRequest = 0;
   const stopMag = () => {
     magRequest++;
+    clearTimeout(magRefreshTimer);
+    magRefreshTimer = undefined;
+    if (magSnapRefresh) {
+      win.removeEventListener("scroll", magSnapRefresh, true);
+      win.removeEventListener("resize", magSnapRefresh);
+      magSnapRefresh = null;
+    }
+    magImage = null;
+    magVideoViewport = false;
+    if (canvas) {
+      canvas.style.visibility = "";
+    }
     for (const track of magStream?.getTracks() ?? []) {
       track.stop();
     }
@@ -376,7 +394,70 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       showHint(text);
     }
   };
+  const loadMagImage = (url: string): Promise<HTMLImageElement | null> =>
+    new Promise((resolve) => {
+      const img = doc.createElement("img");
+      img.addEventListener("load", () => resolve(img.naturalWidth > 0 ? img : null), {
+        once: true,
+      });
+      img.addEventListener("error", () => resolve(null), { once: true });
+      img.src = url;
+      if (img.complete && img.naturalWidth > 0) {
+        resolve(img);
+      }
+    });
   const startMag = async () => {
+    const capture = host.captureViewport?.();
+    if (typeof capture === "function") {
+      const request = ++magRequest;
+      const snap = async (): Promise<boolean> => {
+        if (request !== magRequest) {
+          return false;
+        }
+        if (canvas) {
+          canvas.style.visibility = "hidden";
+        }
+        let url: string | null = null;
+        try {
+          url = await capture();
+        } catch {
+          url = null;
+        } finally {
+          if (canvas) {
+            canvas.style.visibility = "";
+          }
+        }
+        if (request !== magRequest || typeof url !== "string" || !url) {
+          return false;
+        }
+        const img = await loadMagImage(url);
+        if (request !== magRequest || !img) {
+          return false;
+        }
+        magImage = img;
+        return true;
+      };
+      if (await snap()) {
+        if (request === magRequest && active && tool === "mag") {
+          const scheduleRefresh = () => {
+            if (request !== magRequest) {
+              return;
+            }
+            clearTimeout(magRefreshTimer);
+            magRefreshTimer = setTimeout(() => {
+              void snap();
+            }, 180);
+          };
+          magSnapRefresh = scheduleRefresh;
+          win.addEventListener("scroll", scheduleRefresh, { capture: true, passive: true });
+          win.addEventListener("resize", scheduleRefresh, { passive: true });
+        }
+        return;
+      }
+      if (request !== magRequest) {
+        return;
+      }
+    }
     const media = win.navigator?.mediaDevices;
     if (typeof media?.getDisplayMedia !== "function") {
       fallBackToSpot(LASER_HINTS.magUnsupported);
@@ -392,12 +473,14 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
         return;
       }
       magStream = stream;
+      const track = stream.getVideoTracks()[0];
+      magVideoViewport = track?.getSettings?.()?.displaySurface === "browser";
       const video = doc.createElement("video");
       video.muted = true;
       video.srcObject = stream;
       magVideo = video;
       await video.play();
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      track?.addEventListener("ended", () => {
         if (magStream !== stream) {
           return;
         }
@@ -415,24 +498,34 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
   const drawLens = (c: CanvasRenderingContext2D) => {
     const pal = laserPalette(settings);
     const R = LASER_LENS_RADIUS;
+    const img = magImage;
     const video = magVideo;
-    if (video && video.readyState >= 2 && video.videoWidth) {
-      const crop = magCrop(
-        { width: video.videoWidth, height: video.videoHeight },
-        {
-          width: win.screen?.width || win.innerWidth,
-          height: win.screen?.height || win.innerHeight,
-        },
-        { x: cursor.sx, y: cursor.sy },
-        settings.magZoom,
-        R,
-      );
+    const source: CanvasImageSource | null =
+      img && img.naturalWidth > 0
+        ? img
+        : video && video.readyState >= 2 && video.videoWidth
+          ? video
+          : null;
+    if (source) {
+      const useViewport = source === img || magVideoViewport;
+      const srcSize =
+        source === img
+          ? { width: img.naturalWidth, height: img.naturalHeight }
+          : { width: video!.videoWidth, height: video!.videoHeight };
+      const refSize = useViewport
+        ? { width: win.innerWidth, height: win.innerHeight }
+        : {
+            width: win.screen?.width || win.innerWidth,
+            height: win.screen?.height || win.innerHeight,
+          };
+      const point = useViewport ? { x: cursor.x, y: cursor.y } : { x: cursor.sx, y: cursor.sy };
+      const crop = magCrop(srcSize, refSize, point, settings.magZoom, R);
       c.save();
       c.beginPath();
       c.arc(cursor.x, cursor.y, R, 0, Math.PI * 2);
       c.clip();
       c.drawImage(
-        video,
+        source,
         crop.sx,
         crop.sy,
         crop.sw,
@@ -774,6 +867,19 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     syncToolbar();
   }
 
+  const isInkTool = (kind: LaserTool) => kind === "pen" || kind === "hl";
+  const syncToolClass = () => {
+    root.classList.toggle(LASER_INK_CLASS, active && isInkTool(tool));
+  };
+  const isToolboxUi = (target: EventTarget | null): boolean => {
+    const el = target as Element | null;
+    return typeof el?.closest === "function"
+      ? Boolean(el.closest(`#${LASER_TOOLBAR_ID}, #${LASER_SETTINGS_ID}, ${LAUNCHERS}`))
+      : false;
+  };
+  let suppressClick = false;
+  let suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
+
   // ---- tool switching ---------------------------------------------------------
   function setTool(next: string) {
     if (!isLaserTool(next)) {
@@ -786,6 +892,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     tool = next;
     drawing = null;
     points.length = 0;
+    syncToolClass();
     syncToolbar();
     showHint(LASER_TOOLS[next].hint);
     // Screen capture runs only while the overlay is on; on() starts it otherwise.
@@ -815,10 +922,14 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
   };
   const onDown = (event: PointerEvent) => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || isToolboxUi(event.target)) {
       return;
     }
-    if (tool === "pen" || tool === "hl") {
+    if (isInkTool(tool)) {
+      // Prevent native text selection / link drag so pen & highlighter draw cleanly in WebKit/Chromium.
+      event.preventDefault();
+      suppressClick = true;
+      clearTimeout(suppressClickTimer);
       drawing = {
         kind: tool,
         width: inkWidth(tool, settings),
@@ -828,6 +939,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       redoStack.length = 0;
       return;
     }
+    suppressClick = false;
     ripples.push({ x: event.clientX, y: event.clientY, t: 0 });
     if (ripples.length > LASER_MAX_RIPPLES) {
       ripples.shift();
@@ -842,6 +954,28 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
     drawing = null;
     syncToolbar();
+    if (suppressClick) {
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = setTimeout(() => {
+        suppressClick = false;
+      }, 0);
+    }
+  };
+  const onSelectOrDrag = (event: Event) => {
+    if (active && isInkTool(tool) && !isToolboxUi(event.target)) {
+      event.preventDefault();
+    }
+  };
+  const onClickCapture = (event: MouseEvent) => {
+    if (!suppressClick) {
+      return;
+    }
+    suppressClick = false;
+    clearTimeout(suppressClickTimer);
+    if (!isToolboxUi(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -915,6 +1049,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     }
     active = true;
     root.classList.add(LASER_ON_CLASS);
+    syncToolClass();
     canvas = doc.createElement("canvas");
     canvas.id = LASER_CANVAS_ID;
     ctx = canvas.getContext("2d");
@@ -922,8 +1057,13 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     resize();
     win.addEventListener("resize", resize);
     win.addEventListener("pointermove", onMove, { passive: true });
-    win.addEventListener("pointerdown", onDown, { passive: true });
+    win.addEventListener("pointerdown", onDown, { passive: false });
     win.addEventListener("pointerup", onUp, { passive: true });
+    win.addEventListener("pointercancel", onUp, { passive: true });
+    win.addEventListener("blur", onUp);
+    win.addEventListener("selectstart", onSelectOrDrag);
+    win.addEventListener("dragstart", onSelectOrDrag);
+    win.addEventListener("click", onClickCapture, true);
     win.addEventListener("keydown", onKey);
     win.addEventListener("wheel", onWheel, { passive: false });
     root.addEventListener("pointerleave", onLeave);
@@ -941,17 +1081,24 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
       return;
     }
     active = false;
-    root.classList.remove(LASER_ON_CLASS);
+    root.classList.remove(LASER_ON_CLASS, LASER_INK_CLASS);
     win.cancelAnimationFrame(rafId);
     win.removeEventListener("resize", resize);
     win.removeEventListener("pointermove", onMove);
     win.removeEventListener("pointerdown", onDown);
     win.removeEventListener("pointerup", onUp);
+    win.removeEventListener("pointercancel", onUp);
+    win.removeEventListener("blur", onUp);
+    win.removeEventListener("selectstart", onSelectOrDrag);
+    win.removeEventListener("dragstart", onSelectOrDrag);
+    win.removeEventListener("click", onClickCapture, true);
     win.removeEventListener("keydown", onKey);
     win.removeEventListener("wheel", onWheel);
     root.removeEventListener("pointerleave", onLeave);
     stopMag();
     clearTimeout(toolbarHideTimer);
+    clearTimeout(suppressClickTimer);
+    suppressClick = false;
     canvas?.remove();
     canvas = null;
     ctx = null;
@@ -1051,6 +1198,7 @@ export function createLaserPointer(host: LaserPointerHost): LaserPointer {
     const anchor = Array.from(rail.children).find((child) =>
       [
         "laolao-browser-workspace-entry",
+        "pinkie-whiteboard-entry",
         "pinkie-party-entry",
         "pinkie-roundtable-entry",
         "pinkie-power-entry",

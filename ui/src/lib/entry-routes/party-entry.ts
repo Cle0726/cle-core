@@ -15,6 +15,7 @@ const WORKSPACE_RAIL_ORDER = [
   "pinkie-night-rail-entry",
   "pinkie-laser-rail-entry",
   "laolao-browser-workspace-entry",
+  "pinkie-whiteboard-entry",
   PARTY_ENTRY_ID,
   "pinkie-roundtable-entry",
   "pinkie-power-entry",

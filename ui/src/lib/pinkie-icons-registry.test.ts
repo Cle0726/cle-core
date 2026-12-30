@@ -50,6 +50,7 @@ const glyphs = {
     "path",
     'circle[cx="10.6"]',
   ],
+  whiteboard: ["rect", "path.pk-a", "path"],
 };
 
 describe("Pinkie icon registry", () => {
@@ -81,7 +82,7 @@ describe("Pinkie icon registry", () => {
       expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
       expect(svg.getAttribute("aria-hidden")).toBe("true");
 
-      const shapes = svg.querySelectorAll("ellipse, circle, path");
+      const shapes = svg.querySelectorAll("rect, ellipse, circle, path");
       expect(shapes).toHaveLength(parts.length);
       for (const [index, selector] of parts.entries()) {
         const shape = shapes.item(index);

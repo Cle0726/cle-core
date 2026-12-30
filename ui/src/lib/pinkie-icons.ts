@@ -63,6 +63,10 @@ const ICONS: Record<string, string> = {
     '<path d="M4.2 6.2h2.9"/><path d="M10.9 6.2h8.9" opacity=".55"/><circle cx="9" cy="6.2" r="1.9"/>' +
     '<path d="M4.2 12h8.6"/><path d="M17.6 12h2.2" opacity=".55"/><circle class="pk-f" cx="15.2" cy="12" r="2.35"/>' +
     '<path d="M4.2 17.8h4.5"/><path d="M12.5 17.8h7.3" opacity=".55"/><circle cx="10.6" cy="17.8" r="1.9"/>',
+  whiteboard:
+    '<rect x="3.5" y="4.5" width="17" height="13" rx="2"/>' +
+    '<path class="pk-a" d="M7.5 13.5c1.6-2.4 3-3.2 4.3-1.4 1.1 1.5 2.3 1.2 4.4-1.6"/>' +
+    '<path d="M9 20.5h6"/>',
 };
 
 export const PINKIE_ICON_NAMES: readonly string[] = Object.freeze(Object.keys(ICONS));

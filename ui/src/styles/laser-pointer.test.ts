@@ -60,4 +60,11 @@ describe("laser-pointer.css", () => {
     const block = rules.match(/#pinkie-laser-canvas[^{]*\{([^}]*)\}/);
     expect(block?.[1]).toMatch(/pointer-events:\s*none/);
   });
+
+  it("blocks text selection and iframe capture while drawing with pen or highlighter", () => {
+    expect(rules).toMatch(/html\.laolao-laser-on\.laolao-laser-ink[^{]*\{[^}]*user-select:\s*none/);
+    expect(rules).toMatch(
+      /html\.laolao-laser-on\.laolao-laser-ink[^{]*iframe\s*\{[^}]*pointer-events:\s*none/,
+    );
+  });
 });
