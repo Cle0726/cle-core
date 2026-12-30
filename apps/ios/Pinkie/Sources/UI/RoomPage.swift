@@ -82,8 +82,14 @@ struct RoomTitle: View {
     var body: some View {
         Button(action: self.onBack) {
             VStack(spacing: 1) {
-                Text(self.name).font(.headline).foregroundStyle(Glass.ink).lineLimit(1)
-                Text(self.state.map { "‹ 主对话 · \($0)" } ?? "‹ 主对话").font(.caption).foregroundStyle(Glass.inkSoft).lineLimit(1)
+                Text(self.name)
+                    .songLine(self.name, 18, .bold, relativeTo: .headline)
+                    .foregroundStyle(Glass.ink)
+                    .lineLimit(1)
+                Text(self.state.map { "‹ 主对话 · \($0)" } ?? "‹ 主对话")
+                    .font(.song(12, relativeTo: .caption))
+                    .foregroundStyle(Glass.inkSoft)
+                    .lineLimit(1)
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)

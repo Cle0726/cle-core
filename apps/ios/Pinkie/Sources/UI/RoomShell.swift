@@ -149,9 +149,17 @@ private struct RoomMenuRow: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: self.action) {
-            Text("菜单").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).padding(.horizontal, 14).contentShape(.rect)
+        VStack(spacing: 0) {
+            StitchLine()
+            Button(action: self.action) {
+                Text("菜单")
+                    .font(.song(15, .semibold, relativeTo: .body))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(Jelly(down: 0.97))
         }
-        .buttonStyle(Jelly(down: 0.97))
     }
 }

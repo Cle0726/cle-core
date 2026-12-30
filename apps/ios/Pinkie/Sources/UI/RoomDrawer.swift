@@ -56,7 +56,7 @@ struct RoomDrawerHost<Page: View, Drawer: View>: View {
             self.drawer
                 .frame(width: wide)
                 .frame(maxHeight: .infinity)
-                .background { Backdrop() }
+                .background { RoomLetterGround() }
                 // Comes a little slower than the page leaves, so it reads as lying underneath.
                 .offset(x: self.still ? 0 : -wide * 0.3 * (1 - shown))
                 .opacity(self.still ? shown : min(1, shown * 2))
@@ -101,14 +101,38 @@ struct RoomDrawer<Footer: View>: View {
     @ViewBuilder let footer: Footer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Pinkie").font(.title2.weight(.semibold)).foregroundStyle(Glass.ink).padding(.leading, 8).padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: Glass.Space.xs) {
+            RibbonTitle(cue: "panel", points: 36)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 4)
+                .padding(.bottom, Glass.Space.xs)
             RoomList(store: self.store, directMode: self.directMode, mainKey: self.mainKey, current: self.current, sessions: self.sessions,
                      problem: self.problem, onCreate: self.onCreate, onDelete: self.onDelete, onOpen: self.onOpen)
             self.footer
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Glass.Space.m)
         .padding(.vertical, 10)
         .foregroundStyle(Glass.ink)
+    }
+}
+
+/// The drawer's own paper: warm by day and deep plum by night, with the flowers barely showing.
+private struct RoomLetterGround: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let top = Glass.both(0xFFFAF3, 0x2B2030)
+        let bottom = Glass.both(0xFDF4E9, 0x221A26)
+        LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+            .overlay {
+                Image("pinkie_folio")
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(self.scheme == .dark ? 0.04 : 0.06)
+                    .clipped()
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 }

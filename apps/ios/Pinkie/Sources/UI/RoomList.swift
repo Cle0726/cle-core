@@ -42,10 +42,16 @@ struct RoomList: View {
 
     var body: some View {
         let main = phoneMain(self.mainKey)
-        VStack(alignment: .leading, spacing: 4) {
-            self.row(name: "主对话", selected: self.current == main) { self.onOpen(main) }
+        VStack(alignment: .leading, spacing: Glass.Space.s) {
+            self.mainSheet(selected: self.current == main) { self.onOpen(main) }
             if self.directMode {
-                Text("连上电脑后可用子聊天").font(.subheadline).foregroundStyle(Glass.inkSoft).padding(.horizontal, 12).padding(.vertical, 10)
+                Text("连上电脑后可用子聊天")
+                    .font(.song(14, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .letterPaper()
                 Spacer(minLength: 0)
             } else {
                 self.list
@@ -55,31 +61,68 @@ struct RoomList: View {
         .sensoryFeedback(.selection, trigger: self.picked)
     }
 
+    private func mainSheet(selected: Bool, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous)
+        return Button(action: action) {
+            HStack(spacing: Glass.Space.s) {
+                Text("主对话")
+                    .font(.song(19, .bold, relativeTo: .headline))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if selected {
+                    Circle().fill(Glass.accent).frame(width: 7, height: 7).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 14)
+            .background { shape.fill(Glass.paper).lift(.raised) }
+            .clipShape(shape)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Jelly(down: 0.97))
+        .accessibilityLabel(selected ? "主对话，正在看" : "主对话")
+    }
+
     @ViewBuilder private var list: some View {
         let live = roomRows(self.store.rooms, archived: false, query: self.query) { self.label($0) }
         let kept = roomRows(self.store.rooms, archived: true, query: self.query) { self.label($0) }
-        if !self.store.rooms.isEmpty || !self.query.isEmpty { RoomField(label: "搜索", text: self.$query).padding(.top, 4) }
+        RuleHead(text: "子聊天")
+        if !self.store.rooms.isEmpty || !self.query.isEmpty {
+            SearchLine(text: self.$query, hint: "搜索", label: "搜索")
+        }
         Problem(text: self.problem ?? self.doing.problem)
         ScrollView {
-            LazyVStack(spacing: 2) {
+            LazyVStack(spacing: Glass.Space.xs) {
                 ForEach(live) { self.entry($0) }
                 if self.store.support == .yes { self.add }
                 if !kept.isEmpty {
                     Button {
                         withAnimation(self.move) { self.folded.toggle() }
                     } label: {
-                        Text("已归档 · \(kept.count)" + (self.folded && self.query.isEmpty ? "  ›" : "  ⌄"))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Glass.inkSoft)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .contentShape(.rect)
+                        HStack(spacing: Glass.Space.s) {
+                            Text("已归档 · \(kept.count)" + (self.folded && self.query.isEmpty ? "  ›" : "  ⌄"))
+                                .font(.song(14, .bold, relativeTo: .subheadline))
+                                .foregroundStyle(Glass.inkSoft)
+                            Rectangle().fill(Glass.gold.opacity(0.45)).frame(height: 1).accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .padding(.top, Glass.Space.s)
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if !self.folded || !self.query.isEmpty { ForEach(kept) { self.entry($0) } }
+                    if !self.folded || !self.query.isEmpty {
+                        ForEach(kept) { self.entry($0).opacity(0.72) }
+                    }
                 }
-                if !self.query.isEmpty, live.isEmpty, kept.isEmpty { Text("没有找到").foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+                if !self.query.isEmpty, live.isEmpty, kept.isEmpty {
+                    Text("没有找到")
+                        .font(.song(14, .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(Glass.inkSoft)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 24)
+                }
             }
+            .padding(.bottom, Glass.Space.l)
             .animation(self.move, value: self.store.rooms)
         }
     }
@@ -88,13 +131,13 @@ struct RoomList: View {
     @ViewBuilder private var add: some View {
         if self.adding {
             let trimmed = self.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            VStack(spacing: 8) {
+            VStack(spacing: Glass.Space.m) {
                 RoomField(label: "名字", text: self.$title)
                     .focused(self.$typing)
                     .submitLabel(.done)
                     .onSubmit { self.create() }
                     .onChange(of: self.title) { _, value in if value.count > roomTitleMax { self.title = String(value.prefix(roomTitleMax)) } }
-                HStack(spacing: 8) {
+                HStack(spacing: Glass.Space.s) {
                     Button { withAnimation(self.move) { self.adding = false } } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
                     Button { self.create() } label: { PillFace(text: "创建", busy: self.doing.busy).frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill(working: self.doing.busy))
@@ -102,7 +145,10 @@ struct RoomList: View {
                 }
                 .disabled(self.doing.busy)
             }
-            .padding(.vertical, 8)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 12)
+            .letterPaper()
+            .padding(.vertical, 6)
             .onAppear { self.typing = true }
             .transition(.opacity)
         } else {
@@ -112,9 +158,16 @@ struct RoomList: View {
                 self.title = ""
                 withAnimation(self.move) { self.adding = true }
             } label: {
-                Text("＋ 新开子聊天").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).padding(.horizontal, 14).contentShape(.rect)
+                Text("＋ 新开子聊天")
+                    .font(.song(15, .semibold, relativeTo: .body))
+                    .foregroundStyle(Glass.ink)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .letterPaper()
+                    .contentShape(.rect)
             }
             .buttonStyle(Jelly(down: 0.97))
+            .padding(.top, 10)
             .transition(.opacity)
         }
     }
@@ -130,25 +183,37 @@ struct RoomList: View {
 
     @ViewBuilder private func entry(_ room: PinkieRoom) -> some View {
         let name = self.label(room)
+        let editing = self.edit?.key == room.key
         VStack(spacing: 0) {
-            self.row(name: name, selected: self.current == room.key, room: room, onLong: {
+            self.row(name: name, selected: self.current == room.key, room: room, inSlip: editing, onLong: {
                 self.picked += 1
                 self.doing.clear()
-                withAnimation(self.move) { self.edit = self.edit?.key == room.key ? nil : .choose(room.key) }
+                withAnimation(self.move) { self.edit = editing ? nil : .choose(room.key) }
             }) { self.onOpen(room.key) }
             if let edit = self.edit, edit.key == room.key {
                 self.editor(edit, room: room, title: name)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
                     .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
+            if !editing { StitchLine().opacity(0.65) }
         }
+        .background {
+            if editing {
+                RoundedRectangle(cornerRadius: Glass.Radius.paper, style: .continuous).fill(Glass.paper).lift(.resting)
+            }
+        }
+        .padding(.vertical, editing ? 4 : 0)
         .clipped()
     }
 
-    private func row(name: String, selected: Bool, room: PinkieRoom? = nil, onLong: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func row(name: String, selected: Bool, room: PinkieRoom? = nil, inSlip: Bool = false, onLong: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(name).fontWeight(selected || room?.unread == true ? .semibold : .regular).lineLimit(1)
+                Text(name)
+                    .songLine(name, 16, selected || room?.unread == true ? .bold : .semibold, relativeTo: .body)
+                    .foregroundStyle(Glass.ink)
+                    .lineLimit(1)
                 if room?.unread == true { Circle().fill(Glass.accent).frame(width: 8, height: 8) }
                 Spacer(minLength: 4)
                 if let room { Text(roomTime(room.updatedAt)).font(.caption2).foregroundStyle(Glass.inkSoft) }
@@ -158,7 +223,7 @@ struct RoomList: View {
                     if let state = room.stateLabel {
                         HStack(spacing: 5) {
                             StateDot(room: room)
-                            Text(state).font(.caption.weight(.medium)).foregroundStyle(room.failed ? Glass.danger : Glass.ink)
+                            Text(state).font(.caption.weight(.medium)).foregroundStyle(room.failed ? Glass.danger : Glass.accent)
                         }
                         .transition(.opacity)
                     }
@@ -166,10 +231,10 @@ struct RoomList: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .padding(.horizontal, inSlip ? 13 : 10)
         .padding(.vertical, 10)
-        .background(selected ? Glass.picked : .clear, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+        .background(selected && !inSlip ? Glass.paper : .clear, in: .rect(cornerRadius: Glass.Radius.paper, style: .continuous))
         .contentShape(.rect)
         .onTapGesture(perform: action)
         .onLongPressGesture { onLong?() }
@@ -253,18 +318,18 @@ private struct StateDot: View {
     }
 }
 
-/// A wash of ink instead of the card colour, so the wallpaper's own colour shows through day and night.
+/// Name written on a gold line, as on Android's NameLine.
 private struct RoomField: View {
     let label: String
     @Binding var text: String
 
     var body: some View {
-        let shape = Capsule()
         TextField(self.label, text: self.$text)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
-            .background(shape.fill(Glass.ink.opacity(0.06)))
-            .overlay(shape.strokeBorder(Glass.edge, lineWidth: 1))
+            .font(.song(17, .bold, relativeTo: .headline))
+            .foregroundStyle(Glass.ink)
+            .tint(Glass.accent)
+            .frame(minHeight: 40)
+            .overlay(alignment: .bottom) { Rectangle().fill(Glass.gold).frame(height: 1.5) }
             .accessibilityLabel(self.label)
     }
 }
