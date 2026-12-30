@@ -579,7 +579,14 @@ func profileMonogram(_ username: String?) -> String {
     (username ?? "").trimmingCharacters(in: .whitespacesAndNewlines).first?.uppercased() ?? "P"
 }
 
+// The cloud service authenticates the user itself. This link carries no credentials.
+func cloudWorkspaceURL(_ plan: String?) -> URL? {
+    guard plan == "dev" || plan == "max" else { return nil }
+    return URL(string: "https://api.cle0726.cv/cloud/")
+}
+
 private struct MenuSheet: View {
+    @Environment(\.openURL) private var openCloud
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var profile = false
     @State private var confirmExit = false
@@ -685,6 +692,10 @@ private struct MenuSheet: View {
             }
             .cell()
             VStack(spacing: 0) {
+                if let workspace = cloudWorkspaceURL(self.model.membership?.plan) {
+                    Row(title: "云端对话 · 电脑离线也能继续", grouped: true) { self.openCloud(workspace) }
+                    RowDivider()
+                }
                 Row(title: "手机记忆", grouped: true, action: self.onMemory)
                 if !self.profile {
                     RowDivider()
