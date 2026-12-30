@@ -17,6 +17,7 @@ struct DirectChatPane: View {
     @State private var reading = false
     @State private var folded = false
     @State private var scrolling = false
+    @State private var lastStreamScroll = Date.distantPast
     @FocusState private var composing: Bool
 
     /// Counts messages that went, so each one is felt.
@@ -28,6 +29,11 @@ struct DirectChatPane: View {
     private static var end: String { "direct-end" }
     private var busy: Bool { self.direct.sending }
     private var isEmpty: Bool { self.direct.messages.isEmpty && !self.busy && self.direct.streamingText?.isEmpty != false }
+
+    private func dismissInput() {
+        self.composing = false
+        dismissPinkieKeyboard()
+    }
 
     var body: some View {
         Group {
@@ -71,6 +77,7 @@ struct DirectChatPane: View {
                     folded: self.$folded,
                     touch: self.touch,
                     ongoing: self.busy,
+                    keyboardUp: self.composing,
                     onSchedule: self.onSchedule) {
                     self.composer
                 }
@@ -80,7 +87,19 @@ struct DirectChatPane: View {
             .animation(
                 self.still ? Motion.fade : Motion.travel,
                 value: "\(self.attachNote ?? self.direct.error ?? "")|\((self.member?.usedPercent ?? 0) >= 80)")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { next in
+                if !self.scrolling, abs(self.covering - next) >= 2 { self.covering = next }
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button { self.dismissInput() } label: {
+                    Label("收起键盘", systemImage: "keyboard.chevron.compact.down")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.medium))
+                }
+            }
         }
         .flightOverlay(self.flights)
         .onChange(of: self.direct.messages.count) {
@@ -89,23 +108,32 @@ struct DirectChatPane: View {
     }
 
     private var emptyStage: some View {
-        VStack(spacing: 14) {
-            Text("不用连电脑，现在就能直接和碧琪聊天")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Glass.ink)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 8) {
-                if self.timetable.courses.isEmpty {
-                    self.chip("导入课表", action: self.onSchedule)
-                } else {
-                    self.chip("今天有什么课？") { self.send("今天和明天有什么课？") }
+        ScrollView {
+            VStack(spacing: 14) {
+                Text("不用连电脑，现在就能直接和碧琪聊天")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Glass.ink)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    if self.timetable.courses.isEmpty {
+                        self.chip("导入课表", action: self.onSchedule)
+                    } else {
+                        self.chip("今天有什么课？") { self.send("今天和明天有什么课？") }
+                    }
+                    self.chip("理一下今天待办") { self.send("帮我理一下今天的待办计划吧") }
+                    self.chip("连接电脑", action: self.onComputers)
                 }
-                self.chip("理一下今天待办") { self.send("帮我理一下今天的待办计划吧") }
-                self.chip("连接电脑", action: self.onComputers)
             }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always)
+        .contentShape(.rect)
+        .onTapGesture {
+            if self.composing { self.dismissInput() }
+        }
     }
 
     private func chip(_ label: String, action: @escaping () -> Void) -> some View {
@@ -147,11 +175,23 @@ struct DirectChatPane: View {
             .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
             .contentMargins(.top, self.underBar, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.always)
+            .simultaneousGesture(TapGesture().onEnded {
+                if self.composing { self.dismissInput() }
+            })
             .onChange(of: self.direct.messages.count) {
-                if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
+                if !self.reading && !self.scrolling {
+                    self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
             }
             .onChange(of: self.direct.streamingText?.count) {
-                if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) }
+                guard !self.reading, !self.scrolling else { return }
+                let now = Date()
+                if now.timeIntervalSince(self.lastStreamScroll) >= 0.12 {
+                    self.lastStreamScroll = now
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
             }
             .onScrollPhaseChange { _, phase in
                 let nextScrolling = phase == .interacting || phase == .decelerating
@@ -201,7 +241,7 @@ struct DirectChatPane: View {
                 .focused(self.$composing)
                 .lineLimit(1...6)
                 .padding(.vertical, 12)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.field = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.field = $0 }
                 .onChange(of: self.input) {
                     if self.attachNote != nil { self.attachNote = nil }
                 }
@@ -216,7 +256,7 @@ struct DirectChatPane: View {
         }
         .padding(5)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.shell = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.shell = $0 }
     }
 
     private func send(_ text: String) {

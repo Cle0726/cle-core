@@ -207,9 +207,34 @@ struct TimetableImportTests {
         watch.rememberSignedInSite(site)
         #expect(memory.last == site)
 
+        // Search engine pages must never overwrite the remembered school login site.
+        watch.rememberSignedInSite(LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://cn.bing.com/search?q=school", page: "https://cn.bing.com/search?q=school"))
+        #expect(memory.last == site)
+
         let proposed = Timetable(courses: [Course(id: "c1", name: "高等数学", day: 1, from: 1, to: 2, weeks: [1, 2])])
         await watch.consider(store.timetable, "fp-initial", proposed)
         #expect(store.timetable.courses.map(\.name) == ["高等数学"])
         #expect(watch.changed == false)
+    }
+
+    @Test func browserInputResolvesSearchKeywordsAndDetectsSearchEngines() {
+        let search = SchoolSite.resolveInput("清华大学教务")
+        #expect(search?.url.host == "cn.bing.com")
+        #expect(search?.url.path == "/search")
+        #expect(search?.assumedHTTPS == false)
+
+        let direct = SchoolSite.resolveInput("jwxt.demo.edu.cn/login")
+        #expect(direct?.url.absoluteString == "https://jwxt.demo.edu.cn/login")
+        #expect(direct?.assumedHTTPS == true)
+
+        let local = SchoolSite.resolveInput("localhost:28765/other/")
+        #expect(local?.url.absoluteString == "http://localhost:28765/other/")
+        #expect(local?.assumedHTTPS == false)
+
+        #expect(SchoolSite.resolveInput("   ") == nil)
+        #expect(SchoolSite.isSearchEngine("https://cn.bing.com/search?q=test"))
+        #expect(SchoolSite.isSearchEngine("https://m.baidu.com/s?word=test"))
+        #expect(!SchoolSite.isSearchEngine("https://jwxt.demo.edu.cn/login"))
+        #expect(!SchoolSite.isSearchEngine("http://127.0.0.1:28765/other/"))
     }
 }

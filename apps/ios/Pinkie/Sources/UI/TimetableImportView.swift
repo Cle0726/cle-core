@@ -127,6 +127,7 @@ struct SchoolSiteView: View {
     @State private var signedIn = false
     @State private var scanning = false
     @State private var trouble: String?
+    @State private var addressText = ""
     @FocusState private var editingAddress: Bool
 
     init(store: TimetableStore, watch: SchoolWatch, school: School, adapter: SchoolAdapter, initialURL: String? = nil, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
@@ -145,7 +146,17 @@ struct SchoolSiteView: View {
 
     private func navigateAddress() {
         self.editingAddress = false
-        self.site.go(self.site.address)
+        let target = self.addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return }
+        self.site.go(target)
+        self.addressText = self.site.address
+    }
+
+    private var rememberedEntrance: String {
+        if !self.site.entrance.isEmpty, !SchoolSite.isSearchEngine(self.site.entrance) {
+            return self.site.entrance
+        }
+        return self.site.address
     }
 
     private func syncMatchedSchool(for address: String) {
@@ -166,13 +177,13 @@ struct SchoolSiteView: View {
             HStack(spacing: 8) {
                 RoundButton(icon: "chevron.left", label: "返回", action: self.onBack)
                 HStack(spacing: 6) {
-                    TextField("教务网址", text: self.$site.address)
+                    TextField("搜索或输入学校网址", text: self.$addressText)
                         .focused(self.$editingAddress)
                         .keyboardType(.URL).submitLabel(.go).autocorrectionDisabled().textInputAutocapitalization(.never)
                         .onSubmit { self.navigateAddress() }
                         .accessibilityLabel("教务网址")
-                    if !self.site.address.isEmpty {
-                        Button { self.site.address = "" } label: {
+                    if !self.addressText.isEmpty {
+                        Button { self.addressText = "" } label: {
                             PocketGlyph("xmark", 15).foregroundStyle(Glass.inkSoft).frame(width: 24, height: 24).contentShape(.rect)
                         }
                         .buttonStyle(.plain)
@@ -186,7 +197,7 @@ struct SchoolSiteView: View {
                     }
                 }
                 .padding(.leading, 16)
-                .padding(.trailing, self.site.address.isEmpty ? 16 : 8)
+                .padding(.trailing, self.addressText.isEmpty ? 16 : 8)
                 .padding(.vertical, 12)
                 .background(Glass.cell, in: .rect(cornerRadius: 24, style: .continuous))
                 RoundButton(icon: self.site.desktop ? "iphone" : "desktopcomputer", label: self.site.desktop ? "手机版网页" : "电脑版网页") { self.site.switchPages() }
@@ -220,7 +231,33 @@ struct SchoolSiteView: View {
             }
             SiteView(site: self.site)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay { if self.site.unreachable { Glass.base } }
+                .overlay {
+                    if self.site.unreachable {
+                        Glass.base
+                    } else if self.site.address.isEmpty, !self.site.loading {
+                        VStack(spacing: 14) {
+                            Image(systemName: "globe").font(.system(size: 32, weight: .regular)).foregroundStyle(Glass.accent)
+                            Text("输入学校网址，或直接搜学校名称")
+                                .font(.headline)
+                                .foregroundStyle(Glass.ink)
+                            Text("登录任意学校平台后，碧琪会自动保存登录记录并定时更新课表。")
+                                .font(.subheadline)
+                                .foregroundStyle(Glass.inkSoft)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                self.editingAddress = false
+                                self.site.go(SchoolSite.defaultSearchHome)
+                                self.addressText = self.site.address
+                            } label: {
+                                Text("去网页搜索学校").padding(.horizontal, 20)
+                            }
+                            .buttonStyle(MainPill())
+                        }
+                        .padding(28)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Glass.base)
+                    }
+                }
                 .overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
                 Text(self.line).font(.subheadline).foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red).lineLimit(2)
@@ -259,10 +296,17 @@ struct SchoolSiteView: View {
                 case "form":
                     self.signedIn = false
                     self.scanning = false
+                    self.site.recordSchoolEntrance(self.site.address)
                 case "qr":
                     self.signedIn = false
                     self.scanning = true
+                    self.site.recordSchoolEntrance(self.site.address)
                 case "clear":
+                    if SchoolSite.isSearchEngine(self.site.address) {
+                        self.signedIn = false
+                        self.scanning = false
+                        return
+                    }
                     self.signedIn = true
                     self.scanning = false
                     self.trouble = nil
@@ -270,7 +314,7 @@ struct SchoolSiteView: View {
                     self.watch.rememberSignedInSite(LastSchool(
                         id: self.activeSchool.id,
                         script: self.activeAdapter.script,
-                        address: self.site.entrance,
+                        address: self.rememberedEntrance,
                         page: self.site.address,
                         desktop: self.site.desktop,
                         answers: self.importing.answers))
@@ -287,10 +331,12 @@ struct SchoolSiteView: View {
                 start = self.adapter.readsByModel && !last.page.isEmpty ? last.page : last.address
             }
             self.site.address = start
+            self.addressText = start
             self.syncMatchedSchool(for: start)
             self.site.go(start)
         }
         .onChange(of: self.site.address) { _, next in
+            if !self.editingAddress { self.addressText = next }
             self.syncMatchedSchool(for: next)
         }
         .onDisappear {
@@ -301,7 +347,7 @@ struct SchoolSiteView: View {
         }
         .onChange(of: self.importing.needsSetup) { _, needsSetup in
             guard let needsSetup else { return }
-            let school = LastSchool(id: self.activeSchool.id, script: self.activeAdapter.script, address: self.site.entrance, page: self.site.address, desktop: self.site.desktop, answers: self.importing.answers)
+            let school = LastSchool(id: self.activeSchool.id, script: self.activeAdapter.script, address: self.rememberedEntrance, page: self.site.address, desktop: self.site.desktop, answers: self.importing.answers)
             self.watch.begin(school, notices: self.importing.notices, table: self.importing.table)
             self.onDone(needsSetup)
         }
@@ -328,6 +374,8 @@ struct SchoolSiteView: View {
         if let trouble = self.importing.trouble { return trouble }
         // Saved, and about to leave this page: nothing left to read or to press.
         if self.importing.needsSetup != nil { return "已导入" }
+        if SchoolSite.isSearchEngine(self.site.address) { return "找到你的学校教务入口并登录，碧琪会自动记住登录并定时更新" }
+        if self.site.address.isEmpty, !self.site.loading { return "输入学校网址或搜学校名，登录后自动保存并定时更新" }
         if self.signedIn { return self.importing.message ?? "正在读取课表…" }
         return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
     }

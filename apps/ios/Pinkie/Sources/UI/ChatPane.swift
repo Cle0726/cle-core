@@ -39,6 +39,7 @@ struct ChatPane: View {
     @State private var returning: Double?
     @State private var folded = false
     @State private var scrolling = false
+    @State private var lastStreamScroll = Date.distantPast
     @FocusState private var composing: Bool
 
     @Environment(\.accessibilityReduceMotion) private var still
@@ -56,6 +57,11 @@ struct ChatPane: View {
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
+    private func dismissInput() {
+        self.composing = false
+        dismissPinkieKeyboard()
+    }
+
     /// A fresh side chat. Its first line is not offered over something already typed.
     private func opening(_ room: PinkieRoom) -> some View {
         let clear = self.chat.input.isEmpty && self.chat.attachments.isEmpty
@@ -67,7 +73,12 @@ struct ChatPane: View {
             RoomEmpty(room: room, onOpener: clear ? send : nil)
         }
         .contentMargins(.top, self.underBar, for: .scrollContent)
-        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always)
+        .contentShape(.rect)
+        .simultaneousGesture(TapGesture().onEnded {
+            if self.composing { self.dismissInput() }
+        })
     }
 
     var body: some View {
@@ -76,12 +87,21 @@ struct ChatPane: View {
                 if let room = self.side {
                     self.opening(room)
                 } else {
-                    Button(action: self.onChats) {
-                        Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
-                            .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                    ScrollView {
+                        Button(action: self.onChats) {
+                            Label("查看历史会话", image: "Pocket-bubble.left.and.bubble.right")
+                                .font(.subheadline).padding(.horizontal, 18).frame(height: 46).glass(.capsule)
+                        }
+                        .buttonStyle(Jelly())
+                        .frame(maxWidth: .infinity)
+                        .containerRelativeFrame(.vertical)
                     }
-                    .buttonStyle(Jelly())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollBounceBehavior(.always)
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        if self.composing { self.dismissInput() }
+                    }
                 }
             } else {
                 self.thread
@@ -110,7 +130,7 @@ struct ChatPane: View {
                 } else if let card = self.cards.waiting.first {
                     CardPreview(cards: self.cards, card: card) { self.onOpen(card) }.id(card.id).arrives(still: self.still).onPage(.chat)
                 }
-                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, onSchedule: self.onSchedule) {
+                RibbonDock(folded: self.$folded, touch: self.touch, ongoing: self.chat.pendingRunCount > 0 || !self.cards.waiting.isEmpty || !self.cards.commands.isEmpty, keyboardUp: self.composing, onSchedule: self.onSchedule) {
                     Composer(chat: self.chat, memory: self.memory, flights: self.flights, refusal: self.$refusal, composing: self.$composing)
                 }
             }
@@ -118,7 +138,19 @@ struct ChatPane: View {
             .padding(.bottom, 8)
             // Whatever comes or goes here moves its neighbours instead of jumping them.
             .animation(self.still ? Motion.fade : Motion.travel, value: self.standing)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.covering = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { next in
+                if !self.scrolling, abs(self.covering - next) >= 2 { self.covering = next }
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button { self.dismissInput() } label: {
+                    Label("收起键盘", systemImage: "keyboard.chevron.compact.down")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.medium))
+                }
+            }
         }
         .flightOverlay(self.flights)
         // Outside the thread: the first message of a new conversation brings the thread with it.
@@ -222,9 +254,26 @@ struct ChatPane: View {
         }
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
-        .onChange(of: self.rows.count) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
-        .onChange(of: self.chat.pendingRunCount) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
-        .onChange(of: self.chat.streamingAssistantText) { if !self.reading && !self.scrolling { page.scrollTo(Self.end, anchor: .bottom) } }
+        .onChange(of: self.rows.count) {
+            if !self.reading && !self.scrolling {
+                self.lastStreamScroll = Date()
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+        .onChange(of: self.chat.pendingRunCount) {
+            if !self.reading && !self.scrolling {
+                self.lastStreamScroll = Date()
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+        .onChange(of: self.chat.streamingAssistantText) {
+            guard !self.reading, !self.scrolling else { return }
+            let now = Date()
+            if now.timeIntervalSince(self.lastStreamScroll) >= 0.12 {
+                self.lastStreamScroll = now
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
         .onScrollPhaseChange { _, phase in
             let nextScrolling = phase == .interacting || phase == .decelerating
             if self.scrolling != nextScrolling { self.scrolling = nextScrolling }
@@ -270,6 +319,10 @@ struct ChatPane: View {
         .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
         .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always)
+        .simultaneousGesture(TapGesture().onEnded {
+            if self.composing { self.dismissInput() }
+        })
         .overlay {
             if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
                 HistoryStage().transition(.opacity).allowsHitTesting(false)
@@ -648,13 +701,13 @@ private struct Composer: View {
                 .accessibilityLabel("加图片或文件")
                 .disabled(self.preparing)
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).focused(self.composing).lineLimit(1...6).padding(.vertical, 12)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.field = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.field = $0 }
                 SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.send() } }
             }
         }
         .padding(5)
         .glass(.rect(cornerRadius: Glass.Radius.card, style: .continuous))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { self.flights.shell = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.shell = $0 }
         .overlay(RoundedRectangle(cornerRadius: Glass.Radius.card, style: .continuous).strokeBorder(Glass.accent.opacity(self.lit ? 1 : 0), lineWidth: 2).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.25), value: self.lit)
         .photosPicker(isPresented: self.$choosingPictures, selection: self.$picked, maxSelectionCount: FileLimit.picked, matching: .images)

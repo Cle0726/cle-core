@@ -297,8 +297,16 @@ final class PinkieE2EWebSocketSession: WebSocketSessioning, @unchecked Sendable 
     private let session: URLSession
     private let vault: PinkieVault
 
-    init(session: URLSession = .shared, vault: PinkieVault = .init()) {
-        self.session = session
+    private static func defaultSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 300
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    init(session: URLSession? = nil, vault: PinkieVault = .init()) {
+        self.session = session ?? Self.defaultSession()
         self.vault = vault
     }
 

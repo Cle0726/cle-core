@@ -40,9 +40,8 @@ final class SendFlights {
     }
 
     fileprivate func land(at target: CGRect, row: String) {
-        guard self.flight?.row == row, !target.isEmpty else { return }
+        guard self.flight?.row == row, !target.isEmpty, self.flight?.started == false, let id = self.flight?.id else { return }
         self.flight?.target = target
-        guard self.flight?.started == false, let id = self.flight?.id else { return }
         self.flight?.started = true
         Task { @MainActor in
             // The list scrolls to its end first.
@@ -74,18 +73,36 @@ extension View {
 private struct FlightTarget: ViewModifier {
     let flights: SendFlights
     let row: String
-    @State private var place = CGRect.zero
 
     func body(content: Content) -> some View {
+        let held = self.flights.holds(self.row)
         content
-            .opacity(self.flights.holds(self.row) ? 0 : 1)
+            .opacity(held ? 0 : 1)
+            .background {
+                // Only attach global geometry observation during an active send flight so scrolling
+                // and keyboard motion never trigger per-bubble layout feedback loops.
+                if self.flights.flying {
+                    FlightMeasure(flights: self.flights, row: self.row, held: held)
+                }
+            }
+    }
+}
+
+private struct FlightMeasure: View {
+    let flights: SendFlights
+    let row: String
+    let held: Bool
+    @State private var place = CGRect.zero
+
+    var body: some View {
+        Color.clear
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 self.place = frame
-                self.flights.land(at: frame, row: self.row)
+                if self.held { self.flights.land(at: frame, row: self.row) }
             }
             // The row may have been measured before it was claimed.
-            .onChange(of: self.flights.holds(self.row)) { _, mine in
-                if mine { self.flights.land(at: self.place, row: self.row) }
+            .onChange(of: self.held, initial: true) { _, mine in
+                if mine, !self.place.isEmpty { self.flights.land(at: self.place, row: self.row) }
             }
     }
 }

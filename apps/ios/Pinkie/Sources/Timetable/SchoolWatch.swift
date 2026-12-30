@@ -119,7 +119,9 @@ final class SchoolWatch {
     /// Records a school platform immediately after the user signs in, so scheduled background updates
     /// still know where to revisit even if the user closes the browser before the first import finishes.
     func rememberSignedInSite(_ school: LastSchool) {
-        guard self.memory.keep, school.address.hasPrefix("http") else { return }
+        guard self.memory.keep, school.address.hasPrefix("http"),
+              !SchoolSite.isSearchEngine(school.address),
+              (school.page.isEmpty || !SchoolSite.isSearchEngine(school.page)) else { return }
         if self.memory.last != school {
             self.memory.last = school
         }
@@ -136,9 +138,9 @@ final class SchoolWatch {
     }
 
     /// `seconds` is what the system leaves us; a visit cut short changes nothing.
-    func check(within seconds: Double = 90) async {
+    func check(within seconds: Double = 90, force: Bool = false) async {
         guard let last = self.memory.last, !self.checking else { return await self.planWeek() }
-        if let at = self.checkedAt, Date().timeIntervalSince(at) < Self.fresh { return await self.planWeek() }
+        if !force, let at = self.checkedAt, Date().timeIntervalSince(at) < Self.fresh { return await self.planWeek() }
         self.checking = true
         defer { self.checking = false }
         let old = self.store.timetable
