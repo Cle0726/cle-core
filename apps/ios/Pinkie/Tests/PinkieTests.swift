@@ -220,8 +220,26 @@ struct AccountTests {
         #expect(member.name == "免费" && member.usedPercent == 37 && member.expiresAt == nil)
         #expect(member.plans.first?.models == ["Hy4 Flash"])
         #expect(member.gifts == nil)
+        #expect(member.payment.isEmpty)
         #expect(FakeWeb.calls[0].headers["X-Pinkie-Link"] == "link")
         await #expect(throws: PinkieProblem(text: "兑换码不对，请检查后再试。")) { try await api.redeem(self.session, code: "no") }
+    }
+
+    @Test func paymentKeepsOnlyFourNamedRasterCodes() throws {
+        let json = """
+        {"plan":"free","name":"免费","plans":[],"used_percent":0,"payment":[
+          null,42,{"name":"无图"},{"name":1,"qr":"data:image/png;base64,YWJj"},
+          {"name":" ","qr":"data:image/png;base64,YWJj"},{"name":"外链","qr":"https://example.org/a.png"},
+          {"name":"脚本","qr":"javascript:alert(1)"},{"name":"矢量","qr":"data:image/svg+xml;base64,YWJj"},
+          {"name":"坏图","qr":"data:image/png;base64,?!"},{"name":" 微信 ","qr":"data:image/png;base64,QUJDRA==","account":"private","note":"secret"},
+          {"name":"支付宝","qr":"data:image/jpeg;base64,YWJj"},{"name":"其他","qr":"data:image/webp;base64,YWJj"},
+          {"name":"第四","qr":"data:image/png;base64,YWJj"},{"name":"第五","qr":"data:image/png;base64,YWJj"}]}
+        """
+        let member = try JSONDecoder().decode(PinkieMembership.self, from: Data(json.utf8))
+        #expect(member.payment.map(\.name) == ["微信", "支付宝", "其他", "第四"])
+        #expect(member.payment.first?.qr == "data:image/png;base64,QUJDRA==")
+        let encoded = try JSONEncoder().encode(member.payment)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("private"))
     }
 
     @Test func giftDeliveryAndVerifiedReset() async throws {
