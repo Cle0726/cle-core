@@ -1027,3 +1027,31 @@ it("remeasures the real engine anchor and yields to a replacement legacy owner",
     root.classList.remove("pk-run-on");
   }
 });
+
+it("leaves active session polling to a complete desktop owner, keeping explicit reads and other panes", async () => {
+  const request = vi.fn(async () => ({ active: true }));
+  let active = true;
+  vi.stubGlobal("__pinkieRunStatus", {
+    state: {},
+    describe: vi.fn(),
+    layoutFor: vi.fn(),
+    refresh: vi.fn(),
+    render: vi.fn(),
+    verifyAlive: vi.fn(),
+  });
+  const runtime = createRunStatusRuntime({ request, onChange: () => {}, isActive: () => active });
+  try {
+    await runtime.selectSession("agent:main:one");
+    expect(request).not.toHaveBeenCalled();
+    await runtime.refresh();
+    expect(request).toHaveBeenCalledTimes(2);
+    runtime.tick(Date.now() + 4000);
+    expect(request).toHaveBeenCalledTimes(2);
+    active = false;
+    await runtime.selectSession("agent:main:two");
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    runtime.dispose();
+    vi.unstubAllGlobals();
+  }
+});

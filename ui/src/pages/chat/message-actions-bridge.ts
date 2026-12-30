@@ -35,6 +35,15 @@ import {
 } from "./message-actions-helpers.ts";
 
 export const MESSAGE_ACTIONS_KEY = "__pinkieMessageActions";
+
+// Only stand down for the exact pane whose controls the desktop script
+// decorates. Other panes and standalone clients still need their own reads.
+export function desktopOwnsMessageMetadata(pane: Element): boolean {
+  const bridge = (globalThis as Record<string, unknown>)[MESSAGE_ACTIONS_KEY] as
+    | { ownsMetadata?: (pane: Element) => boolean }
+    | undefined;
+  return typeof bridge?.ownsMetadata === "function" && bridge.ownsMetadata(pane) === true;
+}
 const PANE_SELECTOR = "openclaw-chat-pane";
 const MOTION_KEY = "__pinkieMotion";
 

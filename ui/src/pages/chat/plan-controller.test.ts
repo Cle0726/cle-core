@@ -196,3 +196,26 @@ describe("createPlanController", () => {
     expect(controller.getPlan()).not.toBeNull();
   });
 });
+
+it("shares only a fresh plan for the exact selected session and clears it on switch", async () => {
+  let key = "agent:main:one";
+  const { controller, plan } = makeHarness({ getSessionKey: () => key });
+  const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    expect(controller.recentPlan(key)).toBeUndefined();
+    const loading = controller.refresh();
+    expect(controller.recentPlan(key)).toBeUndefined();
+    await loading;
+    expect(controller.recentPlan(key)).toEqual(plan);
+    expect(controller.recentPlan("agent:main:two")).toBeUndefined();
+    now.mockReturnValue(2500);
+    expect(controller.recentPlan(key)).toBeUndefined();
+    await controller.refresh();
+    key = "agent:main:two";
+    controller.handleSessionChange(key);
+    expect(controller.recentPlan(key)).toBeUndefined();
+  } finally {
+    now.mockRestore();
+    controller.dispose();
+  }
+});

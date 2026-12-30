@@ -52,6 +52,9 @@ function object(value: unknown): Record<string, unknown> {
 
 export function createRunStatusRuntime(options: Options) {
   const source = createRunStatusSource(options.request);
+  // The desktop owner already polls the active session and loads its plan.
+  // Explicit refreshes and disconnect recovery must still get fresh evidence.
+  const desktopOwnsStatus = () => options.isActive?.() && hasForeignRunStatusPresentation();
   const entries = new Map<string, Entry>();
   let key = "";
   let online = true;
@@ -458,7 +461,7 @@ export function createRunStatusRuntime(options: Options) {
       options.onChange();
       if (carried?.key === key && online) {
         await recover(carried);
-      } else {
+      } else if (!desktopOwnsStatus()) {
         await refresh();
       }
     },
@@ -525,6 +528,9 @@ export function createRunStatusRuntime(options: Options) {
       options.onChange();
     },
     tick(now = Date.now()) {
+      if (desktopOwnsStatus()) {
+        return;
+      }
       const value = entry();
       const active = value.live.active || currentStatus(value, now)?.active;
       if (online && active && now - lastRefresh >= 3000) {

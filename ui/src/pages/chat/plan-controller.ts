@@ -40,6 +40,7 @@ export interface PlanControllerOptions {
 export interface PlanController {
   refresh: () => Promise<void>;
   getPlan: () => PlanData | null;
+  recentPlan: (key: string) => PlanData | null | undefined;
   handleGatewayEvent: (payload: unknown) => void;
   handleSessionChange: (sessionKey: string) => void;
   isLegacyActive: () => boolean;
@@ -84,6 +85,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   let disposed = false;
   let currentKey = options.getSessionKey();
   let plan: PlanData | null = null;
+  let fetchedAt: number | undefined;
   let pending: symbol | null = null;
   // A plan_update starts and finishes within one fetch: without a second pass
   // the card would keep showing the plan from before the step was ticked.
@@ -99,6 +101,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     }
     const request = Symbol();
     pending = request;
+    fetchedAt = undefined;
     again = false;
     try {
       const result = await options.request<{ plan?: PlanData } | null>("pinkie.plan.get", {
@@ -113,6 +116,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
         isHostConnected()
       ) {
         plan = result?.plan ?? null;
+        fetchedAt = Date.now();
         options.onChange?.(plan);
       }
     } catch {
@@ -151,6 +155,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
       return;
     }
     currentKey = sessionKey;
+    fetchedAt = undefined;
     plan = null;
     pending = null;
     again = false;
@@ -162,6 +167,23 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   return {
     refresh,
     getPlan: () => plan,
+    // One session-selection poll follows the card read by up to a second.
+    // null is a successful empty plan; undefined means the caller must read.
+    recentPlan(key) {
+      if (
+        disposed ||
+        pending ||
+        fetchedAt === undefined ||
+        !options.isConnected() ||
+        !isHostConnected() ||
+        key !== currentKey ||
+        key !== options.getSessionKey()
+      ) {
+        return undefined;
+      }
+      const age = Date.now() - fetchedAt;
+      return age >= 0 && age < 1500 ? plan : undefined;
+    },
     handleGatewayEvent,
     handleSessionChange,
     isLegacyActive: legacyActive,
