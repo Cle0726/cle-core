@@ -359,14 +359,15 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   };
 
   const flyAwayImpl = () => {
-    if (off()) {
-      return;
-    }
     const ta = deps.doc.querySelector<HTMLTextAreaElement>(
       ".agent-chat__composer-combobox textarea",
     );
     const text = ta?.value.trim();
     if (!ta || !text) {
+      return;
+    }
+    lastSendAt = deps.now();
+    if (off()) {
       return;
     }
     const r = ta.getBoundingClientRect();
@@ -383,7 +384,6 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
       padding: cs.padding,
     });
     deps.doc.body.append(ghost);
-    lastSendAt = deps.now();
     energyState.energy = ENERGY_ON_SEND;
     kickEnergy();
     trackEffect(
@@ -404,15 +404,6 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     );
   };
 
-  const markSend = () => {
-    const ta = deps.doc.querySelector<HTMLTextAreaElement>(
-      ".agent-chat__composer-combobox textarea",
-    );
-    if (ta?.value.trim()) {
-      lastSendAt = deps.now();
-    }
-  };
-
   const onKeydown = (event: KeyboardEvent) => {
     if (
       event.key !== "Enter" ||
@@ -426,7 +417,6 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
     }
     const target = event.target as HTMLElement | null;
     if (target?.closest?.(".agent-chat__composer-combobox textarea")) {
-      markSend();
       flyAwayImpl();
     }
   };
@@ -434,7 +424,6 @@ export function createImmersion(deps: ImmersionDeps): Immersion {
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as HTMLElement | null;
     if (target?.closest?.(".agent-chat__input .chat-send-btn:not(.chat-send-btn--stop)")) {
-      markSend();
       flyAwayImpl();
     }
   };
