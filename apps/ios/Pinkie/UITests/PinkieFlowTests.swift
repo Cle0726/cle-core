@@ -251,7 +251,11 @@ final class PinkieFlowTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         self.shot("t2-new")
         self.write("Math homework", day: "今天")
-        for (title, day) in [("Pay dorm fee", "明天"), ("Physics lab report with all raw data tables and the error analysis part", "明天"), ("Club signup form", "明天"), ("Return library book", nil)] {
+        let others: [(String, String?)] = [
+            ("Pay dorm fee", "明天"), ("Physics lab report with all raw data tables and the error analysis part", "明天"),
+            ("Club signup form", "明天"), ("Return library book", nil),
+        ]
+        for (title, day) in others {
             self.tapWhenThere("记一件")
             self.write(title, day: day)
         }
