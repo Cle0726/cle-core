@@ -56,21 +56,17 @@ struct ChatPane: View {
     /// A new line comes up from below.
     private var rise: AnyTransition { self.still ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
-    /// Its name, and a first line that is sent as it reads. Not offered over something already typed.
+    /// A fresh side chat. Its first line is not offered over something already typed.
     private func opening(_ room: PinkieRoom) -> some View {
-        let opener = "帮我理一下下一步"
-        return VStack(spacing: 16) {
-            Text(room.title).font(.title2.weight(.semibold)).foregroundStyle(Glass.ink).multilineTextAlignment(.center)
-            if self.chat.input.isEmpty, self.chat.attachments.isEmpty {
-                Button(opener) {
-                    self.chat.input = opener
-                    self.refusal = sendDraft(self.chat)
-                }
-                .buttonStyle(QuietPill())
-            }
+        let clear = self.chat.input.isEmpty && self.chat.attachments.isEmpty
+        return ScrollView {
+            RoomEmpty(room: room, onOpener: clear ? { words in
+                self.chat.input = words
+                self.refusal = sendDraft(self.chat)
+            } : nil)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     var body: some View {
