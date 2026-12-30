@@ -429,3 +429,46 @@ it("reads scoped historical cache only and does not persist rendered history acr
     host.remove();
   }
 });
+
+it("exposes data-pinkie-tool-calls on collapsed process cards for plan-card anchoring", () => {
+  const card = {
+    kind: "group",
+    key: "collapsed-plan-turn",
+    role: "assistant",
+    messages: [],
+    isProcessCard: true,
+    processLive: false,
+    processRunId: "run-plan-42",
+    processToolAnchors: { "call-anchor-1": 0 },
+    processRows: [
+      {
+        kind: "group",
+        key: "row-1",
+        messages: [
+          {
+            key: "m1",
+            message: {
+              role: "assistant",
+              content: [{ type: "tool_call", name: "plan_update", callId: "call-plan-42" }],
+            },
+          },
+        ],
+      },
+    ],
+    processRowCount: 1,
+  } as TimelineItem;
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    render(
+      renderTimelineGroup(card, "agent:main:main", () => null),
+      host,
+    );
+    const group = host.querySelector<HTMLElement>(".chat-group--process")!;
+    expect(host.querySelector(".pinkie-process__rows")).toBeNull();
+    expect(group.dataset.pinkieRun).toBe("run-plan-42");
+    expect(group.dataset.pinkieToolCalls?.split(" ")).toEqual(["call-anchor-1", "call-plan-42"]);
+  } finally {
+    host.remove();
+  }
+});

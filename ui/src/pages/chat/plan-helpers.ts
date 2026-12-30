@@ -28,6 +28,7 @@ export type PlanData = {
   title?: string;
   items?: readonly PlanItem[] | null;
   explanation?: string;
+  runId?: string;
   toolCallId?: string;
   updatedAt?: number;
 };
