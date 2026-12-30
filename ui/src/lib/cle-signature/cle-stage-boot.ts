@@ -52,7 +52,7 @@ interface DomWatchLike {
   watch?: (
     selector: string,
     handler: () => void,
-    options?: { always?: boolean },
+    options?: { always?: boolean; attributes?: boolean; characterData?: boolean },
   ) => { disconnect?: () => void } | null | undefined;
 }
 
@@ -285,6 +285,8 @@ export function startCleStage(
   const domWatch = asObject(pinkie.domWatch) as DomWatchLike | undefined;
   const watchHandle = domWatch?.watch?.(".chat-thread-inner", () => controller.schedule(), {
     always: true,
+    attributes: false,
+    characterData: false,
   });
   if (watchHandle?.disconnect) {
     target.addEventListener?.("pagehide", () => watchHandle.disconnect?.(), { once: true });

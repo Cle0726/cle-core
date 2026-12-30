@@ -72,6 +72,8 @@ type Controller = {
   lastSnapshotAt: number;
   lastMeasureAt: number;
   lastMeasureTop: number;
+  lastWakeTop: number;
+  lastWakeCount: number;
   pendingSnapshot: Snapshot | null;
   oldOverflowAnchor: string | null;
   readerLocked: boolean;
@@ -481,31 +483,39 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
   const STREAM_SNAPSHOT_MS = 500;
   const SCROLL_SNAPSHOT_MS = 250;
 
-  function wakeNearby(c: Controller, forceMeasure = false): void {
+  function wakeNearby(c: Controller, forceMeasure = false, fromScroll = false): void {
     const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
     if (!streaming) {
       clearStreamingBlockHeights(c.inner);
       c.lastMeasureAt = 0;
     }
     const now = performance.now();
+    const scrollTop = c.thread.scrollTop;
     const shouldMeasure =
       streaming &&
       (forceMeasure ||
         now - c.lastMeasureAt >= STREAM_MEASURE_MS ||
-        Math.abs(c.thread.scrollTop - c.lastMeasureTop) >= 200);
-    const shouldWakeParked = c.parked.size > 0;
+        Math.abs(scrollTop - c.lastMeasureTop) >= 200);
+    const shouldWakeParked =
+      c.parked.size > 0 &&
+      (fromScroll ||
+        !streaming ||
+        c.rows.length !== c.lastWakeCount ||
+        Math.abs(scrollTop - c.lastWakeTop) >= 80);
     if (!shouldMeasure && !shouldWakeParked) {
       return;
     }
     const box = c.thread.getBoundingClientRect();
     if (shouldMeasure) {
       c.lastMeasureAt = now;
-      c.lastMeasureTop = c.thread.scrollTop;
+      c.lastMeasureTop = scrollTop;
       measureStreamingBlocks(c.inner, box, OFFSCREEN_BUFFER_PX);
     }
     if (!shouldWakeParked) {
       return;
     }
+    c.lastWakeTop = scrollTop;
+    c.lastWakeCount = c.rows.length;
     const kids = c.rows;
     // Binary search avoids walking the whole history on each scroll event.
     let lo = 0;
@@ -637,6 +647,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       lastSnapshotAt: 0,
       lastMeasureAt: 0,
       lastMeasureTop: thread.scrollTop,
+      lastWakeTop: -Infinity,
+      lastWakeCount: -1,
       pendingSnapshot: null,
       oldOverflowAnchor: null,
       readerLocked: false,
@@ -710,7 +722,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         c.readerLocked = true;
       }
       c.lastTop = thread.scrollTop;
-      wakeNearby(c);
+      wakeNearby(c, false, true);
       if (!c.pendingSnapshot) {
         const now = performance.now();
         if (!c.lastSnapshot || now - c.lastSnapshotAt >= SCROLL_SNAPSHOT_MS) {
