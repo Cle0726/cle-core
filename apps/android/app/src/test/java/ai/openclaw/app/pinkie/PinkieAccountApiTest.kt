@@ -156,12 +156,36 @@ class PinkieAccountApiTest {
       assertEquals(listOf("免费", "37", "null"), listOf(member.name, "${member.usedPercent}", "${member.expiresAt}"))
       assertEquals(listOf("Hy4 Flash"), member.plans.single().models)
       assertTrue(member.gifts.isEmpty())
+      assertTrue(member.payment.isEmpty())
       reply("POST /pinkie/v1/membership/redeem", """{"plan":"pro","name":"Pro","used_percent":0,"resets_at":null,"expires_at":1806000000000,"plans":[]}""")
       assertEquals("Pro", api().redeem(session, "PINKIE-ABCD").name)
       assertEquals("link", seen.last().getHeader("X-Pinkie-Link"))
       assertEquals("""{"code":"PINKIE-ABCD"}""", seen.last().body.readUtf8())
       reply("POST /pinkie/v1/membership/redeem", """{"error":{"code":"BAD_CODE","message":"兑换码不对，请检查后再试。"}}""", code = 404)
       assertEquals("兑换码不对，请检查后再试。", problem { api().redeem(session, "no") }.message)
+    }
+
+  @Test
+  fun paymentKeepsOnlyFourNamedRasterCodes() =
+    runTest {
+      val route = "GET /pinkie/v1/membership"
+      val png = "data:image/png;base64,QUJDRA=="
+      val jpeg = "data:image/jpeg;base64,YWJj"
+      val webp = "data:image/webp;base64,YWJj"
+      val methods =
+        """
+        [null,42,{"name":"无图"},{"name":" ","qr":"$png"},{"name":1,"qr":"$png"},
+         {"name":"外链","qr":"https://example.org/a.png"},{"name":"脚本","qr":"javascript:alert(1)"},
+         {"name":"矢量","qr":"data:image/svg+xml;base64,YWJj"},{"name":"坏图","qr":"data:image/png;base64,?!"},
+         {"name":" 微信 ","qr":"$png","account":"private","note":"secret"},{"name":"支付宝","qr":"$jpeg"},
+         {"name":"其他","qr":"$webp"},{"name":"第四","qr":"$png"},{"name":"第五","qr":"$png"}]
+        """.trimIndent()
+      reply(route, """{"plan":"free","name":"免费","payment":$methods}""")
+      val payment = api().membership(session).payment
+      assertEquals(listOf("微信", "支付宝", "其他", "第四"), payment.map { it.name })
+      assertEquals(listOf(png, jpeg, webp, png), payment.map { it.qr })
+      reply(route, """{"plan":"free","name":"免费","payment":null}""")
+      assertTrue(api().membership(session).payment.isEmpty())
     }
 
   @Test
