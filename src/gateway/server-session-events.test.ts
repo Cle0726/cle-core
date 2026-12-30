@@ -7,6 +7,9 @@ const sessionRow = vi.hoisted(() => ({
   sessionId: "sess-main",
   status: "done",
   updatedAt: 1,
+  totalTokens: 20_000 as number | undefined,
+  totalTokensFresh: true as boolean | undefined,
+  contextTokens: 1_000_000 as number | undefined,
   thinkingLevel: "ultra" as string | undefined,
   thinkingLevels: [{ id: "ultra", label: "ultra" }],
   thinkingOptions: ["ultra"],
@@ -14,10 +17,11 @@ const sessionRow = vi.hoisted(() => ({
   agentRuntime: { id: "openclaw", source: "model" },
 }));
 const isEmbeddedAgentRunActiveMock = vi.hoisted(() => vi.fn());
+const projectChatDisplayMessageMock = vi.hoisted(() => vi.fn((message: unknown) => message));
 
 vi.mock("../config/io.js", () => ({ getRuntimeConfig: () => ({}) }));
 vi.mock("./chat-display-projection.js", () => ({
-  projectChatDisplayMessage: (message: unknown) => message,
+  projectChatDisplayMessage: (message: unknown) => projectChatDisplayMessageMock(message),
 }));
 vi.mock("./session-utils.js", () => ({
   attachOpenClawTranscriptMeta: (message: unknown) => message,
@@ -79,7 +83,11 @@ describe("createTranscriptUpdateBroadcastHandler", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     isEmbeddedAgentRunActiveMock.mockReturnValue(false);
+    projectChatDisplayMessageMock.mockImplementation((message: unknown) => message);
     sessionRow.thinkingLevel = "ultra";
+    sessionRow.totalTokens = 20_000;
+    sessionRow.totalTokensFresh = true;
+    sessionRow.contextTokens = 1_000_000;
   });
 
   it("keeps transcript snapshots active while plugin finalization delays the terminal event", async () => {
@@ -164,6 +172,45 @@ describe("createTranscriptUpdateBroadcastHandler", () => {
       }),
     ).resolves.toMatchObject({
       senderIsOwner: true,
+    });
+  });
+
+  it("overlays live assistant message usage onto sessionSnapshot for both session.message and suppressed-step sessions.changed", async () => {
+    const visiblePayload = await emitAssistantTranscriptUpdate(true, {
+      role: "assistant",
+      content: [{ type: "text", text: "Step answer" }],
+      usage: { input: 4_000, cacheRead: 120_000, output: 300, totalTokens: 124_300 },
+    });
+    expect(visiblePayload).toMatchObject({
+      totalTokens: 124_000,
+      totalTokensFresh: true,
+      session: { totalTokens: 124_000, totalTokensFresh: true, hasActiveRun: true },
+    });
+
+    // When a commentary/tool-only assistant step is suppressed from display,
+    // sessions.changed must still deliver the step's live context tokens rather
+    // than the stale pre-run totalTokens from sessions.json.
+    projectChatDisplayMessageMock.mockReturnValueOnce(undefined);
+    const { broadcastToConnIds, handler } = createHandler(true);
+    handler({
+      sessionFile: "/tmp/sess-main.jsonl",
+      sessionKey: "agent:main:main",
+      message: {
+        role: "assistant",
+        phase: "commentary",
+        content: [{ type: "toolCall", id: "tc-1", name: "read", arguments: {} }],
+        usage: { input: 10_000, cacheRead: 135_000, output: 120, totalTokens: 145_120 },
+      },
+      messageId: "message-2",
+      messageSeq: 2,
+    });
+    await vi.waitFor(() => expect(broadcastToConnIds).toHaveBeenCalledTimes(1));
+    expect(broadcastToConnIds.mock.calls[0]?.[0]).toBe("sessions.changed");
+    expect(broadcastToConnIds.mock.calls[0]?.[1]).toMatchObject({
+      phase: "message",
+      totalTokens: 145_000,
+      totalTokensFresh: true,
+      session: { totalTokens: 145_000, totalTokensFresh: true, hasActiveRun: true },
     });
   });
 });
