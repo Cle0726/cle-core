@@ -4,9 +4,9 @@ import SwiftUI
 /// stamps for the pages, then the paper, the switches, the picture and the way out. As on Android.
 struct MenuSheet: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var profile = false
     @State private var leaving = false
     let model: PinkieModel
+    let onProfile: (GrowFrom) -> Void
     let onTodos: (GrowFrom) -> Void
     let onBriefing: (GrowFrom) -> Void
     let onMemory: () -> Void
@@ -18,6 +18,7 @@ struct MenuSheet: View {
     @State private var saving = ""
     @State private var guide = false
     @State private var readDevice: String?
+    @State private var profileRow = CGRect.zero
     @State private var todoStamp = CGRect.zero
     @State private var briefingRow = CGRect.zero
     @State private var memberKey = CGRect.zero
@@ -29,12 +30,10 @@ struct MenuSheet: View {
             ScrollView {
                 VStack(spacing: Glass.Space.l) {
                     self.who
-                    if self.profile { self.profilePage } else { self.menuPage }
+                    self.menuPage
                 }
                 .padding(.horizontal, Glass.Space.l)
                 .padding(.vertical, Glass.Space.m)
-                .id(self.profile)
-                .transition(self.still ? .opacity : .move(edge: self.profile ? .trailing : .leading).combined(with: .opacity))
             }
             .scrollBounceBehavior(.basedOnSize)
             // The question opens under the fold of a sheet that scrolls: bring its two keys into sight.
@@ -68,34 +67,22 @@ struct MenuSheet: View {
         let tier = self.model.membership?.name ?? ""
         let line = [tier, self.host == nil ? "电脑未连接" : self.hostName].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
-            withAnimation(self.still ? .easeOut(duration: 0.18) : .spring(response: 0.34, dampingFraction: 0.86)) {
-                self.profile.toggle()
-            }
+            self.onProfile(GrowFrom(rect: self.profileRow, radius: Glass.Radius.paper))
         } label: {
             HStack(spacing: Glass.Space.m) {
-                UserPortrait(name: name, avatar: profile?.avatar ?? "", size: 58)
+                UserPortrait(name: name, avatar: profile?.avatar ?? "", size: 54)
                 VStack(alignment: .leading, spacing: Glass.Space.xs) {
                     Text(name).songLine(name, 20, .bold, relativeTo: .title3).lineLimit(1)
                     Text(line).font(.footnote).foregroundStyle(Glass.inkSoft).lineLimit(1)
-                    if self.profile, let id = self.model.session?.deviceId {
-                        Text("本机设备 · #\(String(id.suffix(6)))").font(.caption).foregroundStyle(Glass.inkSoft)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(self.profile ? "返回菜单" : "资料 ›").font(.song(14, .semibold, relativeTo: .subheadline)).foregroundStyle(Glass.accent)
+                Text("资料 ›").font(.song(14, .semibold, relativeTo: .subheadline)).foregroundStyle(Glass.accent)
             }
             .contentShape(.rect)
         }
         .buttonStyle(Jelly(down: 0.97))
-    }
-
-    @ViewBuilder private var profilePage: some View {
-        PersonalEditor(memory: self.model.memory, connected: self.host != nil, username: self.model.session?.username ?? "")
-            .id(self.host)
-        if self.host != nil, let usage = self.model.memory.profile?.latestUsage {
-            UsageCell(usage: usage)
-        }
-        Problem(text: self.doing.problem)
+        .place(self.$profileRow)
+        .accessibilityIdentifier("menu-profile")
     }
 
     @ViewBuilder private var menuPage: some View {

@@ -14,6 +14,7 @@ private struct LetterPages: ViewModifier {
     @Binding var todos: TodosAt?
     @Binding var post: GrowFrom?
     @Binding var plans: GrowFrom?
+    @Binding var profile: GrowFrom?
     let onComputers: () -> Void
 
     func body(content: Content) -> some View {
@@ -42,8 +43,18 @@ private struct LetterPages: ViewModifier {
                     }
                 }
             }
+            .overlay {
+                if let from = self.profile {
+                    GrowingPage(from: from, onClosed: { self.profile = nil }) { pull, close in
+                        ProfileSheet(model: self.model, pull: pull, onConnect: {
+                            close()
+                            self.onComputers()
+                        }, onClose: close)
+                    }
+                }
+            }
             // The left edge belongs to the page on top, not to the side chats underneath.
-            .onChange(of: self.todos != nil || self.post != nil || self.plans != nil) { _, open in self.model.front.covered = open }
+            .onChange(of: self.todos != nil || self.post != nil || self.plans != nil || self.profile != nil) { _, open in self.model.front.covered = open }
     }
 }
 
@@ -61,6 +72,7 @@ struct HomeView: View {
     @State private var card: PinkieCard?
     @State private var full = false
     @State private var plans: GrowFrom?
+    @State private var profile: GrowFrom?
     @State private var menu = false
     @State private var todos: TodosAt?
     /// Asked for from a reminder card: it opens once the card has left.
@@ -82,7 +94,7 @@ struct HomeView: View {
 
     private var connected: Bool { self.model.connection == .on }
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
-    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && self.plans == nil && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
+    private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && self.plans == nil && self.profile == nil && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
         GeometryReader { space in
@@ -162,7 +174,10 @@ struct HomeView: View {
         }
         .overlay {
             SideDrawer(open: self.$menu) {
-                MenuSheet(model: self.model, onTodos: { from in
+                MenuSheet(model: self.model, onProfile: { from in
+                    self.menu = false
+                    self.profile = from
+                }, onTodos: { from in
                     self.menu = false
                     self.todos = TodosAt(from: from)
                 }, onBriefing: { from in
@@ -180,7 +195,7 @@ struct HomeView: View {
                 }, onClose: { self.menu = false })
             }
         }
-        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, onComputers: self.onComputers))
+        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, profile: self.$profile, onComputers: self.onComputers))
         .onChange(of: self.model.computerId) { self.postbox = Postbox() }
         .sheet(item: self.$card, onDismiss: {
             if let asked = self.askedTodos {
@@ -226,6 +241,7 @@ struct HomeView: View {
         self.full = false
         self.takeOnOpen = false
         self.plans = nil
+        self.profile = nil
         self.menu = false
         self.todos = nil
         self.post = nil
@@ -349,16 +365,27 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var workbench: some View {
-        if self.connected, let chat = self.model.chat {
+        if let chat = self.model.chat {
             PocketDesk(model: self.model, chat: chat, start: 0, onPick: self.pick, onTake: {
                 self.takeOnOpen = true
                 self.full = true
-            }, onReturn: { self.deck.select(.chat) })
+            }, onReturn: { self.deck.select(.chat) }, onConnect: self.onComputers)
                 .id((self.model.computerId ?? "") + ":" + chat.sessionKey)
         } else {
-            PaneSheet(title: "工作台") {
-                Text("电脑未连接").font(.subheadline).foregroundStyle(Glass.inkSoft).frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: self.onComputers) { Text("连接电脑").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+            ScrollView {
+                VStack(alignment: .leading, spacing: Glass.Space.m) {
+                    HStack(alignment: .center) {
+                        Text("电脑未连接").font(.song(21, .bold, relativeTo: .title3)).foregroundStyle(Glass.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Postmark(date: "?", note: "未连接")
+                    }
+                    Button(action: self.onComputers) { Text("重新连接").frame(maxWidth: .infinity) }
+                        .buttonStyle(QuietPill())
+                }
+                .padding(20)
+                .letterPaper()
+                .padding(.horizontal, Glass.Space.l)
+                .padding(.top, Glass.Space.m)
             }
         }
     }
@@ -423,7 +450,7 @@ struct HomeView: View {
             } else if self.deck.tab == .memory {
                 PageTitle(title: "记忆", english: "Memory").fixedSize().transition(.opacity)
             } else {
-                Text(self.deck.tab.title).font(.title3.weight(.semibold)).frame(minHeight: 44).transition(.opacity)
+                PageTitle(title: "工作台", english: "Desk").fixedSize().transition(.opacity)
             }
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: self.connected ? "看电脑" : "连电脑") {

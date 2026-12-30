@@ -200,6 +200,10 @@ final class PinkieFlowTests: XCTestCase {
         let lit = self.expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: go)
         self.wait(for: [lit], timeout: 20)
         go.tap()
+        let wrong = self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '验证码不对'")).firstMatch
+        if !wrong.waitForExistence(timeout: 12), go.exists, go.isEnabled {
+            go.tap()
+        }
         _ = self.see("验证码不对")
         self.shot("11-signup-wrong-code")
         self.empty("验证码")
@@ -208,6 +212,7 @@ final class PinkieFlowTests: XCTestCase {
         _ = self.see("注册过了")
         self.shot("12-signup-taken")
         self.app.buttons["忘记密码"].tap()
+        XCTAssertTrue(self.app.buttons["发邮件"].waitForExistence(timeout: 20), "找回密码页没打开")
         self.shot("13-forgot")
         self.app.buttons["发邮件"].tap()
         _ = self.see("去邮箱里点链接")
@@ -284,6 +289,8 @@ final class PinkieFlowTests: XCTestCase {
 
         self.postShots()
         self.memoryShots()
+        self.profileShots()
+        self.deskShots()
         // Deletions reach the computer within one sync.
         Thread.sleep(forTimeInterval: 40)
     }
@@ -349,6 +356,28 @@ final class PinkieFlowTests: XCTestCase {
             _ = self.softTap("清空全部")
         }
         Thread.sleep(forTimeInterval: 1)
+        _ = self.softTap("聊天")
+    }
+
+    private func profileShots() {
+        self.openMenu()
+        let entry = self.app.buttons["menu-profile"].firstMatch
+        guard entry.waitForExistence(timeout: 20) else { return }
+        entry.tap()
+        Thread.sleep(forTimeInterval: 2)
+        self.shot("p1-profile")
+        _ = self.softTap("返回")
+        _ = self.app.buttons["返回"].waitForNonExistence(timeout: 30)
+    }
+
+    private func deskShots() {
+        guard self.softTap("工作台") else { return }
+        Thread.sleep(forTimeInterval: 3)
+        self.shot("w1-desk")
+        if self.softTap("作品") {
+            Thread.sleep(forTimeInterval: 2)
+            self.shot("w2-works")
+        }
         _ = self.softTap("聊天")
     }
 

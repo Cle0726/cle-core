@@ -20,6 +20,7 @@ struct SignInView: View {
     @State private var newPassword = ""
     @State private var open = false
     @State private var doing = Doing()
+    @State private var resendLeft = 0
     @FocusState private var typing: Target?
 
     var body: some View {
@@ -194,16 +195,21 @@ struct SignInView: View {
     }
 
     private var resend: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { clock in
-            let left = max(0, Int((self.resendAt - clock.date.timeIntervalSince1970).rounded(.up)))
-            Button(left > 0 ? "\(left) 秒" : "重发", action: self.sendCode)
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(left > 0 ? Glass.inkSoft : Glass.accent)
-                .disabled(left > 0 || self.doing.busy)
-                .frame(minWidth: 40, minHeight: 44)
-        }
-        .fixedSize()
+        Button(self.resendLeft > 0 ? "\(self.resendLeft) 秒" : "重发", action: self.sendCode)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(self.resendLeft > 0 ? Glass.inkSoft : Glass.accent)
+            .disabled(self.resendLeft > 0 || self.doing.busy)
+            .frame(minWidth: 40, minHeight: 44)
+            .fixedSize()
+            .task(id: self.resendAt) {
+                while !Task.isCancelled {
+                    let left = max(0, Int((self.resendAt - Date().timeIntervalSince1970).rounded(.up)))
+                    self.resendLeft = left
+                    if left <= 0 { break }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
     }
 
     @ViewBuilder private var links: some View {
