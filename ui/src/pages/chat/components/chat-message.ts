@@ -9,7 +9,7 @@ import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../component
 import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
-  toStreamingMarkdownParts,
+  streamingMarkdownChunks,
   type MarkdownMention,
   type MarkdownRenderOptions,
 } from "../../../components/markdown.ts";
@@ -2922,7 +2922,11 @@ function renderMarkdownText(
   if (isStreaming) {
     return html`
       <div class="chat-text" dir="${detectTextDirection(markdown)}">
-        ${toStreamingMarkdownParts(markdown, markdownRenderOptions).map((part) => unsafeHTML(part))}
+        ${streamingMarkdownChunks(markdown, markdownRenderOptions).map((part) =>
+          "text" in part
+            ? html`<div class="markdown-plain-text-fallback">${part.text}</div>`
+            : unsafeHTML(part.html),
+        )}
       </div>
     `;
   }

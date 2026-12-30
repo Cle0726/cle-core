@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { stripInboundDisplayText } from "../../lib/chat/inbound-display-text.ts";
 import { pinkieAcceptFinalMessage, pinkieApplySessionMessage } from "./chat-timeline-live.ts";
 import { collapseTimelineRows } from "./chat-timeline-rows.ts";
-import { pinkieSelectMessageWindow } from "./chat-timeline-view.ts";
+import { pinkieLegacyHistoryView, pinkieSelectMessageWindow } from "./chat-timeline-view.ts";
 import { isInternalUserRow, type TimelineItem } from "./chat-timeline.ts";
 
 function text(role: string, value: string, extra: Record<string, unknown> = {}) {
@@ -23,6 +23,45 @@ describe("isInternalUserRow", () => {
 });
 
 describe("pinkieSelectMessageWindow", () => {
+  it("grows the Windows live page without losing earlier history, browsing or search", () => {
+    const rows = Array.from({ length: 100 }, (_, i) =>
+      text("user", "entry " + i, { timestamp: i }),
+    );
+    const opts = { messages: rows, sessionKey: "win-live-test", historyRenderLimit: 30 };
+    const pane = document.createElement("openclaw-chat-pane");
+    Object.assign(pane, {
+      state: { sessionKey: opts.sessionKey, chatMessages: rows },
+    });
+    const root = document.documentElement;
+    const original = root.getAttribute("data-pinkie-platform");
+    try {
+      document.body.append(pane);
+      root.dataset.pinkiePlatform = "windows";
+      expect(pinkieSelectMessageWindow(rows, undefined, opts)).toEqual(rows.slice(-30));
+      const view = pinkieLegacyHistoryView(opts);
+      expect(view.source).toHaveLength(100);
+      expect(view.hasPrevious).toBe(true);
+      expect(
+        pinkieSelectMessageWindow(rows, undefined, { ...opts, historyRenderLimit: 60 }),
+      ).toEqual(rows.slice(-60));
+      expect(pinkieSelectMessageWindow(rows, undefined, { ...opts, searchOpen: true })).toEqual(
+        rows,
+      );
+      view.browsing = true;
+      expect(pinkieSelectMessageWindow(rows, undefined, opts)).toEqual(rows);
+      view.browsing = false;
+      root.dataset.pinkiePlatform = "mac";
+      expect(pinkieSelectMessageWindow(rows, undefined, opts)).toEqual(rows);
+    } finally {
+      pane.remove();
+      if (original === null) {
+        root.removeAttribute("data-pinkie-platform");
+      } else {
+        root.setAttribute("data-pinkie-platform", original);
+      }
+    }
+  });
+
   it("keeps all loaded history without options and drops only internal user rows", () => {
     const messages = [
       ...Array.from({ length: 150 }, (_, index) => text("user", `message ${index}`)),

@@ -597,8 +597,8 @@ html[data-cle-live]:where(
 html[data-cle-live]:where(
     :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
   )
-  .chat-thread-inner:has(> [data-cle-focus])
-  > .chat-group:not([data-cle-focus]):not([data-cle-focus] ~ .chat-group):not(:hover) {
+  .chat-thread-inner
+  > .chat-group:not([data-pinkie-offscreen]):has(~ [data-cle-focus]):not(:hover) {
   --text: var(--cle-dim-fg);
   --text-strong: var(--cle-dim-fg);
   --chat-text: var(--cle-dim-fg);
@@ -655,4 +655,17 @@ html[data-cle-live]:where(
     ) {
     animation: none;
   }
+}
+
+/* The signature and elapsed time stay live. Don't repaint the whole label
+   behind the animated signature on high-refresh WebView2 displays. */
+html[data-pinkie-platform="windows"]:where(
+    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+  )
+  .pinkie-process[data-cle-run]
+  .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
+  :is(b, em.cle-status__cmd) {
+  animation: none;
+  background: none;
+  color: var(--cle-ink);
 }

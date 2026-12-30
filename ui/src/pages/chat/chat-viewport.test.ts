@@ -611,6 +611,25 @@ describe("createChatViewport offscreen parking", () => {
     expect(vp.inspect()).toEqual([{ native: false, observed: 2, mountedRows: 2 }]);
   });
 
+  it("uses the observer width and does not force a thread layout on each streamed line", async () => {
+    const h = harness();
+    h.addRows(["a", "b", "c"]);
+    start(h);
+    await h.flush();
+    const read = vi.spyOn(h.thread, "getBoundingClientRect");
+    const ro = FakeRO.last!;
+    const notify = (target: Element, width: number) => {
+      ro.callback(
+        [{ target, borderBoxSize: [{ inlineSize: width }] } as unknown as ResizeObserverEntry],
+        ro as unknown as ResizeObserver,
+      );
+    };
+    notify(h.inner, 742);
+    notify(h.thread, 800);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
   it("a width change wakes every row so heights are remeasured", async () => {
     const h = harness();
     h.addRows(["a", "b", "c"]);

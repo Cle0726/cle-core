@@ -853,6 +853,31 @@ describe("chat code-block copy", () => {
 });
 
 describe("chat history render window", () => {
+  it("defers the Windows history fill until streaming has settled", () => {
+    const messages = Array.from({ length: 80 }, (_, index) => ({
+      role: index % 2 ? "assistant" : "user",
+      timestamp: index,
+      content: "item " + index,
+    }));
+    const html = document.documentElement;
+    const old = html.dataset.pinkiePlatform;
+    try {
+      html.dataset.pinkiePlatform = "windows";
+      const raf = vi.fn(() => 1);
+      vi.stubGlobal("requestAnimationFrame", raf);
+      renderChatView({ messages, stream: "still writing" });
+      expect(raf).not.toHaveBeenCalled();
+      renderChatView({ messages, stream: null });
+      expect(raf).toHaveBeenCalledTimes(1);
+    } finally {
+      if (old == null) {
+        delete html.dataset.pinkiePlatform;
+      } else {
+        html.dataset.pinkiePlatform = old;
+      }
+    }
+  });
+
   it("starts freshly loaded large histories with a small render window", () => {
     const messages = Array.from({ length: 80 }, (_, index) => ({
       role: index % 2 === 0 ? "user" : "assistant",

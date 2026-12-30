@@ -1821,10 +1821,25 @@ export function toStreamingMarkdownParts(
   return tailHtml ? [...stableBlocks, tailHtml] : stableBlocks;
 }
 
+/** Unfinished text stays a text binding. Only sanitized, completed markup may reach unsafeHTML. */
+export function streamingMarkdownChunks(
+  markdown: string,
+  options: MarkdownRenderOptions = {},
+): Array<{ html: string } | { text: string }> {
+  const { stableBlocks, tailHtml, tailText } = renderStreamingMarkdown(markdown, options);
+  const chunks: Array<{ html: string } | { text: string }> = stableBlocks.map((html) => ({ html }));
+  if (tailText !== undefined) {
+    chunks.push({ text: tailText });
+  } else if (tailHtml) {
+    chunks.push({ html: tailHtml });
+  }
+  return chunks;
+}
+
 function renderStreamingMarkdown(
   markdownLocal: string,
   options: MarkdownRenderOptions,
-): { stableHtml: string; stableBlocks: string[]; tailHtml: string } {
+): { stableHtml: string; stableBlocks: string[]; tailHtml: string; tailText?: string } {
   const rawInput = stripUnsupportedCitationControlMarkers(markdownLocal).replace(/\r\n?/g, "\n");
   if (isMarkdownBlockArtText(rawInput)) {
     const truncated = truncateText(rawInput, MARKDOWN_CHAR_LIMIT);
@@ -1848,7 +1863,12 @@ function renderStreamingMarkdown(
 
   const boundary = findStableStreamingMarkdownBoundary(input);
   if (boundary <= 0) {
-    return { stableHtml: "", stableBlocks: [], tailHtml: toEscapedPlainTextHtml(input) };
+    return {
+      stableHtml: "",
+      stableBlocks: [],
+      tailHtml: toEscapedPlainTextHtml(input),
+      tailText: input,
+    };
   }
 
   const stableMarkdown = input.slice(0, boundary);
@@ -1864,5 +1884,10 @@ function renderStreamingMarkdown(
   if (!streamingTail.trim()) {
     return { stableHtml, stableBlocks, tailHtml: "" };
   }
-  return { stableHtml, stableBlocks, tailHtml: toEscapedPlainTextHtml(streamingTail) };
+  return {
+    stableHtml,
+    stableBlocks,
+    tailHtml: toEscapedPlainTextHtml(streamingTail),
+    tailText: streamingTail,
+  };
 }
