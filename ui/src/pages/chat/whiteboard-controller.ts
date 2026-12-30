@@ -1231,8 +1231,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
             target.append(entry);
           }
         } else if (rail) {
-          entry.classList.add("is-in-rail");
-          entry.classList.remove("is-inline");
+          entry.classList.toggle("is-in-rail", true);
+          entry.classList.toggle("is-inline", false);
           if (entry.parentElement !== rail) {
             placeEntryInRail(rail, entry);
           }
@@ -1243,7 +1243,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
           }
         }
         entry.hidden = false;
-        entry.setAttribute("aria-expanded", String(isOpen()));
+        const expanded = String(isOpen());
+        if (entry.getAttribute("aria-expanded") !== expanded) {
+          entry.setAttribute("aria-expanded", expanded);
+        }
       } else {
         entry.hidden = true;
         entry.setAttribute("aria-expanded", "false");
