@@ -110,7 +110,14 @@ struct GrowingPage<Content: View>: View {
                 self.width = max(1, $0.width)
                 self.pull.height = max(1, $0.height)
             }
-            .simultaneousGesture(self.edge)
+            .overlay(alignment: .leading) {
+                Color.clear
+                    .frame(width: 24)
+                    .contentShape(.rect)
+                    .padding(.vertical, 64)
+                    .gesture(self.edge)
+                    .accessibilityHidden(true)
+            }
             .allowsHitTesting(!self.leaving)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { self.close() }

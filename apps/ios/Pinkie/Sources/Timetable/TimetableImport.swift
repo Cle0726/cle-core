@@ -55,6 +55,36 @@ enum SchoolScripts {
         return found.isEmpty ? schools.filter { $0.id.hasSuffix("_jiaowu") } : found
     }
 
+    /// True when the user typed a web address or domain directly rather than a school name.
+    static func looksLikeURL(_ typed: String) -> Bool {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return false }
+        let lower = text.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return true }
+        return lower.range(of: #"^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/.*)?$"#, options: .regularExpression) != nil
+            || lower.range(of: #"^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/.*)?$"#, options: .regularExpression) != nil
+    }
+
+    /// Finds a dedicated school script whose configured host matches the currently open webpage.
+    static func matchAdapter(for urlString: String, in schools: [School]) -> (school: School, adapter: SchoolAdapter)? {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
+        for school in schools where !school.id.hasSuffix("_jiaowu") {
+            for adapter in school.adapters where !adapter.url.isEmpty {
+                guard let adapterHost = URL(string: adapter.url)?.host?.lowercased(), !adapterHost.isEmpty else { continue }
+                if adapterHost == host { return (school, adapter) }
+            }
+        }
+        return nil
+    }
+
+    static func fallbackAnySchool(in schools: [School]) -> (school: School, adapter: SchoolAdapter) {
+        if let found = schools.first(where: { $0.id == "any_jiaowu" }), let adapter = found.adapters.first {
+            return (found, adapter)
+        }
+        let adapter = SchoolAdapter(name: "自动找课表", script: "PINKIE-any.js", url: "", note: "", by: "Pinkie")
+        return (School(id: "any_jiaowu", name: "其他学校", initial: "Q", adapters: [adapter]), adapter)
+    }
+
     private static func read(_ path: String) throws -> String {
         try String(contentsOf: Bundle.main.bundleURL.appending(path: "kebiao/\(path)"), encoding: .utf8)
     }

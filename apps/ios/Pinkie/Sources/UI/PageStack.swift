@@ -47,7 +47,14 @@ struct PageStack<Under: View, Over: View>: View {
             if self.isOver {
                 self.over
                     .offset(x: offset)
-                    .simultaneousGesture(self.back)
+                    .overlay(alignment: .leading) {
+                        Color.clear
+                            .frame(width: 24)
+                            .contentShape(.rect)
+                            .padding(.vertical, 64)
+                            .gesture(self.back)
+                            .accessibilityHidden(true)
+                    }
                     .transition(self.still ? .opacity : .move(edge: .trailing))
                     .zIndex(1)
             }

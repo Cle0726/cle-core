@@ -5,6 +5,7 @@ struct SchoolsView: View {
     private struct Source: Hashable {
         var school: School
         var adapter: SchoolAdapter
+        var initialURL: String? = nil
     }
 
     let store: TimetableStore
@@ -21,7 +22,7 @@ struct SchoolsView: View {
         ZStack {
             Backdrop()
             if let source {
-                SchoolSiteView(store: self.store, watch: self.watch, school: source.school, adapter: source.adapter, onBack: { self.source = nil }, onDone: self.onDone)
+                SchoolSiteView(store: self.store, watch: self.watch, school: source.school, adapter: source.adapter, initialURL: source.initialURL, onBack: { self.source = nil }, onDone: self.onDone)
             } else {
                 self.list
             }
@@ -35,9 +36,42 @@ struct SchoolsView: View {
         }
     }
 
+    private func openBrowser(at url: String? = nil) {
+        let fallback = SchoolScripts.fallbackAnySchool(in: self.schools)
+        self.source = Source(school: fallback.school, adapter: fallback.adapter, initialURL: url)
+    }
+
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: 6) {
+                if SchoolScripts.looksLikeURL(self.typed) {
+                    Button { self.openBrowser(at: self.typed) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "globe").font(.body.weight(.medium)).foregroundStyle(Glass.accent)
+                            Text("打开网址：\(self.typed.trimmingCharacters(in: .whitespacesAndNewlines))")
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(16)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .cell()
+                } else if self.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button { self.openBrowser() } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "globe").font(.body.weight(.medium)).foregroundStyle(Glass.accent)
+                            Text("打开浏览器导入")
+                                .font(.body.weight(.medium))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(16)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .cell()
+                }
                 ForEach(SchoolScripts.matching(self.schools, self.typed)) { school in
                     VStack(spacing: 0) {
                         self.row(school.name, .body) {
@@ -81,52 +115,111 @@ struct SchoolSiteView: View {
     let watch: SchoolWatch
     let school: School
     let adapter: SchoolAdapter
+    var initialURL: String? = nil
     let onBack: () -> Void
     let onDone: (Bool) -> Void
     @State private var site = SchoolSite()
     @State private var importing: TimetableImport
+    @State private var activeSchool: School
+    @State private var activeAdapter: SchoolAdapter
+    @State private var allSchools: [School] = []
     @State private var keep: Bool
     @State private var signedIn = false
     @State private var scanning = false
     @State private var trouble: String?
+    @FocusState private var editingAddress: Bool
 
-    init(store: TimetableStore, watch: SchoolWatch, school: School, adapter: SchoolAdapter, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
+    init(store: TimetableStore, watch: SchoolWatch, school: School, adapter: SchoolAdapter, initialURL: String? = nil, onBack: @escaping () -> Void, onDone: @escaping (Bool) -> Void) {
         self.store = store
         self.watch = watch
         self.school = school
         self.adapter = adapter
+        self.initialURL = initialURL
         self.onBack = onBack
         self.onDone = onDone
+        self._activeSchool = State(initialValue: school)
+        self._activeAdapter = State(initialValue: adapter)
         self._keep = State(initialValue: watch.memory.keep)
         self._importing = State(initialValue: TimetableImport(school: school.name, store: store, model: adapter.readsByModel ? watch.tableModel : nil))
+    }
+
+    private func navigateAddress() {
+        self.editingAddress = false
+        self.site.go(self.site.address)
+    }
+
+    private func syncMatchedSchool(for address: String) {
+        guard self.adapter.readsByModel, !self.allSchools.isEmpty else { return }
+        if let matched = SchoolScripts.matchAdapter(for: address, in: self.allSchools) {
+            if self.activeAdapter.script != matched.adapter.script {
+                self.activeSchool = matched.school
+                self.activeAdapter = matched.adapter
+            }
+        } else if self.activeAdapter.script != self.adapter.script {
+            self.activeSchool = self.school
+            self.activeAdapter = self.adapter
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 RoundButton(icon: "chevron.left", label: "返回", action: self.onBack)
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     TextField("教务网址", text: self.$site.address)
+                        .focused(self.$editingAddress)
                         .keyboardType(.URL).submitLabel(.go).autocorrectionDisabled().textInputAutocapitalization(.never)
-                        .onSubmit { self.site.go(self.site.address) }
+                        .onSubmit { self.navigateAddress() }
                         .accessibilityLabel("教务网址")
                     if !self.site.address.isEmpty {
                         Button { self.site.address = "" } label: {
-                            PocketGlyph("xmark", 16).foregroundStyle(Glass.inkSoft).frame(width: 24, height: 22).contentShape(.rect)
+                            PocketGlyph("xmark", 15).foregroundStyle(Glass.inkSoft).frame(width: 24, height: 24).contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("清空网址")
+                        Button { self.navigateAddress() } label: {
+                            Text("前往").font(.footnote.weight(.semibold)).foregroundStyle(Glass.accent)
+                                .padding(.horizontal, 8).padding(.vertical, 4).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("前往网址")
                     }
                 }
-                .padding(.leading, 18)
-                .padding(.trailing, self.site.address.isEmpty ? 18 : 12)
-                .padding(.vertical, 15)
-                .background(Glass.cell, in: .rect(cornerRadius: 27, style: .continuous))
+                .padding(.leading, 16)
+                .padding(.trailing, self.site.address.isEmpty ? 16 : 8)
+                .padding(.vertical, 12)
+                .background(Glass.cell, in: .rect(cornerRadius: 24, style: .continuous))
                 RoundButton(icon: self.site.desktop ? "iphone" : "desktopcomputer", label: self.site.desktop ? "手机版网页" : "电脑版网页") { self.site.switchPages() }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            HStack(spacing: 14) {
+                Button { self.site.goBack() } label: {
+                    Image(systemName: "chevron.backward").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                }
+                .buttonStyle(.plain).disabled(!self.site.canGoBack).opacity(self.site.canGoBack ? 1 : 0.35).accessibilityLabel("后退")
+                Button { self.site.goForward() } label: {
+                    Image(systemName: "chevron.forward").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                }
+                .buttonStyle(.plain).disabled(!self.site.canGoForward).opacity(self.site.canGoForward ? 1 : 0.35).accessibilityLabel("前进")
+                Button { self.site.stopOrReload() } label: {
+                    Image(systemName: self.site.loading ? "xmark" : "arrow.clockwise").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel(self.site.loading ? "停止加载" : "刷新网页")
+                Spacer()
+                if self.activeAdapter.script != self.adapter.script {
+                    Text("已匹配：\(self.activeSchool.name)").font(.caption).foregroundStyle(Glass.accent).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 6)
+            if self.site.loading {
+                ProgressView(value: min(1, max(0.08, self.site.progress)))
+                    .tint(Glass.accent)
+            }
             SiteView(site: self.site)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay { if self.site.unreachable { Glass.base } }
                 .overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 8) {
@@ -149,7 +242,7 @@ struct SchoolSiteView: View {
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
                 // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-                if self.signedIn, !self.site.unreachable, self.importing.needsSetup == nil, !(self.importing.running && self.adapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
+                if self.signedIn, !self.site.unreachable, self.importing.needsSetup == nil, !(self.importing.running && self.activeAdapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
                     Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
@@ -158,6 +251,7 @@ struct SchoolSiteView: View {
             .padding(.vertical, 10)
         }
         .onAppear {
+            self.allSchools = (try? SchoolScripts.schools()) ?? []
             self.site.onMessage = { [visit = SchoolVisit(self.watch.memory)] origin, message in
                 self.importing.receive(message)
                 if let script = visit.receive(origin, message) { self.site.run(script) }
@@ -172,6 +266,14 @@ struct SchoolSiteView: View {
                     self.signedIn = true
                     self.scanning = false
                     self.trouble = nil
+                    self.syncMatchedSchool(for: self.site.address)
+                    self.watch.rememberSignedInSite(LastSchool(
+                        id: self.activeSchool.id,
+                        script: self.activeAdapter.script,
+                        address: self.site.entrance,
+                        page: self.site.address,
+                        desktop: self.site.desktop,
+                        answers: self.importing.answers))
                     if self.importing.needsSetup == nil { self.read(.onlyNew) }
                 default: break
                 }
@@ -180,12 +282,16 @@ struct SchoolSiteView: View {
             self.site.listen()
             let last = self.watch.memory.last
             // The model starts from the page it read; the other scripts from where the user went in.
-            var start = self.adapter.url
-            if let last, last.id == self.school.id, last.script == self.adapter.script {
+            var start = self.initialURL ?? self.adapter.url
+            if self.initialURL == nil, let last, last.id == self.school.id, last.script == self.adapter.script {
                 start = self.adapter.readsByModel && !last.page.isEmpty ? last.page : last.address
             }
             self.site.address = start
+            self.syncMatchedSchool(for: start)
             self.site.go(start)
+        }
+        .onChange(of: self.site.address) { _, next in
+            self.syncMatchedSchool(for: next)
         }
         .onDisappear {
             self.importing.cancel()
@@ -195,7 +301,7 @@ struct SchoolSiteView: View {
         }
         .onChange(of: self.importing.needsSetup) { _, needsSetup in
             guard let needsSetup else { return }
-            let school = LastSchool(id: self.school.id, script: self.adapter.script, address: self.site.entrance, page: self.site.address, desktop: self.site.desktop, answers: self.importing.answers)
+            let school = LastSchool(id: self.activeSchool.id, script: self.activeAdapter.script, address: self.site.entrance, page: self.site.address, desktop: self.site.desktop, answers: self.importing.answers)
             self.watch.begin(school, notices: self.importing.notices, table: self.importing.table)
             self.onDone(needsSetup)
         }
@@ -210,7 +316,7 @@ struct SchoolSiteView: View {
                 self.watch.dismissChange()
             })
         }
-        .alert(self.site.notice?.text ?? "", isPresented: Binding(get: { self.site.notice != nil }, set: { _ in }), presenting: self.site.notice) { notice in
+        .alert(self.site.notice?.text ?? "", isPresented: Binding(get: { self.site.notice != nil }, set: { shown in if !shown { self.site.cancelNotice() } }), presenting: self.site.notice) { notice in
             Button(notice.yes) { self.answer(notice, true) }
             if let no = notice.no { Button(no, role: .cancel) { self.answer(notice, false) } }
         }
@@ -238,8 +344,9 @@ struct SchoolSiteView: View {
     }
 
     private func read(_ asking: TimetableImport.Asking) {
+        self.syncMatchedSchool(for: self.site.address)
         self.importing.begin(asking)
-        if let script = try? SchoolScripts.runnable(self.adapter) { self.site.run(script) }
+        if let script = try? SchoolScripts.runnable(self.activeAdapter) { self.site.run(script) }
     }
 
     private func answer(_ notice: SchoolSite.Notice, _ yes: Bool) {

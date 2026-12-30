@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The dead band is wider than the row we remove. A layout change cannot undo a fold.
-enum RibbonZone {
+enum RibbonZone: Equatable, Sendable {
     case end, between, far
 
     init(distance: CGFloat) {
