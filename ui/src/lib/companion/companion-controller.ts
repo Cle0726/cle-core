@@ -1277,12 +1277,19 @@ export function createCompanionController(
     }
   };
 
+  const isWindowsWebView = (): boolean =>
+    root.dataset.pinkiePlatform === "windows" ||
+    typeof (win as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+
   const preload = (): void => {
     const m = currentMode();
     if (preloadedModes.has(m)) {
       return;
     }
     preloadedModes.add(m);
+    if (isWindowsWebView()) {
+      return;
+    }
     if (typeof Image === "function") {
       for (const s of COMPANION_STATES) {
         const img = new Image();
@@ -1436,16 +1443,40 @@ export function createCompanionController(
     let ctx: CanvasRenderingContext2D | null = null;
     let parts: BurstParticle[] = [];
     let raf = 0;
+    let safetyTimer: ReturnType<typeof win.setTimeout> | null = null;
     let resizeBound = false;
 
     const fit = (): void => {
       if (!canvas || !ctx) {
         return;
       }
-      const d = canvasRatio(2);
+      const d = canvasRatio(isWindowsWebView() ? 1 : 2);
       canvas.width = win.innerWidth * d;
       canvas.height = win.innerHeight * d;
       ctx.setTransform(d, 0, 0, d, 0, 0);
+    };
+
+    const releaseCanvas = (): void => {
+      if (raf) {
+        win.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (safetyTimer !== null) {
+        win.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      parts = [];
+      if (resizeBound) {
+        resizeBound = false;
+        win.removeEventListener("resize", fit);
+      }
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas.remove();
+        canvas = null;
+      }
+      ctx = null;
     };
 
     const ensure = (): boolean => {
@@ -1463,7 +1494,7 @@ export function createCompanionController(
       fit();
       if (!resizeBound) {
         resizeBound = true;
-        addListener(win, "resize", fit, { passive: true });
+        win.addEventListener("resize", fit, { passive: true });
       }
       return true;
     };
@@ -1552,8 +1583,7 @@ export function createCompanionController(
       if (parts.length > 0) {
         raf = win.requestAnimationFrame(tick);
       } else {
-        raf = 0;
-        ctx.clearRect(0, 0, win.innerWidth, win.innerHeight);
+        releaseCanvas();
       }
     };
 
@@ -1589,20 +1619,17 @@ export function createCompanionController(
           ph: randomFn() * 6,
         });
       }
+      if (safetyTimer !== null) {
+        win.clearTimeout(safetyTimer);
+      }
+      safetyTimer = win.setTimeout(releaseCanvas, 4_000);
       if (!raf) {
         raf = win.requestAnimationFrame(tick);
       }
     };
 
     const destroyFx = (): void => {
-      if (raf) {
-        win.cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      parts = [];
-      canvas?.remove();
-      canvas = null;
-      ctx = null;
+      releaseCanvas();
     };
 
     return { spawn, destroy: destroyFx };
@@ -1768,9 +1795,10 @@ export function createCompanionController(
         currentAmbientMode === "thinking" ||
         currentAmbientMode === "unrestricted";
       const pick = options.tuning?.get?.("render.pixelRatio", "standard") ?? "standard";
+      const isWindows = isWindowsWebView();
       const d =
         pick === "standard"
-          ? soft
+          ? soft || isWindows
             ? 1
             : Math.min(1.5, win.devicePixelRatio || 1)
           : canvasRatio(1.5);
@@ -1956,6 +1984,13 @@ export function createCompanionController(
       if (!want) {
         stop();
         canvas?.classList.remove("is-on");
+        if (canvas && (canvas.width || canvas.height)) {
+          canvas.width = 0;
+          canvas.height = 0;
+          currentAmbientMode = "";
+        }
+        layer = null;
+        sprites.clear();
         return;
       }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动

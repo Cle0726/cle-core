@@ -574,6 +574,14 @@ export function createSplashController(
     if (disposed) {
       return;
     }
+    for (const video of splash.querySelectorAll("video")) {
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
+    }
+    splash.style.removeProperty("--laolao-mode-progress-image");
     splash.remove();
     win.dispatchEvent(new CustomEvent("laolao:splash-cleared", { detail: { mode, switching } }));
   };

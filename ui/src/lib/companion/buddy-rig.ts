@@ -607,6 +607,8 @@ export function analyseBuddyImage(
   }
   cx.drawImage(img, 0, 0);
   const px = cx.getImageData(0, 0, width, height).data;
+  cv.width = 0;
+  cv.height = 0;
   return analyseBuddyImagePixels(px, width, height);
 }
 
@@ -642,6 +644,12 @@ export function createBuddyRigImageCache(
     const existing = cache.get(src);
     if (existing) {
       return existing;
+    }
+    if (cache.size >= 6) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) {
+        cache.delete(oldest);
+      }
     }
     let promise: Promise<BuddyRigPreparedImage>;
     try {
@@ -691,6 +699,12 @@ export function createBuddyRigImageCache(
 
   const warm = (srcs: readonly string[]): void => {
     if (destroyed) {
+      return;
+    }
+    const isWindowsWebView =
+      doc.documentElement.dataset.pinkiePlatform === "windows" ||
+      typeof (win as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+    if (isWindowsWebView) {
       return;
     }
     if (!visBound) {

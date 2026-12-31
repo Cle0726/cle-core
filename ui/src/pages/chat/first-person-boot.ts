@@ -215,7 +215,9 @@ export function installFirstPerson(
   if (!doc || Object.hasOwn(target, "__pinkieFirstPerson")) {
     return null;
   }
-  const renderedNodes = new Map<Node, { from: string; to: string }>();
+  // WeakMap prevents long streaming chats from retaining every detached Text
+  // node forever in memory. Mode switches restore live nodes via tree walk.
+  const renderedNodes = new WeakMap<Node, { from: string; to: string }>();
   const mode = (): string | undefined =>
     doc.documentElement.getAttribute("data-laolao-mode") ?? undefined;
   const isMetre = (): boolean => mode() === "metre";
@@ -368,14 +370,28 @@ export function installFirstPerson(
     renderTree(deskChat());
   };
 
+  const restoreTree = (root: Node | null | undefined): void => {
+    if (!root) {
+      return;
+    }
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text) {
+      const change = renderedNodes.get(text);
+      if (change) {
+        if (text.nodeValue === change.to) {
+          text.nodeValue = change.from;
+        }
+        renderedNodes.delete(text);
+      }
+      text = walker.nextNode();
+    }
+  };
+
   target.addEventListener?.("laolao:modechange", () => {
     if (isMetre()) {
-      for (const [node, change] of renderedNodes) {
-        if (node.isConnected && node.nodeValue === change.to) {
-          node.nodeValue = change.from;
-        }
-      }
-      renderedNodes.clear();
+      restoreTree(threadRoot());
+      restoreTree(deskChat());
       return;
     }
     renderTree(threadRoot());
