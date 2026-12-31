@@ -30,6 +30,8 @@ enum InkState: String, CaseIterable, Sendable {
         case .search: tool == "code_search" ? "正在搜代码" : "正在搜索网页"
         case .read:
             switch tool {
+            case "pinkie_session_list": "正在查看子会话"
+            case "watch_changes": "正在检查变化"
             case "read": "正在读文件"
             case "school_timetable": "正在看课表"
             case "web_fetch", "browser": "正在看网页"
@@ -37,6 +39,12 @@ enum InkState: String, CaseIterable, Sendable {
             }
         case .write:
             switch tool {
+            case "cron": "正在处理定时任务"
+            case "pinkie_session_start": "正在创建子会话"
+            case "pinkie_mode_ask": "正在请求协作"
+            case "pinkie_session_message": "正在发送消息"
+            case "phone_todo": "正在整理待办"
+            case "phone_room": "正在处理子聊天"
             case "exec", "process", "bash": "正在运行命令"
             case "write", "edit", "apply_patch", "code_edit": "正在写文件"
             case "clekk_memory": "正在整理记忆"
@@ -94,10 +102,11 @@ enum InkState: String, CaseIterable, Sendable {
         case "pinkie_search", "web_search", "code_search": return .search
         case "memory_search", "memory_get": return .memory
         case "clekk_memory": return action == "search" || action == "list" ? .memory : .write
-        case "read", "web_fetch", "browser", "school_timetable": return .read
+        case "read", "web_fetch", "browser", "school_timetable", "pinkie_session_list", "watch_changes": return .read
         case "image_generate", "imagegen", "image_generation": return .paint
         case "exec", "process", "bash", "write", "edit", "apply_patch", "code_edit",
-             "phone_card", "daily_briefing", "ask_user": return .write
+             "phone_card", "daily_briefing", "ask_user", "cron", "phone_todo", "phone_room",
+             "pinkie_session_start", "pinkie_mode_ask", "pinkie_session_message": return .write
         case nil, "":
             if replying { return .reply }
             return operating ? .pointer : .thinking

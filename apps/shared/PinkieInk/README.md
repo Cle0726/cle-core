@@ -8,7 +8,11 @@ Test by dragging the title, beginning a reply, starting a computer action, takin
 
 ### Live title
 
-`flourishes.json` is the small 120 × 47 companion score. Each group reuses the same pen commands as the signature. For elapsed milliseconds t, s = sin(2π(t/period + phase)); translate by (dx,dy)·s, rotate by angle·s degrees and scale by 1+zoom·s about (x,y). Entry strokes draw only once. Reduced motion uses the complete drawing with s=0. The timers never advance a task.
+The chat title keeps the full **Super Pinkie** italic word visible. Its caption, pen mark and highlight change with the action. The introduction still uses the original signature; the portrait and flourish assets are not the chat animation.
+
+- The 15 state keys are the priority and timing layer. After it selects the current state, the two native InkCue definitions distinguish 22 tool actions and 9 conversation states (31 presentations). The 34 explicit tool names include aliases, not every tool the gateway can load. Memory reads and maintenance share one tool name but use different cues.
+- Each mark uses x/y digit pairs on a 0–9 grid with a space to lift the pen. Related actions can share a wave; the mark, direction and period distinguish them. A zero period is a held state, not a running timer. Reduced motion keeps the mark and caption.
+- Change both clients together. The shared score test compares wave, period, mark and alias expectations. Native tests check actual state selection.
 
 Only the active conversation's pending work is eligible for tool pictures. Raw tool names and the memory tool's action select a picture; question/approval, control and disconnection override work. A short gap need not replace the last stable tool. A terminal drawing requires an owned outcome, not an empty queue. Switching chats drops the old drawing. The welcome signature takes 2.88 s; the small idle signature still takes 1.18 s.
 
