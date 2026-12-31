@@ -205,6 +205,8 @@ internal fun HomeScreen(
   }
   // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
   LaunchedEffect(running == 0) {
+    // Starting a run cannot yet change its billed usage. Still poll during long work.
+    if (running > 0) delay(USAGE_POLL_MS)
     while (true) {
       quietly { app.pinkie.refreshMembership() }
       delay(USAGE_POLL_MS)
