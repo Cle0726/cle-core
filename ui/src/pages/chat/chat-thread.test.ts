@@ -46,6 +46,26 @@ it("retains history DOM across a sliding page, not across sessions or duplicate 
   expect(new Set(duplicate).size).toBe(2);
 });
 
+it("keeps the keys of live tools when the oldest one leaves the list", () => {
+  const tools = Array.from({ length: 4 }, (_, i) => ({
+    role: "assistant",
+    toolCallId: `call-${i}`,
+    timestamp: 1000 + i,
+    content: [{ type: "toolcall", name: "exec", arguments: {} }],
+  }));
+  const liveKeys = (toolMessages: unknown[]) =>
+    buildChatItems(createProps({ toolMessages })).flatMap((item) =>
+      item.kind === "group" ? item.messages.map((entry) => entry.key) : [],
+    );
+  const before = liveKeys(tools);
+  expect(before).toHaveLength(4);
+  expect(before[1]).toMatch(/^tool:assistant:call-1:/u);
+  expect(liveKeys(tools.slice(1))).toEqual(before.slice(1));
+  expect(new Set(liveKeys([tools[0], tools[0]])).size).toBe(
+    liveKeys([tools[0], tools[0]]).length,
+  );
+});
+
 function messageGroups(props: Partial<BuildChatItemsProps>): MessageGroup[] {
   return buildChatItems(createProps(props)).filter((item) => item.kind === "group");
 }

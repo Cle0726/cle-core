@@ -1,6 +1,8 @@
 import { html, render } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageGroup, ToolCard } from "../../../lib/chat/chat-types.ts";
+import { buildChatTimelineItems } from "../chat-thread.ts";
+import { collapseTimelineRows } from "../chat-timeline-rows.ts";
 import { pinkieTimelineView } from "../chat-timeline-view.ts";
 import type { TimelineItem } from "../chat-timeline.ts";
 import { createProcessCardController } from "../process-card-controller.ts";
@@ -471,4 +473,117 @@ it("exposes data-pinkie-tool-calls on collapsed process cards for plan-card anch
   } finally {
     host.remove();
   }
+});
+
+describe("a long running job", () => {
+  const session = "agent:main:long-job";
+  // Two shapes, as in the product: a row that inherits its neighbour's place
+  // cannot reuse the DOM there and gets rebuilt.
+  const plain = (row: TimelineItem) =>
+    row.role === "tool"
+      ? html`<p data-row=${row.key}></p>`
+      : html`<i data-row=${row.key}></i>`;
+  const step = (index: number) => 1000 + index * 10;
+
+  function renderJob(host: HTMLElement, firstTool: number, steps: number): HTMLElement[] {
+    const range = (from: number) =>
+      Array.from({ length: steps - from }, (_, offset) => from + offset);
+    const card = (
+      buildChatTimelineItems({
+        sessionKey: session,
+        messages: [{ role: "user", content: "run the tests", timestamp: 1 }],
+        streamSegments: range(0).map((index) => ({
+          text: `step ${index} starts`,
+          ts: step(index),
+          toolCallId: `call-${index}`,
+        })),
+        toolMessages: range(firstTool).map((index) => ({
+          role: "assistant",
+          toolCallId: `call-${index}`,
+          timestamp: step(index),
+          content: [
+            { type: "toolcall", name: "exec", arguments: { command: `test ${index}` } },
+            { type: "toolresult", name: "exec", text: "ok" },
+          ],
+        })),
+        stream: null,
+        streamStartedAt: null,
+        showToolCalls: true,
+      }) as unknown as TimelineItem[]
+    ).find((item) => item.isProcessCard)!;
+    pinkieTimelineView(card.key).processChoice = true;
+    render(renderTimelineGroup(card, session, plain), host);
+    return [...host.querySelectorAll<HTMLElement>("[data-row]")];
+  }
+
+  it.each([
+    { name: "the oldest live tool is dropped", from: [0, 30], to: [1, 31], leaves: 1 },
+    { name: "the 80-row window moves on", from: [0, 45], to: [0, 46], leaves: 2 },
+  ])("keeps every remaining row when $name", ({ from, to, leaves }) => {
+    const host = document.createElement("div");
+    const before = renderJob(host, from[0]!, from[1]!);
+    const keys = before.map((row) => row.dataset.row);
+    const after = renderJob(host, to[0]!, to[1]!);
+
+    const kept = before.filter((row) => host.contains(row));
+    expect(before.length - kept.length).toBe(leaves);
+    expect(after.slice(0, kept.length)).toEqual(kept);
+    expect(kept.map((row) => row.dataset.row)).toEqual(
+      keys.filter((_, index) => kept.includes(before[index]!)),
+    );
+  });
+
+  it("keeps the thoughts of folded rows while the window moves on", async () => {
+    const card = (rowCount: number) =>
+      ({
+        kind: "group",
+        key: `pinkie:process:${session}:run:folded`,
+        role: "assistant",
+        messages: [],
+        timestamp: 1,
+        isProcessCard: true,
+        processLive: true,
+        processThinkingSegments: [1, 2, 3].map((anchor) => ({
+          text: `thought ${anchor}`,
+          ms: 0,
+          anchor,
+        })),
+        processRows: collapseTimelineRows(
+          Array.from({ length: rowCount }, (_, index) => ({
+            kind: "group",
+            key: `row-${index}`,
+            role: "assistant",
+            messages: [],
+            pinkieThinkingAnchor: index,
+          })),
+          80,
+          "folded",
+        ),
+        processRowCount: rowCount,
+      }) as TimelineItem;
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const thoughts = async (rowCount: number) => {
+        render(renderTimelineGroup(card(rowCount), session, plain), host);
+        await Promise.all(
+          [...host.querySelectorAll<ProcessThinkingBox>("laolao-process-thinking")].map(
+            (slot) => slot.updateComplete,
+          ),
+        );
+        return [...host.querySelectorAll<HTMLElement>(".pinkie-thinking")];
+      };
+      const before = await thoughts(90);
+      const after = await thoughts(92);
+      expect(before).toHaveLength(3);
+      expect(after).toEqual(before);
+      // Same place as before: under "earlier steps", above the first visible row.
+      const slot = after[0]!.closest("laolao-process-thinking")!;
+      expect(slot.previousElementSibling?.className).toBe("chat-timeline-overflow");
+      expect(slot.nextElementSibling?.getAttribute("data-row")).toBe("row-13");
+      expect(slot.getAttribute("data-pinkie-thinking-seg")).toBe("13");
+    } finally {
+      host.remove();
+    }
+  });
 });
