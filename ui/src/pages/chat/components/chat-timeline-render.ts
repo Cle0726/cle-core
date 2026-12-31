@@ -2,12 +2,13 @@
 // slots and the "earlier steps" overflow. Plain groups go to the native
 // message-group renderer passed in by the thread.
 import { html, nothing, type TemplateResult } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
 import { normalizeRoleForGrouping } from "../../../lib/chat/message-normalizer.ts";
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
 import "./process-status-pill.ts";
 import "./process-thinking-box.ts";
-import { pinkieChildRunIsActive } from "../chat-timeline-rows.ts";
+import { pinkieChildRunIsActive, processRowDomKey } from "../chat-timeline-rows.ts";
 import {
   pinkieProcessOpen,
   pinkieTimelineMore,
@@ -49,6 +50,8 @@ export type ProcessSnapshotGetter = (cardKey: string) => ProcessCardSnapshot | n
 
 type TimelineRowItem = TimelineItem & {
   pinkieThinkingAnchor?: number;
+  /** Slot drawn after the row instead of before it (the overflow row only). */
+  pinkieThinkingAfter?: number;
   pinkieThinkingKey?: string;
 };
 
@@ -174,16 +177,35 @@ function renderRow(
   episodes: readonly ProcessThinkingSlotEpisode[],
   render: (group: TimelineItem) => unknown,
 ): TemplateResult {
-  return html`${row.pinkieThinkingAnchor
-    ? html`<laolao-process-thinking
-        class="pinkie-process__thinking"
-        .seg=${row.pinkieThinkingAnchor}
-        .rowCount=${rowCount}
-        .episodes=${episodes}
-        data-pinkie-thinking=${thinkingKey}
-        data-pinkie-thinking-seg=${row.pinkieThinkingAnchor}
-      ></laolao-process-thinking>`
-    : nothing}${row.kind === "group" ? render(row) : nothing}`;
+  const slot = (anchor: number | undefined) =>
+    anchor
+      ? html`<laolao-process-thinking
+          class="pinkie-process__thinking"
+          .seg=${anchor}
+          .rowCount=${rowCount}
+          .episodes=${episodes}
+          data-pinkie-thinking=${thinkingKey}
+          data-pinkie-thinking-seg=${anchor}
+        ></laolao-process-thinking>`
+      : nothing;
+  return html`${slot(row.pinkieThinkingAnchor)}${row.kind === "group"
+    ? render(row)
+    : nothing}${slot(row.pinkieThinkingAfter)}`;
+}
+
+/** Thoughts whose row is folded away all land in the first visible slot, and
+ * that slot belongs to another row after every step. Let the overflow row own
+ * it: same elements in the same order, but the thoughts keep their DOM. */
+function pinFoldedThoughtSlot(rows: TimelineRowItem[]): TimelineRowItem[] {
+  const [overflow, first, ...rest] = rows;
+  if (!overflow?.timelineOverflow || !first?.pinkieThinkingAnchor) {
+    return rows;
+  }
+  return [
+    { ...overflow, pinkieThinkingAfter: first.pinkieThinkingAnchor },
+    { ...first, pinkieThinkingAnchor: undefined },
+    ...rest,
+  ];
 }
 
 function renderProcessCard(
@@ -340,7 +362,7 @@ function renderProcessCard(
                 .pinkieLegacyKey=${card.processLegacyKey || ""}
               ></laolao-process-thinking>
               <div class="pinkie-process__rows">
-                ${card.processRows.map((row) =>
+                ${repeat(pinFoldedThoughtSlot(card.processRows), processRowDomKey(), (row) =>
                   renderRow(row, card.key, rowCount, episodes, render),
                 )}
               </div>
@@ -393,7 +415,7 @@ function renderOverflow(
     </summary>
     ${view.open
       ? html`<div class="chat-timeline-overflow__body">
-          ${pinkieTimelineRows(item, hidden).map((row) =>
+          ${repeat(pinkieTimelineRows(item, hidden), processRowDomKey(), (row) =>
             renderRow(
               { ...row, timelineOverflow: false },
               row.pinkieThinkingKey || "",
