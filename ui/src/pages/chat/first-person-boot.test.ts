@@ -119,6 +119,26 @@ describe("installFirstPerson", () => {
     // Detached nodes are released via WeakMap and never block live restoration.
     app.querySelector("#b")?.remove();
     document.documentElement.setAttribute("data-laolao-mode", "metre");
+    for (const fn of listeners.get("laolao:modechange") ?? []) {
+      fn();
+    }
+    expect(app.querySelector("#a")?.textContent).toBe("我觉得可以");
+    // External subtrees on document.body (outside openclaw-app) also restore on metre switch.
+    document.documentElement.removeAttribute("data-laolao-mode");
+    const external = document.createElement("div");
+    external.innerHTML = `<div class="chat-group assistant"><span>我来帮你</span></div>`;
+    document.body.append(external);
+    boot?.bridge.renderTree(external);
+    expect(external.querySelector("span")?.textContent).toBe("碧琪来帮你");
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    for (const fn of listeners.get("laolao:modechange") ?? []) {
+      fn();
+    }
+    boot?.bridge.renderTree(external);
+    expect(external.querySelector("span")?.textContent).toBe("我来帮你");
+    external.remove();
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
     listeners.get("laolao:modechange")?.forEach((fn) => fn());
     expect(app.querySelector("#a")?.textContent).toBe("我觉得可以");
     document.documentElement.setAttribute("data-laolao-mode", "chat");
