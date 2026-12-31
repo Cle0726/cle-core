@@ -184,33 +184,47 @@ export function createPinkieMotion(
     if (cached) {
       return cached;
     }
-    const image = new root.Image();
+    let image: HTMLImageElement | null = new root.Image();
     image.decoding = "async";
     const pending = new Promise<boolean>((resolve) => {
       let done = false;
+      const onLoad = () => {
+        const current = image;
+        if (!current) {
+          finish(false);
+          return;
+        }
+        if (current.decode) {
+          current.decode().then(
+            () => finish(true),
+            () => finish(current.naturalWidth > 0),
+          );
+        } else {
+          finish(current.naturalWidth > 0);
+        }
+      };
+      const onError = () => finish(false);
       const finish = (ok: boolean): void => {
         if (done) {
           return;
         }
         done = true;
         root.clearTimeout(timer);
+        if (image) {
+          image.removeEventListener?.("load", onLoad);
+          image.removeEventListener?.("error", onError);
+          // Release the HTMLImageElement once decoded so Chromium can evict
+          // unused 6 MB RGBA bitmaps from renderer/GPU memory when offscreen.
+          image = null;
+        }
         if (!ok) {
           images.delete(source);
         }
         resolve(ok);
       };
       const timer = root.setTimeout(() => finish(false), 10_000);
-      image.addEventListener("load", () => {
-        if (image.decode) {
-          image.decode().then(
-            () => finish(true),
-            () => finish(image.naturalWidth > 0),
-          );
-        } else {
-          finish(image.naturalWidth > 0);
-        }
-      });
-      image.addEventListener("error", () => finish(false));
+      image.addEventListener("load", onLoad);
+      image.addEventListener("error", onError);
       image.src = source;
     });
     images.set(source, pending);

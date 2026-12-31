@@ -321,4 +321,16 @@ describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
   it("returns null without a document", () => {
     expect(installBuddyRig({} as Record<string, unknown>)).toBeNull();
   });
+
+  it("skips eager background warming on Windows WebView2", async () => {
+    document.documentElement.dataset.pinkiePlatform = "windows";
+    try {
+      const api = install(createProxyGl().gl)!.api;
+      api.warm(["/buddy/rest.png", "/buddy/happy.png"]);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(loadImage).not.toHaveBeenCalled();
+    } finally {
+      delete document.documentElement.dataset.pinkiePlatform;
+    }
+  });
 });

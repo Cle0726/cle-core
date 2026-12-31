@@ -55,4 +55,21 @@ describe("audit event worker", () => {
     expect(errors).toEqual([]);
     expect(listAuditEvents({ database, limit: 10 }).events).toHaveLength(1);
   });
+
+  it("retires the worker after idle timeout and respawns seamlessly on the next record", async () => {
+    const stateDir = makeTempDir(tempDirs, "openclaw-audit-writer-idle-");
+    const database = { env: { OPENCLAW_STATE_DIR: stateDir } };
+    const errors: string[] = [];
+    const writer = createAuditEventWriter({
+      stateDir,
+      idleTimeoutMs: 50,
+      onError: (error) => errors.push(error),
+    });
+    expect(writer.record({ ...input(), sourceSequence: 1, runId: "run-idle-1" })).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(writer.record({ ...input(), sourceSequence: 2, runId: "run-idle-2" })).toBe(true);
+    await writer.stop();
+    expect(errors).toEqual([]);
+    expect(listAuditEvents({ database, limit: 10 }).events).toHaveLength(2);
+  });
 });

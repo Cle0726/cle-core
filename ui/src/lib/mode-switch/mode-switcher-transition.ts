@@ -224,6 +224,14 @@ export function createModeSwitcherTransition(options: {
       return;
     }
     preloading = true;
+    // Windows WebView2: skip eager 5-mode WebGL + full-res PNG warm-up (~200MB);
+    // hovering or clicking a mode still loads its transition assets on demand.
+    const isWindowsWebView =
+      root.dataset.pinkiePlatform === "windows" ||
+      typeof (win as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+    if (isWindowsWebView) {
+      return;
+    }
     const m = motion();
     // All assets are local: pre-decode during the first idle window. PinkieMotion dedupes promises.
     const decorated = modes.filter((mode) => !mode.plain);
