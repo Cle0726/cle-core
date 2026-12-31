@@ -1,6 +1,8 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.pinkie.timetable.Timetable
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -21,6 +23,31 @@ class LocalMemoryTest {
   @get:Rule val folder = TemporaryFolder()
 
   private fun open(name: String = "memory") = LocalMemory(File(folder.root, name)) { 100 }
+
+  @Test
+  fun newConversationRecallsExplicitMemoryInSystemTurnNotOldHistory() =
+    runTest {
+      val requests = mutableListOf<List<DirectChatTurn>>()
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "chat.json"),
+          stream = { turns, _ ->
+            requests.add(turns)
+            "好\n<remember>喜欢蓝色</remember>"
+          },
+          scope = this,
+          memories = open(),
+        )
+      chat.bind("a")
+      chat.send("记住我喜欢蓝色", Timetable())
+      testScheduler.advanceUntilIdle()
+      chat.reset()
+      chat.send("喜欢什么颜色", Timetable())
+      testScheduler.advanceUntilIdle()
+      val second = requests[1]
+      assertEquals(listOf("system", "user"), second.map { it.role })
+      assertTrue("喜欢蓝色" in second.first().content)
+    }
 
   @Test
   fun onlyExplicitCurrentTurnWritesAndPinnedOrRelevantRecordsAreRetrieved() {

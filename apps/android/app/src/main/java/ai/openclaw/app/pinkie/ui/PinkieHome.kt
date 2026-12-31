@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneTodoBook
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
@@ -116,6 +117,17 @@ private data class TodosAt(
 /** What covers the whole screen on top of the chat. */
 private enum class HomeCover { SCREEN, }
 
+internal fun offerDirectChat(
+  connected: Boolean,
+  routing: MemoryLoadState,
+): Boolean = !connected || routing == MemoryLoadState.FAILED || routing == MemoryLoadState.UNSUPPORTED
+
+internal fun canReturnToComputer(
+  hasComputer: Boolean,
+  preferPhoneChat: Boolean,
+  summarize: Boolean,
+): Boolean = hasComputer && preferPhoneChat && !summarize
+
 @Composable
 internal fun HomeScreen(
   app: NodeApp,
@@ -124,7 +136,9 @@ internal fun HomeScreen(
   onComputers: () -> Unit,
 ) {
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
-  val directState by app.directChat.state.collectAsState()
+  val chat = app.directChat
+  val directState by chat.state.collectAsState()
+  val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
   var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(connection.isConnected) {
     if (connection.isConnected) preferPhoneChat = false
@@ -266,8 +280,12 @@ internal fun HomeScreen(
       ) {
         BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
         if (directMode) {
+          BackHandler(enabled = watching && canReturnToComputer(hasComputer, preferPhoneChat, summarize)) {
+            preferPhoneChat = false
+          }
           DirectChatPane(
             app = app,
+            draft = phoneDraft,
             state = directState,
             timetable = table,
             behind = behind,
@@ -303,7 +321,8 @@ internal fun HomeScreen(
               // One line above the composer: the way to chat from the phone while the computer is away,
               // otherwise where the week stands.
               notice = {
-                if (!connection.isConnected) {
+                val routing by app.pinkieMemory.routing.collectAsState()
+                if (offerDirectChat(connection.isConnected, routing)) {
                   Text(
                     "手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,

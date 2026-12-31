@@ -326,23 +326,28 @@ struct HomeView: View {
 
     @ViewBuilder private func conversation(topInset: CGFloat) -> some View {
         if self.directMode {
-            DirectChatPane(
-                direct: self.model.directChat,
-                timetable: self.timetable.timetable,
-                member: self.model.membership,
-                onPlans: { self.plans = $0 },
-                onSchedule: { dismissPinkieKeyboard(); self.timetable.shown = true },
-                onComputers: { dismissPinkieKeyboard(); self.onComputers() })
+            RoomPage(room: self.model.computerId != nil && self.model.chat != nil ? "direct-phone" : nil, onBack: {
+                dismissPinkieKeyboard()
+                self.preferPhoneChat = false
+            }, bothEdges: true, allowPull: self.watching) {
+                DirectChatPane(
+                    direct: self.model.directChat,
+                    timetable: self.timetable.timetable,
+                    member: self.model.membership,
+                    onPlans: { self.plans = $0 },
+                    onSchedule: { dismissPinkieKeyboard(); self.timetable.shown = true },
+                    onComputers: { dismissPinkieKeyboard(); self.onComputers() })
+            }
         } else if let chat = self.model.chat {
             RoomPage(room: self.model.roomHere == nil ? nil : chat.sessionKey, onBack: { self.model.leaveRoom() }) {
                 ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = $0 }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
                     .overlay(alignment: .top) {
-                        if !self.connected {
+                        if !self.connected || self.model.memory.routing == .failed || self.model.memory.routing == .unsupported {
                             Button {
                                 self.preferPhoneChat = true
                             } label: {
-                                Text("电脑未在线 · 点此先用手机直连聊天")
-                                    .font(.caption.weight(.medium))
+                                Text(self.connected ? "手机记忆暂不可用 · 点此手机直连" : "电脑未在线 · 点此先用手机直连聊天")
+                                    .font(.song(13, .medium, relativeTo: .caption))
                                     .foregroundStyle(Glass.ink)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 8)

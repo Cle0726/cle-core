@@ -33,12 +33,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +59,7 @@ import java.util.UUID
 @Composable
 internal fun DirectChatPane(
   app: NodeApp,
+  draft: MutableState<String>,
   state: DirectChatState,
   timetable: Timetable,
   behind: HazeState,
@@ -67,7 +68,7 @@ internal fun DirectChatPane(
   onComputers: () -> Unit,
   schedule: @Composable () -> Unit,
 ) {
-  var input by rememberSaveable { mutableStateOf("") }
+  var input by draft
   var attachNote by remember { mutableStateOf<String?>(null) }
   var floating by remember { mutableIntStateOf(0) }
   val flights = remember { SendFlights() }

@@ -8,9 +8,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,6 +31,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PinkieDirectChatTest {
@@ -98,6 +103,98 @@ class PinkieDirectChatTest {
       } finally {
         server.shutdown()
       }
+    }
+
+  @Test
+  fun stopInterruptsAStalledStreamBeforeTheReadTimeout() =
+    runBlocking {
+      val server = MockWebServer()
+      server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+      server.start()
+      try {
+        val api = PinkieAccountApi(server.url("/").toString())
+        val request = launch(Dispatchers.IO) { api.chatStream(session, listOf(DirectChatTurn("user", "hi"))) {} }
+        try {
+          assertTrue(server.takeRequest(5, TimeUnit.SECONDS) != null)
+          request.cancel()
+          withTimeout(3000) { request.join() }
+        } finally {
+          request.cancel()
+        }
+      } finally {
+        server.shutdown()
+      }
+    }
+
+  @Test
+  fun oversizedRequestDoesNotCycleThroughModels() =
+    runTest {
+      val server = MockWebServer()
+      server.enqueue(MockResponse().setResponseCode(413))
+      server.enqueue(MockResponse().setResponseCode(401))
+      server.start()
+      try {
+        val api = PinkieAccountApi(server.url("/").toString())
+        val result = runCatching { api.chatStream(session, listOf(DirectChatTurn("user", "hi"))) {} }
+        assertEquals(1, server.requestCount)
+        assertTrue(result.exceptionOrNull()?.message?.contains("过长") == true)
+      } finally {
+        server.shutdown()
+      }
+    }
+
+  @Test
+  fun interruptedActiveAndQueuedMessagesCanBeRetriedAfterRestart() =
+    runTest {
+      val file = File(folder.root, "interrupted.json")
+      val chat = PinkieDirectChat(file, { _, _ -> "ok" }, scope = this)
+      chat.bind("a")
+      chat.send("one", Timetable(), id = "1")
+      chat.send("two", Timetable(), id = "2")
+      val queued = chat.state.value.messages
+      assertFalse(queued.any { it.failed })
+      val saved = File(folder.root, "recovered.json")
+      file.copyTo(saved)
+      advanceUntilIdle()
+      val recovered = PinkieDirectChat(saved, { _, _ -> "done" }, scope = this)
+      recovered.bind("a")
+      val interrupted = recovered.state.value.messages
+      assertEquals(listOf("1", "2"), interrupted.filter { it.failed }.map { it.id })
+      assertFalse(recovered.state.value.sending)
+      assertTrue(recovered.retry("2", Timetable()))
+      advanceUntilIdle()
+      val reopened = PinkieDirectChat(saved, { _, _ -> "unused" }, scope = this)
+      reopened.bind("a")
+      val restored = reopened.state.value.messages
+      assertEquals(listOf("1"), restored.filter { it.failed }.map { it.id })
+      assertEquals("done", restored.last().text)
+    }
+
+  @Test
+  fun promptFailureDoesNotWedgeTheQueueOrThrowOnTheSender() =
+    runTest {
+      var first = true
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "clock.json"),
+          { _, _ -> "ok" },
+          scope = this,
+          clock = {
+            check(!first)
+            LocalDateTime.now()
+          },
+        )
+      chat.bind("a")
+      assertTrue(chat.send("one", Timetable()))
+      advanceUntilIdle()
+      val failed = chat.state.value.messages
+      assertTrue(failed.single().failed)
+      first = false
+      assertTrue(chat.send("two", Timetable()))
+      advanceUntilIdle()
+      assertFalse(chat.state.value.sending)
+      val answered = chat.state.value.messages
+      assertEquals("ok", answered.last().text)
     }
 
   @Test

@@ -535,6 +535,7 @@ struct PinkieAccountAPI: Sendable {
             return .networkDrop(PinkieProblem(text: "连不上官方服务，请检查网络后再试。"))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 413 { throw PinkieProblem(text: "发送内容过长，请缩短消息或开启新对话。") }
         if status != 200 {
             var data = Data()
             do {
