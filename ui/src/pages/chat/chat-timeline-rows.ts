@@ -413,6 +413,22 @@ export function pinkieGroupCallIds(item: TimelineItem | undefined): string[] {
   return [...ids];
 }
 
+/** Lit identity for the rows of one process card. While a long job runs, rows
+ * leave from the front, so a position hands every row its neighbour's DOM and
+ * the whole card is torn down and rebuilt at each step. Row keys carry a
+ * page-relative index that moves the same way; use the call id, or the key
+ * without that index. */
+export function processRowDomKey(): (row: TimelineItem) => string {
+  const seen = new Map<string, number>();
+  return (row) => {
+    const [callId] = row.timelineOverflow ? [] : pinkieGroupCallIds(row);
+    const id = callId ?? row.key.replace(/(\bmsg:[^:]+:\d+):\d+/u, "$1");
+    const ordinal = seen.get(id) ?? 0;
+    seen.set(id, ordinal + 1);
+    return ordinal ? `${id}#${ordinal}` : id;
+  };
+}
+
 /** Native control-ui renders the live tool stream after every chat message,
  * and a steered follow-up is appended to the messages. Rows that started
  * before that follow-up belong to the run it interrupted; rows that history
