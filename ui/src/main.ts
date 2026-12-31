@@ -19,7 +19,10 @@ syncDocumentPublicAssetLinks();
 // Boot auto-register: ./boot/<NNN>-name.ts install() in filename order (see boot/registry.ts).
 installBootModules();
 
-if (isProd && "serviceWorker" in navigator) {
+const isDesktopWebView2 =
+  typeof (window as Window & { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+
+if (isProd && !isDesktopWebView2 && "serviceWorker" in navigator) {
   const swUrl = new URL(inferControlUiPublicAssetPath("sw.js"), window.location.origin);
   swUrl.searchParams.set("v", currentControlUiBuildId);
   navigator.serviceWorker.addEventListener("message", (event) => {
@@ -28,8 +31,10 @@ if (isProd && "serviceWorker" in navigator) {
     }
   });
   void navigator.serviceWorker.register(swUrl, { updateViaCache: "none" });
-} else if (!isProd && "serviceWorker" in navigator) {
-  // Unregister any leftover dev SW to avoid stale cache issues.
+} else if ((!isProd || isDesktopWebView2) && "serviceWorker" in navigator) {
+  // Unregister any leftover dev or desktop-WebView2 SW: desktop loopback serves
+  // assets directly from local disk and a persistent SW spawns an extra ~80 MB
+  // msedgewebview2 renderer process.
   void navigator.serviceWorker.getRegistrations().then((registrations) => {
     for (const r of registrations) {
       void r.unregister();
