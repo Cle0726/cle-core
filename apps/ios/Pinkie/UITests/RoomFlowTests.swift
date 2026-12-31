@@ -94,7 +94,7 @@ final class RoomFlowTests: XCTestCase {
     }
 
     private func backToMain() {
-        let title = self.app.buttons.matching(NSPredicate(format: "label == '港赛' OR label == '作业' OR label == 'trip'")).firstMatch
+        let title = self.app.buttons.matching(NSPredicate(format: "label == '港赛' OR label == '作业' OR label BEGINSWITH[c] 'trip'")).firstMatch
         title.tap()
         self.wait(self.app.buttons["子聊天"], "回到主对话")
         self.see("电脑在线")
@@ -149,16 +149,12 @@ final class RoomFlowTests: XCTestCase {
 
         self.openDrawer()
         self.app.buttons["＋ 新开子聊天"].tap()
-        let field = self.app.textFields["名字"]
-        self.wait(field, "起名字")
-        XCTAssertTrue(self.app.keyboards.firstMatch.waitForExistence(timeout: 10), "键盘没有直接弹出")
-        self.shot("r8-naming")
-        field.typeText("trip")
-        self.app.buttons["创建"].tap()
-        self.wait(self.app.buttons["trip"], "建好直接进去")
+        self.wait(self.app.buttons["新对话"], "建好直接进去")
+        XCTAssertFalse(self.app.textFields["名字"].exists)
         self.shot("r9-created")
-        self.app.buttons["帮我理一下下一步"].tap()
+        self.say("trip planning for Hangzhou")
         self.see("知道了", 60)
+        self.wait(self.row("trip"), "根据首轮对话自动命名", 60)
         self.shot("r9b-opened")
         self.backToMain()
         self.openDrawer()

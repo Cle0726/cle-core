@@ -6,17 +6,12 @@ import ai.openclaw.app.pinkie.ROOM_TITLE_MAX
 import ai.openclaw.app.pinkie.RoomSupport
 import ai.openclaw.app.pinkie.roomStateLabel
 import ai.openclaw.app.pinkie.roomTime
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -97,7 +92,7 @@ import androidx.compose.ui.unit.sp
 
 /** What the panel can do; each throws [PinkieException] with words to show. */
 internal class RoomActions(
-  val create: suspend (title: String) -> Unit,
+  val create: suspend () -> Unit,
   val rename: suspend (key: String, title: String) -> Unit,
   val archive: suspend (key: String) -> Unit,
   val restore: suspend (key: String) -> Unit,
@@ -151,7 +146,6 @@ private fun RoomLetters(panel: RoomPanel) {
   val doing = rememberAction()
   var query by rememberSaveable { mutableStateOf("") }
   var searching by rememberSaveable { mutableStateOf(false) }
-  var adding by rememberSaveable { mutableStateOf(false) }
   var folded by rememberSaveable { mutableStateOf(true) }
   var edit by remember { mutableStateOf<RoomEdit?>(null) }
   val rooms = panel.rooms
@@ -245,24 +239,10 @@ private fun RoomLetters(panel: RoomPanel) {
     }
     live.forEach { room -> key(room.key) { row(room) } }
     if (panel.support == RoomSupport.Yes && !searching && !cut) {
-      AnimatedContent(
-        targetState = adding,
-        transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) },
-        label = "add-room",
-      ) { naming ->
-        if (naming) {
-          NewRoom(busy = doing.busy, onCancel = { adding = false }) { title ->
-            doing.run {
-              actions.create(title)
-              adding = false
-            }
-          }
-        } else {
-          PaperKey("＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = 14.dp, bottom = Space.XS)) {
-            doing.clear()
-            edit = null
-            adding = true
-          }
+      PaperKey(if (doing.busy) "请稍候…" else "＋ 开一个子聊天", Modifier.fillMaxWidth().padding(top = 14.dp, bottom = Space.XS)) {
+        if (!doing.busy) {
+          edit = null
+          doing.run { actions.create() }
         }
       }
     }
@@ -740,33 +720,6 @@ private fun Modifier.aboveKeyboard(): Modifier {
     whole.bringIntoView()
   }
   return bringIntoViewRequester(whole)
-}
-
-/** The key that opened it becomes a slip to write the name on; the keyboard is up at once. */
-@Composable
-private fun NewRoom(
-  busy: Boolean,
-  onCancel: () -> Unit,
-  onCreate: (String) -> Unit,
-) {
-  var title by rememberSaveable { mutableStateOf("") }
-  val field = remember { FocusRequester() }
-  LaunchedEffect(Unit) { field.requestFocus() }
-  val send = { if (title.isNotBlank() && !busy) onCreate(title.trim()) }
-  Column(
-    Modifier
-      .aboveKeyboard()
-      .fillMaxWidth()
-      .padding(top = 6.dp, bottom = Space.S)
-      .letterPaper()
-      .padding(start = 13.dp, end = 13.dp, top = Space.M, bottom = 9.dp),
-  ) {
-    NameLine(title, Modifier.focusRequester(field), onDone = send) { title = it }
-    Row(Modifier.padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(Space.S)) {
-      SlipKey("取消", Modifier.weight(1f), enabled = !busy, onClick = onCancel)
-      SlipKey("开", Modifier.weight(1f), main = true, enabled = title.isNotBlank() && !busy, onClick = send)
-    }
-  }
 }
 
 @Composable
