@@ -104,7 +104,10 @@ internal fun RoomShell(
   }
   // The title service runs after the reply. Only revisit the visible, still unnamed room.
   val needsTopic =
-    connected && !directMode && !open && running == 0 &&
+    connected &&
+      !directMode &&
+      !open &&
+      running == 0 &&
       rooms.any { it.key == key && it.title == "新对话" && it.last.isNotBlank() }
   LaunchedEffect(computer, key, needsTopic) {
     if (!needsTopic) return@LaunchedEffect
