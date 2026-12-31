@@ -11,7 +11,7 @@ struct LivingSignature: View {
 
     var body: some View {
         let period = self.cue.score.periodMs
-        let paused = self.still || self.scene != .active || period == 0 || self.finger != nil
+        let paused = self.still || self.scene != .active || self.cue == .idle || period == 0 || self.finger != nil
         return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { tick in
             let elapsed = max(0, tick.date.timeIntervalSince(self.start))
             let phase = paused ? 0.0 : (elapsed * 1000 / Double(max(1, period))).truncatingRemainder(dividingBy: 1)
@@ -46,6 +46,7 @@ struct LivingSignature: View {
     private func light(at position: Double, phase: Double) -> Double {
         if self.still { return 0 }
         if let finger { return InkCue.think.light(at: position, phase: Double(finger)) }
+        if self.cue == .idle { return 0 }
         return self.cue.light(at: position, phase: phase)
     }
 

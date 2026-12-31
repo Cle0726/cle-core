@@ -351,8 +351,8 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     while (group?.hasAttribute("data-cle-member")) {
       group = group.previousElementSibling;
     }
-    const btn = group?.querySelector(":scope > .cle-run:not(.cle-plan)");
-    if (btn) {
+    const btn = group?.querySelector(":scope > .cle-run");
+    if (btn?.matches(FOLDED)) {
       folded.add(btn);
     }
   }
@@ -428,7 +428,8 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
         }
         collect(el);
         if (el.childElementCount) {
-          el.querySelectorAll(ROW + ", " + FOLDED).forEach(collect);
+          el.querySelectorAll(ROW).forEach((row) => rows.add(row));
+          el.querySelectorAll(FOLDED).forEach((btn) => folded.add(btn));
         }
       }
     }

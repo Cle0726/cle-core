@@ -55,8 +55,8 @@ internal fun LivingSignature(
   val lettering = remember(context, color) { ChatLettering(context, color.toArgb()) }
   var phase by remember { mutableFloatStateOf(0f) }
   val period = cue.periodMs
-  LaunchedEffect(period, visible, scale) {
-    if (period == 0 || !visible || scale <= 0f) return@LaunchedEffect
+  LaunchedEffect(cue, period, visible, scale) {
+    if (cue == InkCue.Idle || period == 0 || !visible || scale <= 0f) return@LaunchedEffect
     var previous = withFrameNanos { it }
     while (true) {
       val now = withFrameNanos { it }
