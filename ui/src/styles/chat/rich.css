@@ -783,6 +783,17 @@ html:not(#p1):not(#p2):not(#p3) .pk-plan {
   line-height: 1.55;
   animation: pk-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
+html:not(#p1):not(#p2):not(#p3) .pk-plan.pk-plan--docked {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-plan.pk-plan--docked .pk-plan__list {
+  max-height: min(220px, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 html:not(#p1):not(#p2):not(#p3) .pk-plan__head {
   all: unset;
   box-sizing: border-box;
