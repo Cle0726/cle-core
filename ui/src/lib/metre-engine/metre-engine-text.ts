@@ -6,6 +6,7 @@
  * rules are the injection's, unchanged.
  */
 
+import { toolPurpose } from "../cle-signature/tool-intent.ts";
 import { esc } from "./metre-engine-store.ts";
 
 /** One timeline item of `pinkie.engines.session`'s summary. */
@@ -19,6 +20,7 @@ export type StageItem = {
   startedAt?: string;
   completedAt?: string;
   command?: string;
+  pinkieStatus?: string;
   output?: string;
   exitCode?: number | null;
   file?: string;
@@ -259,6 +261,7 @@ export function stepOf(summary: StageSummary | null | undefined): {
   kind: string;
   text: string;
   mono?: boolean;
+  purpose?: string;
 } {
   if (summary?.pending?.length) {
     return { kind: "ask", text: "" };
@@ -269,8 +272,12 @@ export function stepOf(summary: StageSummary | null | undefined): {
       return { kind: "think", text: "" };
     case "command": {
       const command = String(item.command || "");
+      const kind = /\b(?:test|jest|vitest|pytest|cargo test|go test)\b/.test(command)
+        ? "test"
+        : "exec";
       return {
-        kind: /\b(?:test|jest|vitest|pytest|cargo test|go test)\b/.test(command) ? "test" : "exec",
+        kind,
+        purpose: toolPurpose("exec", { command, pinkieStatus: item.pinkieStatus }, kind),
         text: command.split("\n")[0].slice(0, 80),
         mono: true,
       };
@@ -289,7 +296,11 @@ export function stepOf(summary: StageSummary | null | undefined): {
     case "web":
       return { kind: "search", text: String(item.text || "") };
     case "tool":
-      return { kind: "tool", text: String(item.name || "") };
+      return {
+        kind: "tool",
+        text: String(item.name || ""),
+        purpose: toolPurpose(item.name || "", { pinkieStatus: item.pinkieStatus }, "tool"),
+      };
     case "todo":
     case "plan":
       return { kind: "plan", text: "" };
