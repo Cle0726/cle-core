@@ -74,6 +74,13 @@ struct RoomShell<Page: View>: View {
     /// New words or a failure in the chat on screen.
     private var unseen: Bool { self.model.rooms.room(self.current).map { $0.unread || $0.failed } ?? false }
 
+    private var pendingTitle: String? {
+        guard self.connected, !self.model.front.isOpen, !self.model.front.directMode,
+              self.model.chat?.pendingRunCount == 0, let room = self.model.rooms.room(self.current),
+              room.title == "新对话", !room.last.isEmpty else { return nil }
+        return self.current
+    }
+
     var body: some View {
         let store = self.model.rooms
         let front = self.model.front
@@ -85,8 +92,8 @@ struct RoomShell<Page: View>: View {
                 current: self.current,
                 sessions: self.model.chat?.sessions ?? [],
                 problem: self.problem,
-                onCreate: { title in
-                    let made = try await store.create(title: title)
+                onCreate: {
+                    let made = try await store.createForTopic(phoneMain: phoneMain(self.model.mainKey))
                     self.model.chat?.refresh()
                     self.model.openRoom(made.key)
                 },
@@ -108,6 +115,15 @@ struct RoomShell<Page: View>: View {
         // Asked again on connecting, on coming back to the main chat and whenever a reply ends.
         .task(id: [self.connected, self.current == phoneMain(self.model.mainKey), (self.model.chat?.pendingRunCount ?? 0) == 0]) {
             if self.connected { try? await store.refresh() }
+        }
+        // The title is generated asynchronously after the reply finishes.
+        .task(id: self.pendingTitle) {
+            guard let key = self.pendingTitle else { return }
+            for pause in [1500, 4000, 9000] {
+                try? await Task.sleep(for: .milliseconds(pause))
+                guard !Task.isCancelled else { return }
+                try? await store.refreshTopic(key)
+            }
         }
         // While the list is open it is asked again every few seconds; its looks only show what came back.
         .task(id: front.isOpen && !front.directMode) {

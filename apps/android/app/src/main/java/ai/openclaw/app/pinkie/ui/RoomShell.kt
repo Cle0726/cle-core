@@ -102,6 +102,17 @@ internal fun RoomShell(
   LaunchedEffect(computer, connected, key == phoneMain(mainKey), running == 0) {
     if (connected) quietly { app.pinkieRooms.refresh() }
   }
+  // The title service runs after the reply. Only revisit the visible, still unnamed room.
+  val needsTopic =
+    connected && !directMode && !open && running == 0 &&
+      rooms.any { it.key == key && it.title == "新对话" && it.last.isNotBlank() }
+  LaunchedEffect(computer, key, needsTopic) {
+    if (!needsTopic) return@LaunchedEffect
+    for (pause in longArrayOf(1_500L, 4_000L, 9_000L)) {
+      delay(pause)
+      quietly { app.pinkieRooms.refreshTopic(key) }
+    }
+  }
   // That timing can miss a chat the reply itself just made, which would leave its link as plain words.
   // So a link to an unlisted chat asks again on its own; one that was deleted is given up on.
   val behind =
@@ -154,8 +165,8 @@ internal fun RoomShell(
   val actions =
     remember(app, viewModel) {
       RoomActions(
-        create = { title ->
-          val made = app.pinkieRooms.create(title)
+        create = {
+          val made = app.pinkieRooms.createForTopic(phoneMain(viewModel.mainSessionKey.value))
           viewModel.refreshChatSessions(limit = 100)
           opened(made.key)
         },
