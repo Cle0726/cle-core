@@ -770,6 +770,8 @@ export class BuddyRig implements BuddyRigHandle {
   private readonly randomFn: () => number;
   private readonly rafFn: (cb: FrameRequestCallback) => number;
   private readonly cancelRafFn: (id: number) => void;
+  private readonly setTimeoutFn: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  private readonly clearTimeoutFn: (id: ReturnType<typeof setTimeout>) => void;
   private readonly prepareImageFn: (src: string) => Promise<BuddyRigPreparedImage>;
   private readonly ownedCache: BuddyRigImageCache | null;
 
@@ -792,13 +794,12 @@ export class BuddyRig implements BuddyRigHandle {
   private last = 0;
   private lastDraw = 0;
   private raf = 0;
+  private frameTimer: ReturnType<typeof setTimeout> | 0 = 0;
   private frameActive = false;
   private ticket = 0;
   private dead = false;
   private paused = false;
   private shown = false;
-  private visCheck = 0;
-  private hiddenNow = false;
 
   private readonly s: BuddyRigPoseState = {
     theta: 0,
@@ -843,6 +844,8 @@ export class BuddyRig implements BuddyRigHandle {
     this.randomFn = options.random ?? Math.random;
     this.rafFn = options.requestAnimationFrame ?? ((cb) => this.win.requestAnimationFrame(cb));
     this.cancelRafFn = options.cancelAnimationFrame ?? ((id) => this.win.cancelAnimationFrame(id));
+    this.setTimeoutFn = (cb, ms) => (this.win.setTimeout ?? setTimeout)(cb, ms);
+    this.clearTimeoutFn = (id) => (this.win.clearTimeout ?? clearTimeout)(id);
     this.onReady = options.onReady;
     this.onDead = options.onDead;
 
@@ -895,10 +898,7 @@ export class BuddyRig implements BuddyRigHandle {
     this.onContextLost = (event: Event) => {
       event.preventDefault();
       this.dead = true;
-      if (this.raf) {
-        this.cancelRafFn(this.raf);
-        this.raf = 0;
-      }
+      this.stopScheduled();
       this.onDead?.();
     };
     this.canvas.addEventListener("webglcontextlost", this.onContextLost);
@@ -917,9 +917,8 @@ export class BuddyRig implements BuddyRigHandle {
     this.onVis = () => {
       if (!this.doc.hidden && !this.isResting()) {
         this.kick();
-      } else if (this.raf) {
-        this.cancelRafFn(this.raf);
-        this.raf = 0;
+      } else {
+        this.stopScheduled();
       }
     };
     this.doc.addEventListener("visibilitychange", this.onVis);
@@ -1202,16 +1201,41 @@ export class BuddyRig implements BuddyRigHandle {
     }
   }
 
-  public kick(): void {
-    if (
-      !this.raf &&
-      !this.frameActive &&
+  private stopScheduled(): void {
+    if (this.raf) {
+      this.cancelRafFn(this.raf);
+      this.raf = 0;
+    }
+    if (this.frameTimer) {
+      this.clearTimeoutFn(this.frameTimer);
+      this.frameTimer = 0;
+    }
+  }
+
+  private canAnimate(): boolean {
+    return (
       !this.dead &&
       !this.paused &&
       !this.doc.hidden &&
-      !this.isResting()
-    ) {
-      this.last = 0;
+      !this.isResting() &&
+      Boolean(this.front) &&
+      Boolean(this.gl)
+    );
+  }
+
+  public kick(): void {
+    if (this.frameActive || this.dead || this.paused || this.doc.hidden || this.isResting()) {
+      return;
+    }
+    const hadTimer = this.frameTimer !== 0;
+    if (this.frameTimer) {
+      this.clearTimeoutFn(this.frameTimer);
+      this.frameTimer = 0;
+    }
+    if (!this.raf) {
+      if (!hadTimer) {
+        this.last = 0;
+      }
       this.raf = this.rafFn((timestamp) => {
         this.frame(timestamp);
       });
@@ -1221,10 +1245,7 @@ export class BuddyRig implements BuddyRigHandle {
   public pause(on: boolean): void {
     this.paused = Boolean(on);
     if (this.paused) {
-      if (this.raf) {
-        this.cancelRafFn(this.raf);
-        this.raf = 0;
-      }
+      this.stopScheduled();
       return;
     }
     this.kick();
@@ -1232,53 +1253,36 @@ export class BuddyRig implements BuddyRigHandle {
 
   public frame(now: number): void {
     this.raf = 0;
-    if (this.dead || this.paused || this.doc.hidden || !this.front || !this.gl) {
-      return;
-    }
-    if (this.isResting()) {
+    if (!this.canAnimate()) {
       return;
     }
     // aim(), impulse() and onReady can call kick() while this frame is drawing.
-    // Only the outer frame schedules its successor: otherwise rest/pause can
-    // cancel only one of two queued callbacks and the mesh speeds up.
+    // Only the outer frame schedules its successor via setTimeout -> single rAF
+    // so high-refresh displays (e.g. 239 Hz) never spin empty rAF callbacks.
     this.frameActive = true;
+    let active = false;
     try {
-      this.drawFrame(now);
+      active = this.drawFrame(now);
     } finally {
       this.frameActive = false;
     }
-    if (
-      !this.raf &&
-      !this.dead &&
-      !this.paused &&
-      !this.doc.hidden &&
-      !this.isResting() &&
-      this.front &&
-      this.gl
-    ) {
-      this.raf = this.rafFn((timestamp) => {
-        this.frame(timestamp);
-      });
+    if (!this.raf && !this.frameTimer && this.canAnimate()) {
+      const interval = active ? 1000 / 60 : 50;
+      const wait = Math.max(1, Math.round(interval - Math.max(0, this.nowFn() - now)));
+      this.frameTimer = this.setTimeoutFn(() => {
+        this.frameTimer = 0;
+        if (!this.raf && this.canAnimate()) {
+          this.raf = this.rafFn((timestamp) => {
+            this.frame(timestamp);
+          });
+        }
+      }, wait);
     }
   }
 
-  private drawFrame(now: number): void {
+  private drawFrame(now: number): boolean {
     if (!this.front) {
-      return;
-    }
-    this.visCheck += 1;
-    if (this.visCheck % 20 === 0) {
-      const checkVis = this.figure.checkVisibility as
-        | ((opts?: { checkVisibilityCSS?: boolean; checkOpacity?: boolean }) => boolean)
-        | undefined;
-      this.hiddenNow =
-        typeof checkVis === "function"
-          ? !checkVis.call(this.figure, { checkVisibilityCSS: true, checkOpacity: true })
-          : false;
-    }
-    if (this.hiddenNow) {
-      this.last = now;
-      return;
+      return false;
     }
 
     const dt = this.last ? Math.min(0.05, Math.max(0, (now - this.last) / 1000)) : 1 / 60;
@@ -1395,10 +1399,9 @@ export class BuddyRig implements BuddyRigHandle {
       }
     }
 
-    if (lively || mix > 0 || now - this.lastDraw > 32) {
-      this.draw(mix, m);
-      this.lastDraw = now;
-    }
+    this.draw(mix, m);
+    this.lastDraw = now;
+    return lively || mix > 0 || this.mood === "working" || this.mood === "happy";
   }
 
   private draw(mix: number, m: BuddyRigMoodConfig): void {
@@ -1519,14 +1522,11 @@ export class BuddyRig implements BuddyRigHandle {
   }
 
   public isRunning(): boolean {
-    return this.raf !== 0;
+    return this.raf !== 0 || this.frameTimer !== 0;
   }
 
   public destroy(): void {
-    if (this.raf) {
-      this.cancelRafFn(this.raf);
-      this.raf = 0;
-    }
+    this.stopScheduled();
     this.dead = true;
     this.ro?.disconnect();
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
