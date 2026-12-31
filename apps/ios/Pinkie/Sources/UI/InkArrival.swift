@@ -1,48 +1,82 @@
 import SwiftUI
 
-/// Continue the launch image without owning input or delaying the root view.
+/// The system plate already contains the entire Super Pinkie signature. Keep it still
+/// while the sky comes through the paper and one point of light follows the gold thread.
 struct InkArrival: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
-    @State private var written = false
+    @State private var playing = false
     @State private var finished = false
 
     var body: some View {
-        if !self.finished && !self.still {
+        if !self.finished {
             ZStack {
                 Color("LaunchBackground")
+                AirMail()
+                    .opacity(self.playing ? 1 : 0)
+                    .animation(.linear(duration: 0.24), value: self.playing)
                 Image("LaunchInitial")
-                    .scaleEffect(self.written ? 0.8 : 1)
-                    .opacity(self.written ? 0 : 1)
-                    .animation(.easeOut(duration: 0.165), value: self.written)
-                Text("Super Pinkie")
-                    .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 42))
-                    .foregroundStyle(self.scheme == .dark
-                        ? Color(red: 0.973, green: 0.851, blue: 0.859)
-                        : Color(red: 0.463, green: 0.157, blue: 0.251))
-                    .offset(y: self.written ? 0 : 7)
-                    .opacity(self.written ? 1 : 0)
-                    .animation(.easeOut(duration: 0.22).delay(0.14), value: self.written)
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: 5))
-                    path.addCurve(to: CGPoint(x: 184, y: 5), control1: CGPoint(x: 37, y: 0), control2: CGPoint(x: 147, y: 10))
-                }
-                .stroke(Color(red: 0.737, green: 0.529, blue: 0.278), lineWidth: 1)
-                .frame(width: 184, height: 10)
-                .scaleEffect(x: self.written ? 1 : 0, y: 1)
-                .offset(y: 33)
-                .animation(.easeOut(duration: 0.27).delay(0.19), value: self.written)
+                    .resizable()
+                    .scaledToFit()
+                    .overlay { ArrivalThread(phase: self.playing ? 1 : 0) }
+                    .frame(maxWidth: 288, maxHeight: 288)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .transition(.opacity)
-            .task {
-                self.written = true
-                try? await Task.sleep(for: .milliseconds(525))
+            .task(id: self.still) {
+                guard !self.still else {
+                    self.finished = true
+                    return
+                }
+                withAnimation(.linear(duration: 0.67).delay(0.24)) { self.playing = true }
+                try? await Task.sleep(for: .milliseconds(910))
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.295)) { self.finished = true }
+                withAnimation(.linear(duration: 0.245)) { self.finished = true }
             }
+        }
+    }
+}
+
+private struct ArrivalThread: View, Animatable {
+    var phase: CGFloat
+    nonisolated var animatableData: CGFloat {
+        get { self.phase }
+        set { self.phase = newValue }
+    }
+
+    private static let ribbon = Path { path in
+        path.move(to: CGPoint(x: 71, y: 173))
+        path.addCurve(to: CGPoint(x: 144, y: 172), control1: CGPoint(x: 93, y: 167), control2: CGPoint(x: 124, y: 178))
+        path.addCurve(to: CGPoint(x: 144, y: 172), control1: CGPoint(x: 157, y: 165), control2: CGPoint(x: 155, y: 179))
+        path.addCurve(to: CGPoint(x: 144, y: 172), control1: CGPoint(x: 133, y: 165), control2: CGPoint(x: 131, y: 179))
+        path.addCurve(to: CGPoint(x: 217, y: 171), control1: CGPoint(x: 164, y: 166), control2: CGPoint(x: 195, y: 177))
+    }
+
+    private static let star = Path { path in
+        path.move(to: CGPoint(x: 0, y: -8))
+        path.addQuadCurve(to: CGPoint(x: 5, y: 0), control: CGPoint(x: 0.7, y: -0.8))
+        path.addQuadCurve(to: CGPoint(x: 0, y: 8), control: CGPoint(x: 0.7, y: 0.8))
+        path.addQuadCurve(to: CGPoint(x: -5, y: 0), control: CGPoint(x: -0.7, y: 0.8))
+        path.addQuadCurve(to: CGPoint(x: 0, y: -8), control: CGPoint(x: -0.7, y: -0.8))
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            guard self.phase > 0, self.phase < 1 else { return }
+            let trail = Self.ribbon.trimmedPath(from: max(0, self.phase - 0.15), to: self.phase)
+            guard let head = trail.currentPoint else { return }
+            let unit = min(size.width, size.height) / 288
+            context.translateBy(x: size.width / 2 - 144 * unit, y: size.height / 2 - 144 * unit)
+            context.scaleBy(x: unit, y: unit)
+            context.opacity = min(1, Double(min(self.phase, 1 - self.phase)) * 7)
+            context.stroke(trail, with: .color(Color(red: 1, green: 0.8, blue: 0.4)), lineWidth: 1.4)
+            context.translateBy(x: head.x, y: head.y)
+            let glow = Gradient(colors: [Color(red: 1, green: 0.98, blue: 0.84), .clear])
+            context.fill(Path(ellipseIn: CGRect(x: -16, y: -16, width: 32, height: 32)),
+                         with: .radialGradient(glow, center: .zero, startRadius: 0, endRadius: 16))
+            context.fill(Self.star, with: .color(Color(red: 0.83, green: 0.51, blue: 0.19)))
+            context.fill(Path(ellipseIn: CGRect(x: -1.2, y: -1.2, width: 2.4, height: 2.4)), with: .color(.white))
         }
     }
 }
