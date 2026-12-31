@@ -1,0 +1,56 @@
+name: tmp-ltm3
+on:
+  push:
+    branches: ["duet/ltm-check3"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.16.0" }
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - if: always()
+        run: |
+          f="ui/src/pages/chat/first-person-boot.ts ui/src/pages/chat/first-person-boot.test.ts"; npx oxfmt --write --threads=1 $f; git --no-pager diff; npx oxlint $f
+      - if: always()
+        run: cd ui && npx vitest run --config vitest.config.ts src/pages/chat/first-person 2>&1 | grep -E "FAIL|Tests |Test Files|Error|xpected|eceived" | head -40
+      - if: always()
+        run: |
+          git checkout -q origin/main -- ui/src/pages/chat/first-person-boot.ts
+          cd ui && npx vitest run --config vitest.config.ts src/pages/chat/first-person-boot.test.ts 2>&1 | grep -E "FAIL|Tests |Error|xpected|eceived" | head -20
+      - if: always()
+        run: |
+          git checkout -q HEAD -- ui/src/pages/chat/first-person-boot.ts
+          pnpm tsgo:test:ui 2>&1 | grep -E "first-person" || echo none of mine
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [base, read]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: |
+          case "${{ matrix.v }}" in base) git checkout -q origin/main -- ui/src/pages/chat/first-person-boot.ts ;; esac
+          sed -i 's/^  const renderedNodes = new Map<Node.*$/  const renderedNodes: any = new WeakMap();/' ui/src/pages/chat/first-person-boot.ts
+          grep -n "renderedNodes: any\|PROCESS_CARD" ui/src/pages/chat/first-person-boot.ts
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.16.0" }
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ui.js build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-${{ matrix.v }}
+          path: |
+            dist/control-ui/index.html
+            dist/control-ui/assets
+          retention-days: 7
