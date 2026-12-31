@@ -14,6 +14,7 @@ struct RibbonTitle: View {
     @State private var caption: String?
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var shown: InkState = .name
+    @State private var shownTool: String?
     @State private var resume: CGFloat = 0
     @GestureState private var finger: CGFloat?
 
@@ -34,7 +35,7 @@ struct RibbonTitle: View {
                             .foregroundStyle(Glass.accent)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                            .frame(width: self.points * 3.52, height: 17)
+                            .frame(maxWidth: self.points * 5, maxHeight: 17)
                             .id(text)
                             .transition(.opacity)
                             .accessibilityHidden(true)
@@ -46,18 +47,24 @@ struct RibbonTitle: View {
     }
 
     private var letter: some View {
-        let width = self.points * 3.52
+        let width = self.points * (self.scope == nil ? 3.52 : 5)
         return ZStack {
-            InkFrame(
-                state: self.frame, writingMs: self.duration, finger: self.finger,
-                resume: self.resume, working: self.working, still: self.still)
-                .id("\(self.cue):\(self.frame.rawValue):\(self.finger == nil)")
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            if self.scope != nil {
+                LivingSignature(
+                    cue: InkCue.choose(self.shown, tool: self.shownTool),
+                    finger: self.finger, still: self.still)
+            } else {
+                InkFrame(
+                    state: self.frame, writingMs: self.duration, finger: self.finger,
+                    resume: self.resume, working: self.working, still: self.still)
+                    .id("\(self.cue):\(self.frame.rawValue):\(self.finger == nil)")
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
         .frame(width: width, height: self.points * 1.37)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(self.caption.map { $0.isEmpty ? "Pinkie" : "Pinkie · \($0)" } ?? "Pinkie")
+        .accessibilityLabel(self.caption.map { $0.isEmpty ? "Super Pinkie" : "Super Pinkie · \($0)" } ?? "Pinkie")
         .simultaneousGesture(DragGesture(minimumDistance: 8).updating(self.$finger) { value, drag, _ in
             guard abs(value.translation.width) > abs(value.translation.height) else { return }
             drag = ribbonPosition(value.location.x, width: width)
@@ -85,6 +92,7 @@ struct RibbonTitle: View {
     private func present(_ state: InkState) {
         withAnimation(self.still ? nil : .easeInOut(duration: 0.255)) {
             self.shown = state
+            self.shownTool = self.tool
             self.caption = self.scope.map { state.caption(scope: $0, tool: self.tool) }
         }
     }
