@@ -811,7 +811,7 @@ class GatewaySession(
       ) {
         finishTransport(
           message = "Gateway error: ${t.message ?: t::class.java.simpleName}",
-          connectError = t,
+          connectError = endpoint.upgradeFailure(t, response?.code),
         )
       }
 
@@ -1322,8 +1322,7 @@ class GatewaySession(
           }
           continue
         }
-        val sleepMs = minOf(8_000L, (350.0 * Math.pow(1.7, attempt.toDouble())).toLong())
-        withTimeoutOrNull(sleepMs) { reconnectSignal.receive() }
+        withTimeoutOrNull(gatewayRetryDelayMs(attempt, err)) { reconnectSignal.receive() }
       }
     }
   }
