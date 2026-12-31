@@ -12,6 +12,7 @@ import type { EventStream as SourceEventStream } from "../../llm-core/src/index.
 import { TranscriptNotContinuableError } from "./errors.js";
 import { resolveAgentReasoningOption } from "./reasoning.js";
 import { type AgentCoreStreamRuntimeDeps, resolveAgentCoreStreamFn } from "./runtime-deps.js";
+import { executionCall, modelTools } from "./tool-progress.js";
 import type {
   AgentContext,
   AgentEvent,
@@ -465,7 +466,7 @@ async function streamAssistantResponse(
   const llmContext: Context = {
     systemPrompt: context.systemPrompt,
     messages: llmMessages,
-    tools: context.tools,
+    tools: modelTools(context),
   };
 
   const streamFunction = resolveAgentCoreStreamFn(runtime, streamFn);
@@ -909,6 +910,9 @@ async function prepareToolCall(
     };
   }
 
+  // The start event already carried the hint. Drop it before preparation,
+  // validation, policy hooks and actual dispatch, without mutating the transcript.
+  toolCall = executionCall(currentContext, tool, toolCall);
   let preparedToolCall: AgentToolCall;
   try {
     preparedToolCall = prepareToolCallArguments(tool, toolCall);
