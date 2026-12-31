@@ -669,3 +669,71 @@ html[data-pinkie-platform="windows"]:where(
   background: none;
   color: var(--cle-ink);
 }
+
+/* Single live task label. Existing glyph, timeline content and keyboard focus stay intact. */
+.pk-eng-live .cle-status[data-intent] b,
+.pinkie-process .cle-status[data-intent] b {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  --cle-sweep-verb: var(--cle-fg);
+}
+.pinkie-process[data-open-key] > .pinkie-process__summary {
+  cursor: pointer;
+}
+.pinkie-process[data-open-key] .cle-status::after {
+  content: "";
+  flex: none;
+  height: 6px;
+  width: 6px;
+  align-self: center;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  margin: 0 4px 0 1px;
+}
+.pinkie-process[data-open-key] summary[aria-expanded="true"] .cle-status::after {
+  transform: rotate(45deg);
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process[data-open-key] .cle-run[data-current-step] {
+  display: none;
+}
+.pinkie-process .chat-tool-msg-summary[data-step-title] .chat-tool-msg-summary__label {
+  display: none;
+}
+.pinkie-process .chat-tool-msg-summary[data-step-title]::after {
+  content: attr(data-step-title);
+  order: -1;
+  font: inherit;
+  max-width: 65%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pinkie-process .chat-tool-msg-summary[data-step-title]::before {
+  order: -2;
+}
+.pinkie-process .chat-tool-msg-summary[data-step-failed]::after,
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-failed] b {
+  color: var(--cle-fail);
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-failed][data-kind] i {
+  background: var(--cle-fail);
+}
+html:not(#p1):not(#p2):not(#p3) .pinkie-process .cle-run[data-purpose] b {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pinkie-process .cle-run[data-purpose] span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinkie-process .cle-status[data-kind="done"][data-partial] b {
+  color: var(--cle-fail);
+}

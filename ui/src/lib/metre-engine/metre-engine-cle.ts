@@ -1,7 +1,7 @@
 /**
  * K6 metre-engine (2/3: engine stage) — the stage's last line:
  *
- *   [C.le. animation]  正在执行 `npm test`  12 秒
+ *   [C.le. animation]  正在运行项目测试  12 秒
  *
  * the same three.js particle signature as Metre's own work-process title line
  * (user 11-22:「记得保留 C.le. 思考动画 three.js」). Native port of the C.le.
@@ -201,6 +201,7 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     let kind: string;
     let text = "";
     let mono = false;
+    let purpose = "";
     const slot = () => line.querySelector<HTMLElement>(".cle-glyph");
     repaint = busy
       ? () => {
@@ -212,7 +213,9 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     if (busy) {
       clearTimer(cle.finishing);
       cle.finishing = 0;
-      ({ kind, text = "", mono = false } = stepOf(summary));
+      ({ kind, text = "", mono = false, purpose = "" } = stepOf(summary));
+      // Commands and tool arguments are already available in the engine feed.
+      if (purpose) text = "";
       const glyph = liveGlyph();
       if (glyph && cle.kind !== kind) {
         cle.space?.set(kind);
@@ -253,7 +256,9 @@ export function createCleLine(deps: CleLineDeps): CleLine {
     line.dataset.kind = kind;
     const verb = line.querySelector(".cle-status b");
     if (verb) {
-      verb.textContent = CLE_VERB[kind] || CLE_VERB.think;
+      const label = purpose ? "正在" + purpose : CLE_VERB[kind] || CLE_VERB.think;
+      if (verb.textContent !== label) verb.textContent = label;
+      verb.parentElement?.toggleAttribute("data-intent", Boolean(purpose));
     }
     const em = line.querySelector<HTMLElement>(".cle-status em");
     if (em?.parentElement) {
