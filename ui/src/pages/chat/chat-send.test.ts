@@ -1061,6 +1061,54 @@ describe("refreshChatAvatar", () => {
     expect(fetchUrl(fetchMock as unknown as MockCallSource, 1)).toBe("/avatar/ops?meta=1");
     expect(fetchUrl(fetchMock as unknown as MockCallSource, 2)).toBe("/avatar/ops");
   });
+
+  it("defers revoking an active blob avatar URL so WebKit finishes in-flight image loads", async () => {
+    vi.useFakeTimers();
+    try {
+      let counter = 0;
+      const createObjectURL = vi.fn(() => `blob:avatar-${++counter}`);
+      const revokeObjectURL = vi.fn();
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static override createObjectURL = createObjectURL;
+          static override revokeObjectURL = revokeObjectURL;
+        },
+      );
+      const fetchMock = vi.fn((input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url === "/avatar/main?meta=1") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ avatarUrl: "/avatar/main" }),
+          });
+        }
+        if (url === "/avatar/main") {
+          return Promise.resolve({
+            ok: true,
+            blob: async () => new Blob(["avatar"]),
+          });
+        }
+        throw new Error(`Unexpected avatar URL: ${url}`);
+      });
+      vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
+
+      const host = makeHost({ basePath: "", sessionKey: "agent:main:main" });
+      await refreshChatAvatar(host);
+      expect(host.chatAvatarUrl).toBe("blob:avatar-1");
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+
+      await refreshChatAvatar(host);
+      expect(host.chatAvatarUrl).toBe("blob:avatar-2");
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(5000);
+      expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:avatar-1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("refreshChat", () => {

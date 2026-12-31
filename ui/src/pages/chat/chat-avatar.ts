@@ -195,11 +195,32 @@ function buildAvatarMetaUrl(basePath: string, agentId: string): string {
   return base ? `${base}/avatar/${encoded}?meta=1` : `/avatar/${encoded}?meta=1`;
 }
 
+const AVATAR_BLOB_REVOKE_DELAY_MS = 5000;
+
+function revokeChatAvatarObjectUrl(blobUrl: string) {
+  // WebKit can still have an in-flight <img src="blob:..."> load when Lit
+  // clears or replaces chatAvatarUrl; revoking synchronously raises
+  // WebKitBlobResource error 1. Deferring revocation lets WebKit finish or
+  // swap out the rendered element cleanly while still reclaiming blob memory.
+  if (typeof globalThis.setTimeout === "function") {
+    const timer = globalThis.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Ignore teardown or stub cleanup errors after deferred revocation.
+      }
+    }, AVATAR_BLOB_REVOKE_DELAY_MS);
+    (timer as { unref?: () => void } | undefined)?.unref?.();
+    return;
+  }
+  URL.revokeObjectURL(blobUrl);
+}
+
 function clearChatAvatarUrl(host: ChatAvatarHost) {
   const key = host as object;
   const previousBlobUrl = chatAvatarObjectUrls.get(key);
   if (previousBlobUrl) {
-    URL.revokeObjectURL(previousBlobUrl);
+    revokeChatAvatarObjectUrl(previousBlobUrl);
     chatAvatarObjectUrls.delete(key);
   }
   host.chatAvatarUrl = null;
@@ -216,7 +237,7 @@ function setChatAvatarUrl(host: ChatAvatarHost, nextUrl: string | null) {
   const key = host as object;
   const previousBlobUrl = chatAvatarObjectUrls.get(key);
   if (previousBlobUrl && previousBlobUrl !== nextUrl) {
-    URL.revokeObjectURL(previousBlobUrl);
+    revokeChatAvatarObjectUrl(previousBlobUrl);
     chatAvatarObjectUrls.delete(key);
   }
   if (nextUrl?.startsWith("blob:")) {

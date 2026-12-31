@@ -2,6 +2,13 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.15
+
+### Changes
+
+- **WebKit avatar loading:** defer `URL.revokeObjectURL` when replacing or clearing active chat avatar blobs so WebKit finishes in-flight image loads without `WebKitBlobResource error 1`.
+- **Release identity:** advance C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.15.
+
 ## 2027.1.14
 
 ### Changes
