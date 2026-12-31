@@ -639,10 +639,10 @@ struct PinkieAccountAPI: Sendable {
 
     private struct Waiting: Decodable { var wait: Int? }
 
-    /// Whether accounts can be made right now; no answer counts as closed.
-    func signupOpen() async -> Bool {
+    /// Only an explicit answer opens or closes registration. An unknown state can be retried.
+    func signupOpen() async -> Bool? {
         struct Door: Decodable { var open: Bool? }
-        return (try? await self.read(Door.self, "/pinkie/v1/signup", headers: [:]))?.open == true
+        return (try? await self.read(Door.self, "/pinkie/v1/signup", headers: [:]))?.open
     }
 
     /// Mails a sign-up code; returns the seconds to wait before another can be asked for.

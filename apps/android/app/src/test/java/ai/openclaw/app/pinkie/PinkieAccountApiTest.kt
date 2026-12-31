@@ -116,16 +116,27 @@ class PinkieAccountApiTest {
       reply("GET /pinkie/v1/signup", """{"open":true}""")
       reply("POST /pinkie/v1/signup/code", """{"ok":true,"wait":60}""")
       reply("POST /pinkie/v1/signup", """{"error":{"code":"EMAIL_TAKEN","message":"这个邮箱已经注册过了。"}}""", code = 409)
-      assertTrue(api().signupOpen())
+      assertEquals(true, api().signupOpen())
       assertEquals(60, api().signupCode(" a@b.cn ", "AB-12"))
       assertEquals("""{"email":"a@b.cn","invite":"AB-12"}""", seen.last().body.readUtf8())
       assertEquals("EMAIL_TAKEN", problem { api().signup("a@b.cn", "a1B2c3", "password1", "", "AB-12") }.code)
     }
 
   @Test
-  fun signingUpStaysHiddenUnlessTheServiceSaysItIsOpen() =
+  fun signupDistinguishesClosedFromUnknownAndCanRecover() =
     runTest {
-      assertFalse(api().signupOpen())
+      val route = "GET /pinkie/v1/signup"
+      val accounts = api()
+      reply(route, """{"open":true}""", code = 503)
+      assertEquals(null, accounts.signupOpen())
+      reply(route, """{}""")
+      assertEquals(null, accounts.signupOpen())
+      reply(route, """{"open":"true"}""")
+      assertEquals(null, accounts.signupOpen())
+      reply(route, """{"open":false}""")
+      assertEquals(false, accounts.signupOpen())
+      reply(route, """{"open":true}""")
+      assertEquals(true, accounts.signupOpen())
     }
 
   @Test
