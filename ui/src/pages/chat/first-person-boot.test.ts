@@ -216,6 +216,34 @@ describe("first-person display on a reused text node", () => {
     return { node, notify, mode };
   }
 
+  it("reads only the thought that grew, not every step in the process card", () => {
+    const rows = Array.from(
+      { length: 60 },
+      (_, i) =>
+        `<div class="pinkie-thinking"><div class="pinkie-thinking__text">我看第 ${i} 步</div></div><div class="chat-group tool"><span>输出 ${i}</span></div>`,
+    ).join("");
+    const app = mount(
+      `<div class="chat-group assistant chat-group--process"><details open>${rows}<div class="pinkie-thinking__text" id="live">先</div></details></div>`,
+    );
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target as never);
+    const thoughts = app.querySelectorAll(".pinkie-thinking__text");
+    expect(thoughts[7]?.textContent).toBe("碧琪看第 7 步");
+
+    const live = app.querySelector("#live")?.firstChild as Text;
+    live.nodeValue = "先看看，我再改";
+    const closest = vi.spyOn(Element.prototype, "closest");
+    observers[0].callback(
+      [{ type: "characterData", target: live, addedNodes: [] } as unknown as MutationRecord],
+      {} as MutationObserver,
+    );
+    const lookups = closest.mock.calls.length;
+    closest.mockRestore();
+    expect(live.nodeValue).toBe("先看看，碧琪再改");
+    expect(lookups).toBeLessThan(12);
+    expect(thoughts[7]?.textContent).toBe("碧琪看第 7 步");
+  });
+
   it("restores each latest source, even after observing its own display rewrite", () => {
     const { node, notify, mode } = setup();
     for (const [source, display] of [
