@@ -348,6 +348,32 @@ describe("app-tool-stream fallback lifecycle handling", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    { name: "keeps every step of a long job", chars: 200, kept: 120 },
+    { name: "drops the oldest steps once their output is too much", chars: 60_000, kept: 66 },
+    { name: "never keeps fewer than the last 50 steps", chars: 110_000, kept: 50 },
+  ])("$name", ({ chars, kept }) => {
+    useToolStreamFakeTimers();
+    const host = createHost({ chatRunId: "run-1" });
+    for (let index = 0; index < 120; index += 1) {
+      handleAgentEvent(
+        host,
+        agentEvent("run-1", index + 1, "tool", {
+          phase: "result",
+          name: "exec",
+          toolCallId: `call_${index}`,
+          result: { content: [{ type: "text", text: "x".repeat(chars) }] },
+        }),
+      );
+    }
+
+    expect(host.toolStreamOrder).toHaveLength(kept);
+    expect(host.toolStreamById.size).toBe(kept);
+    expect(host.toolStreamOrder.at(-1)).toBe("call_119");
+    expect(host.chatToolMessages).toHaveLength(kept);
+    vi.useRealTimers();
+  });
+
   it("asks the host to re-render after a tool stream sync lands", () => {
     useToolStreamFakeTimers();
     const requestUpdate = vi.fn();
