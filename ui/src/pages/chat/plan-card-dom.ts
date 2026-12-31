@@ -322,15 +322,70 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     sig = "";
   };
 
+  const findComposerDock = (host: ParentNode): Element | null => {
+    if (host instanceof Element && host.matches(".agent-chat__composer-shell")) {
+      return host;
+    }
+    return host.querySelector(".agent-chat__composer-shell");
+  };
+
+  const dockAnchor = (shell: Element): Element | null =>
+    shell.querySelector(
+      ":scope > .pinkie-run-native-container, :scope > .agent-chat__composer-progress--mobile, :scope > .agent-chat__input",
+    );
+
   return {
     paint(host, plan, now = Date.now()) {
       if (!plan || !plan.items?.length) {
         removeCard();
         return;
       }
-      const matched = outerAssistantGroup(findPlanAnchor(host, plan));
+      const nextSig = planSignature(plan);
       const browsing =
-        host instanceof Element && host.querySelector("[data-pinkie-history-latest]");
+        host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
+      // Prefer docking right above the composer input (second-to-last slot) so
+      // long assistant output never pushes the active plan off screen.
+      const composerShell = findComposerDock(host);
+      if (composerShell) {
+        const allDone = plan.items.every((item) => normalize(item.status) === "completed");
+        if (browsing && allDone) {
+          card?.remove();
+          return;
+        }
+        const anchor = dockAnchor(composerShell);
+        const alreadyPlaced =
+          card?.isConnected &&
+          card.parentElement === composerShell &&
+          (anchor ? card.nextElementSibling === anchor : composerShell.firstElementChild === card);
+        if (alreadyPlaced && sig === nextSig) {
+          return;
+        }
+        card ??= build();
+        card.classList.add("pk-plan--docked");
+        if (sig !== nextSig) {
+          update(card, plan);
+        }
+        if (!alreadyPlaced) {
+          const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
+          const focused = doc.activeElement === head;
+          if (anchor) {
+            anchor.before(card);
+          } else {
+            composerShell.prepend(card);
+          }
+          if (
+            focused &&
+            doc.activeElement === doc.body &&
+            head.parentElement === card &&
+            card.parentElement === composerShell
+          ) {
+            focusHead(head);
+          }
+        }
+        sig = nextSig;
+        return;
+      }
+      const matched = outerAssistantGroup(findPlanAnchor(host, plan));
       const target =
         matched ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
@@ -346,7 +401,6 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       if (!messages) {
         return;
       }
-      const nextSig = planSignature(plan);
       // An unchanged card stays with its own turn: once the user has spoken
       // again, the newest reply is about something else.
       if (
@@ -357,6 +411,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         return;
       }
       card ??= build();
+      card.classList.remove("pk-plan--docked");
       if (sig !== nextSig) {
         update(card, plan);
       }
