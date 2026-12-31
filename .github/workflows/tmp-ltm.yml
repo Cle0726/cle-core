@@ -1,0 +1,59 @@
+name: tmp-ltm2
+on:
+  push:
+    branches: ["duet/ltm-check2"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.16.0" }
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - if: always()
+        run: |
+          f=$(git diff --name-only origin/main -- ui); npx oxfmt --write --threads=1 $f; git --no-pager diff; npx oxlint $f
+      - if: always()
+        run: pnpm tsgo:test:ui 2>&1 | grep -E "mode-switch|mode-transition|windows-shell|chat-timeline|chat-thread|tool-stream" || echo none of mine
+      - if: always()
+        run: |
+          (cd ui && npx playwright install --with-deps chromium >/dev/null 2>&1) || true
+          cd ui && npx vitest run --config vitest.config.ts src/lib/mode-switch src/lib/mode-transition src/lib/motion src/lib/page-warmup src/lib/splash-recap src/pages/chat/chat-thread.test.ts src/pages/chat/components/chat-timeline-render.test.ts src/pages/chat/tool-stream.node.test.ts 2>&1 | grep -E "FAIL|Tests |Test Files|Error|expected|received" | head -60
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [main, art, art-current, all]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: |
+          case "${{ matrix.v }}" in main) git checkout -q origin/main -- ui/src ;; esac
+          case "${{ matrix.v }}" in art*)
+            for f in $(git diff --name-only origin/main -- ui/src/pages); do git checkout -q origin/main -- $f; done ;; esac
+          case "${{ matrix.v }}" in art-current|all)
+            # 他们本地分支说的改法：Windows 上开机只预备当前模式的图
+            sed -i 's/for (const id of MODE_ART_IDS) {/for (const id of MODE_ART_IDS.filter((x) => x === (doc.documentElement.dataset.laolaoMode ?? "chat"))) {/' ui/src/lib/page-warmup-boot.ts
+            grep -n "MODE_ART_IDS.filter" ui/src/lib/page-warmup-boot.ts ;; esac
+          case "${{ matrix.v }}" in all)
+            sed -i 's/^  const renderedNodes = new Map<Node.*$/  const renderedNodes: any = new WeakMap();/' ui/src/pages/chat/first-person-boot.ts ;; esac
+          git status --short | head
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.16.0" }
+      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ui.js build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-${{ matrix.v }}
+          path: |
+            dist/control-ui/index.html
+            dist/control-ui/assets
+          retention-days: 7
