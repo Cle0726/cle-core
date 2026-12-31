@@ -2,6 +2,15 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.17
+
+### Changes
+
+- **Chat & Desktop performance:** step high-refresh animations and pace buddy/ambient canvases via `setTimeout` + single `rAF`, disable desktop WebView2 Service Worker, lazily load read-image previews, stop 1.5s full-page command polling, and fix process-card/first-person long-task regressions.
+- **Work plan card:** render `.pk-plan` inline inside the assistant turn right after `.pinkie-process` and immediately before live status / final output.
+- **Mobile (Android + iOS):** live wordmark cues with idle animation pause, splash transition, auto-named child chats, reconnect/send/timetable fixes.
+- **Release identity:** advance C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.17.
+
 ## 2027.1.15
 
 ### Changes
