@@ -534,8 +534,8 @@ internal fun PlansScreen(
         )
         SealButton(if (action.busy) "稍候" else "兑换", "兑换", !action.busy, onClick = redeem)
       }
-      if (member != null && member.payment.isNotEmpty()) {
-        SupportCard(member.payment) { keyboard?.hide() }
+      if (member != null && (member.supportAvailable || member.payment.isNotEmpty())) {
+        SupportCard(member.payment, link) { keyboard?.hide() }
       }
     }
   }
@@ -574,10 +574,16 @@ private fun supportImage(qr: String): ImageBitmap? {
 
 @Composable
 private fun SupportCard(
-  methods: List<PinkiePaymentMethod>,
+  legacy: List<PinkiePaymentMethod>,
+  link: PinkieLink,
   dismissKeyboard: () -> Unit,
 ) {
-  var expanded by remember(methods) { mutableStateOf(false) }
+  var expanded by remember(legacy) { mutableStateOf(false) }
+  var methods by remember(legacy) { mutableStateOf(legacy) }
+  val load = rememberAction()
+  fun fetch() {
+    load.run { methods = link.accounts.support() }
+  }
   val colors = LocalGlass.current
   val accent = if (isSystemInDarkTheme()) Color(0xFFEFABC0) else Color(0xFF822744)
   Column(
@@ -593,6 +599,7 @@ private fun SupportCard(
         .clickable(role = Role.Button) {
           dismissKeyboard()
           expanded = !expanded
+          if (expanded && methods.isEmpty() && !load.busy) fetch()
         }.padding(vertical = Space.S),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -602,6 +609,13 @@ private fun SupportCard(
       Text(if (expanded) "收起收款码 ▴" else "展开收款码 ▾", color = accent, fontSize = 12.sp)
     }
     if (expanded) {
+      if (methods.isEmpty()) {
+        when {
+          load.busy -> Text("正在加载收款码…", color = colors.inkSoft)
+          load.problem != null -> QuietPill("重试", Modifier.fillMaxWidth()) { fetch() }
+          else -> Text("暂无可用的收款码", color = colors.inkSoft)
+        }
+      }
       val images by produceState<List<Pair<String, ImageBitmap>>>(emptyList(), methods) {
         value =
           withContext(Dispatchers.Default) {
