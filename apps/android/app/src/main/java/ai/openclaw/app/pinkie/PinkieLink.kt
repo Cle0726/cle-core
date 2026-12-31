@@ -43,6 +43,10 @@ class PinkieLink(
   /** Why there are no tiers to show: the account was not made with an invitation. */
   val uninvited: StateFlow<String?> = _uninvited.asStateFlow()
 
+  // A missing plan is a confirmed state, not a network failure or a sign-out.
+  private val _noPlan = MutableStateFlow(false)
+  val noPlan: StateFlow<Boolean> = _noPlan.asStateFlow()
+
   /** Making an account and asking for a new password need no sign-in. */
   val accounts: PinkieAccountApi get() = api
 
@@ -59,6 +63,7 @@ class PinkieLink(
     linkedEntries().forEach { prefs.saveGatewayCustomHeaders(it.stableId, headers(next, it.stableId.substringAfter('|'))) }
     _membership.value = null
     _uninvited.value = null
+    _noPlan.value = false
     _session.value = next
   }
 
@@ -73,6 +78,7 @@ class PinkieLink(
     _session.value = null
     _membership.value = null
     _uninvited.value = null
+    _noPlan.value = false
     api.signOut(current)
   }
 
@@ -117,9 +123,11 @@ class PinkieLink(
       try {
         ask(current)
       } catch (err: PinkieException) {
-        if (err.code == "NEED_INVITE" && _session.value == current) {
+        val planMissing = err.code == "NO_PLAN" || err.code == "NEED_INVITE"
+        if (planMissing && _session.value == current && version == membershipVersion) {
           _membership.value = null
-          _uninvited.value = err.message
+          _noPlan.value = err.code == "NO_PLAN"
+          _uninvited.value = err.message.takeIf { err.code == "NEED_INVITE" }
         }
         throw err
       }
@@ -127,6 +135,7 @@ class PinkieLink(
     if (_session.value == current && (!refresh || version == membershipVersion)) {
       if (!refresh) membershipVersion++
       _membership.value = next
+      _noPlan.value = false
       _uninvited.value = null
     }
   }
@@ -210,6 +219,8 @@ class PinkieLink(
       if (err.signedOut && _session.compareAndSet(current, null)) {
         prefs.remove(SESSION_KEY)
         _membership.value = null
+        _uninvited.value = null
+        _noPlan.value = false
       }
       throw err
     }
