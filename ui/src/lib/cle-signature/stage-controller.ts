@@ -12,6 +12,7 @@ import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.t
 import type { CleSpaceFactoryOptions, CleSpaceInstance } from "./space.ts";
 import { createSteps, liveKind, type StepsQueue } from "./steps.ts";
 import { localizeToolDetailZh } from "./tool-detail-zh.ts";
+import { cleanPurpose, compactTime, toolPurpose } from "./tool-intent.ts";
 
 export const CLE_STAGE_DONE_HOLD = 6900; // 落款全长（含回到签名）
 export const CLE_STAGE_ARGS_KEY = "laolao:cle-tool-args:v1";
@@ -201,6 +202,10 @@ export interface CleChatMessageLike {
 }
 
 export interface CleStoredToolArgs {
+  purpose?: string;
+  ended?: number;
+  failed?: boolean;
+  session?: string;
   k: string;
   t: string;
   m: boolean;
@@ -494,7 +499,8 @@ export function formatToolArgText(
       "name",
       "label",
     ];
-    const skip = /^(?:action|kind|mode|area|type|status|format|lesson_phase|activity_id|id)$/;
+    const skip =
+      /^(?:action|kind|mode|area|type|status|pinkieStatus|format|lesson_phase|activity_id|id)$/;
     const shown = (x: unknown): x is string =>
       typeof x === "string" && x.trim().length > 0 && !/^\*{3,}$/.test(x.trim());
     const v =
@@ -705,16 +711,16 @@ export function createCleStageController(
     }
   }
 
-  let storedArgs: Record<string, CleStoredToolArgs> = {};
+  let storedArgs: Record<string, CleStoredToolArgs> = Object.create(null);
   if (storage) {
     try {
       const raw = storage.getItem(CLE_STAGE_ARGS_KEY);
       const parsed = raw ? (JSON.parse(raw) as unknown) : null;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        storedArgs = parsed as Record<string, CleStoredToolArgs>;
+        storedArgs = Object.assign(Object.create(null), parsed);
       }
     } catch {
-      storedArgs = {};
+      storedArgs = Object.create(null);
     }
   }
 
@@ -967,11 +973,17 @@ export function createCleStageController(
     return refiner?.rowCallId ? refiner.rowCallId(row) : "";
   }
 
+  function sessionRecord(id: string | undefined): CleStoredToolArgs | undefined {
+    const record = id ? storedArgs[id] : undefined;
+    // Older records predate session tagging.
+    return record?.session === undefined || record.session === lastContextKey ? record : undefined;
+  }
+
   function kindOfRow(row: Element): string {
     const refiner = currentRefiner();
     const toolLabels = currentToolLabels();
     const id = callIdOf(row);
-    const rec = id ? storedArgs[id] : undefined;
+    const rec = sessionRecord(id);
     if (rec?.k) {
       return rec.k;
     }
@@ -1078,6 +1090,7 @@ export function createCleStageController(
     text: string,
     right: string,
     mono: boolean,
+    purpose = "",
   ): void {
     if (lab.dataset.kind !== kind) {
       lab.dataset.kind = kind;
@@ -1090,11 +1103,26 @@ export function createCleStageController(
       return;
     }
     const refiner = currentRefiner();
+    lab.toggleAttribute("data-intent", Boolean(purpose));
+    const partial =
+      kind === "done" && lab.closest(".pinkie-process")?.hasAttribute("data-step-errors");
+    lab.toggleAttribute("data-partial", Boolean(partial));
     const verb =
+      (partial ? "有步骤未成功" : "") ||
+      purpose ||
       (kind === "git" && refiner?.ing ? refiner.ing("git", text) : CLE_STAGE_VERB[kind]) ||
       CLE_STAGE_VERB.think;
     if (b.textContent !== verb) {
       writeLabel(b, verb);
+      if (purpose && !isReducedMotion() && !doc.hidden) {
+        b.animate?.(
+          [
+            { opacity: 0.5, filter: "blur(1px)" },
+            { opacity: 1, filter: "none" },
+          ],
+          { duration: 190, easing: "ease-out" },
+        );
+      }
     }
     if (em.textContent !== text) {
       writeLabel(em, text);
@@ -1288,11 +1316,12 @@ export function createCleStageController(
     text: string,
     right: string,
     mono: boolean,
+    purpose = "",
   ): void {
     const sum = decorate(details);
     const lab = sum?.querySelector<HTMLElement>(":scope > .cle-status");
     if (lab) {
-      writeStatus(lab, kind, text, right, mono);
+      writeStatus(lab, kind, text, right, mono, purpose);
     }
   }
 
@@ -1313,7 +1342,7 @@ export function createCleStageController(
       return { kind: "think", text: "" };
     }
     const last = rows[rows.length - 1];
-    const rec = storedArgs[callIdOf(last)];
+    const rec = sessionRecord(callIdOf(last));
     if (rec) {
       return { kind: rec.k, text: rec.t, mono: rec.m };
     }
@@ -1369,7 +1398,31 @@ export function createCleStageController(
     if (space && owner === live) {
       space.set(step.kind, { quick: Boolean(step.quick) });
     }
-    status(live, step.kind, step.text, formatDurationZh(now() - liveSince), Boolean(step.mono));
+    const id = steps.current?.id;
+    const rec = sessionRecord(id);
+    const purpose = cleanPurpose(rec?.purpose);
+    if (purpose && rec) {
+      const prefix =
+        step.kind === "fail"
+          ? "未成功 · "
+          : step.kind === "ok"
+            ? "已完成 · "
+            : step.kind === "ask"
+              ? "等你确认 · "
+              : rec.ended !== undefined
+                ? ""
+                : "正在";
+      status(
+        live,
+        step.kind,
+        "",
+        compactTime((rec.ended ?? now()) - rec.at),
+        false,
+        prefix + purpose,
+      );
+    } else {
+      status(live, step.kind, step.text, formatDurationZh(now() - liveSince), Boolean(step.mono));
+    }
   }
 
   function begin(details: HTMLElement): void {
@@ -1549,8 +1602,18 @@ export function createCleStageController(
               kindOfLabel(d.name, { toolLabels, toolKindRefine: refiner });
             const k = liveKind(baseKind, d.name, d.args);
             const a = formatToolArgText(d.name, d.args, d.meta);
+            const previous = sessionRecord(id);
+            if (
+              previous?.session === key &&
+              previous.at >= run.since &&
+              previous.ended === undefined
+            )
+              return;
             if (id) {
+              const purpose = toolPurpose(normToolName(d.name), d.args, k);
               storedArgs[id] = {
+                ...(purpose ? { purpose } : {}),
+                session: key,
                 k,
                 t: a.text,
                 m: a.mono,
@@ -1566,6 +1629,12 @@ export function createCleStageController(
               mono: a.mono,
             });
           } else if (d.phase === "result") {
+            const record = storedArgs[id];
+            if (record && record.session === key && record.ended === undefined) {
+              record.ended = now();
+              record.failed = d.isError === true;
+              saveArgs();
+            }
             steps.finish(id, { failed: d.isError === true, ok: d.isError === false });
           }
         } else {
@@ -1649,6 +1718,7 @@ export function createCleStageController(
 
   function handleSessionSelected(): void {
     lastContextKey = getSessionKey();
+    openRuns.clear();
     if (live) {
       live.removeAttribute("data-cle-run");
       live = null;
@@ -1669,7 +1739,7 @@ export function createCleStageController(
   }
 
   function argsOf(row: Element): { t: string; m: boolean } | null {
-    const rec = storedArgs[callIdOf(row)];
+    const rec = sessionRecord(callIdOf(row));
     if (rec?.t) {
       return rec;
     }
@@ -1702,9 +1772,13 @@ export function createCleStageController(
   }
 
   function shapeRows(): void {
+    const session = lastContextKey;
+    const currentId = steps.current?.id;
+    const current = currentId ? storedArgs[currentId] : undefined;
+    const currentPurpose = current?.session === session ? cleanPurpose(current?.purpose) : "";
     for (const b of selectedScope().querySelectorAll(".pinkie-process .chat-tool-msg-summary")) {
       const id = callIdOf(b);
-      const known = id ? storedArgs[id] : undefined;
+      const known = sessionRecord(id);
       if (known?.k) {
         if (b.getAttribute("data-tool-kind") !== known.k) {
           b.setAttribute("data-tool-kind", known.k);
@@ -1712,7 +1786,22 @@ export function createCleStageController(
       } else if (!b.hasAttribute("data-tool-kind")) {
         b.setAttribute("data-tool-kind", kindOfRow(b));
       }
-      if (b.querySelector(":scope > .cle-args")) {
+      if (known?.purpose && known.session === session) {
+        const failed = known.failed || b.classList.contains("chat-tool-msg-summary--error");
+        const elapsed = known.ended !== undefined ? compactTime(known.ended - known.at) : "";
+        const label =
+          (failed ? "未成功 · " : "") +
+          cleanPurpose(known.purpose) +
+          (elapsed ? " · " + elapsed : "");
+        if (b.getAttribute("data-step-title") !== label) b.setAttribute("data-step-title", label);
+        b.toggleAttribute("data-step-failed", Boolean(failed));
+      } else if (b.hasAttribute("data-step-title")) {
+        b.removeAttribute("data-step-title");
+        b.removeAttribute("data-step-failed");
+      }
+      const existing = b.querySelector(":scope > .cle-args");
+      if (existing && existing.textContent !== known?.t) existing.remove();
+      else if (existing) {
         continue;
       }
       if (!known?.t) {
@@ -1752,6 +1841,8 @@ export function createCleStageController(
         box.dataset.cleSeen = "1";
       }
 
+      let currentKey = "";
+      let hasFailures = false;
       const runs: HTMLElement[][] = [];
       let curRun: HTMLElement[] | null = null;
       for (const g of kids) {
@@ -1806,11 +1897,55 @@ export function createCleStageController(
           btn.dataset.kind = kind;
         }
         const a = lastRow ? argsOf(lastRow) : null;
-        const text = a ? a.t : "";
+        // Resolve each row once. The time span of parallel calls is wall time,
+        // never the sum of overlapping tool durations.
+        let failures = 0,
+          firstAt = Infinity,
+          lastEnd = 0;
+        let groupPurpose = "",
+          hasCurrent = false,
+          settled = rows.length > 0;
+        for (const row of rows) {
+          const id = callIdOf(row);
+          const rec = storedArgs[id];
+          if (
+            row.hasAttribute("data-step-failed") ||
+            row.classList.contains("chat-tool-msg-summary--error")
+          )
+            failures++;
+          if (!rec || rec.session !== session) {
+            settled = false;
+            continue;
+          }
+          if (currentPurpose && id === currentId) hasCurrent = true;
+          if (rec.purpose) groupPurpose = rec.purpose;
+          if (rec.ended === undefined) settled = false;
+          else {
+            firstAt = Math.min(firstAt, rec.at);
+            lastEnd = Math.max(lastEnd, rec.ended);
+          }
+        }
+        if (failures) hasFailures = true;
+        const elapsed = settled ? compactTime(lastEnd - firstAt) : "";
+        const summary = groupPurpose
+          ? rows.length === 1
+            ? cleanPurpose(groupPurpose)
+            : rows.length + " 个步骤"
+          : "";
+        // Once the only group ends, let the existing turn summary expand it.
+        const onlyGroup =
+          !liveCard && Boolean(summary) && runs.length === 1 && kids.length === list.length;
+        if (hasCurrent || onlyGroup) currentKey = key;
+        btn.toggleAttribute("data-current-step", (hasCurrent || onlyGroup) && Boolean(key));
+        const text = summary ? elapsed : a ? a.t : "";
+        btn.toggleAttribute("data-failed", failures > 0);
+        btn.toggleAttribute("data-purpose", Boolean(summary));
         // Read/exec retain their separate filename/command chips. The localized
         // search wording and other headings still join their textual detail.
-        const label =
-          text && kind !== "read" && kind !== "exec" ? `${runLabel(rows)}：` : runLabel(rows);
+        const base =
+          summary ||
+          (text && kind !== "read" && kind !== "exec" ? `${runLabel(rows)}：` : runLabel(rows));
+        const label = failures ? base + " · " + failures + " 步未成功" : base;
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
           // Coalesce rapid count changes without forcing layout to restart the animation.
@@ -1824,11 +1959,24 @@ export function createCleStageController(
           if (span.textContent !== text) {
             writeLabel(span, text);
           }
-          span.toggleAttribute("data-mono", Boolean(a?.m));
+          span.toggleAttribute("data-mono", !summary && Boolean(a?.m));
         }
         const active = liveCard && list[list.length - 1] === kids[kids.length - 1];
         if (btn.hasAttribute("data-active") !== active) {
           btn.toggleAttribute("data-active", active);
+        }
+      }
+      card?.toggleAttribute("data-step-errors", hasFailures);
+      if (card && (currentKey || card.hasAttribute("data-open-key"))) {
+        const sum = summaryOf(card);
+        if (currentKey) {
+          if (card.dataset.openKey !== currentKey) card.dataset.openKey = currentKey;
+          const expanded = String(openRuns.has(currentKey));
+          if (sum && sum.getAttribute("aria-expanded") !== expanded)
+            sum.setAttribute("aria-expanded", expanded);
+        } else {
+          card.removeAttribute("data-open-key");
+          sum?.removeAttribute("aria-expanded");
         }
       }
     }
@@ -1940,6 +2088,12 @@ export function createCleStageController(
     const sum = target.closest(".pinkie-process > .pinkie-process__summary");
     if (sum?.querySelector(".cle-status")) {
       event.preventDefault();
+      const key = sum.parentElement?.dataset.openKey;
+      if (key) {
+        if (openRuns.has(key)) openRuns.delete(key);
+        else openRuns.add(key);
+        shapeRows();
+      }
     }
   };
 

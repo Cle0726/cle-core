@@ -114,6 +114,7 @@ describe("metre-engine stage text", () => {
     expect(stepOf(summaryOf({ items }))).toEqual({
       kind: "test",
       text: "pnpm vitest run",
+      purpose: "运行项目测试",
       mono: true,
     });
     expect(stepOf(summaryOf({ items, pending: [{}] })).kind).toBe("ask");
@@ -536,8 +537,16 @@ describe("metre-engine C.le. line", () => {
     expect(el.hidden).toBe(false);
     expect(el.querySelector(".cle-glyph--live")).not.toBeNull();
     expect(set).toHaveBeenLastCalledWith("test");
-    expect(el.querySelector(".cle-status b")?.textContent).toBe("正在跑测试");
-    expect(el.querySelector(".cle-status em")?.textContent).toBe("npm test");
+    expect(el.querySelector(".cle-status b")?.textContent).toBe("正在运行项目测试");
+    expect(el.querySelector(".cle-status em")?.textContent).toBe("");
+    line.paint(
+      el,
+      summaryOf({
+        status: "running",
+        items: [{ id: "tool", kind: "tool", name: "custom", pinkieStatus: "核对签名信息" }],
+      }),
+    );
+    expect(el.querySelector(".cle-status b")?.textContent).toBe("正在核对签名信息");
 
     line.paint(el, { ...running, status: "done" });
     expect(set).toHaveBeenLastCalledWith("done");

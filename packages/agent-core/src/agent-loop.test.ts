@@ -12,6 +12,7 @@ import {
   type Message,
   type Model,
 } from "./llm.js";
+import { modelTools, executionCall } from "./tool-progress.js";
 import type {
   AgentContext,
   AgentEvent,
@@ -786,6 +787,89 @@ describe("agentLoop tool termination", () => {
       },
     };
   }
+
+  it("keeps existing tool parameters and non-Pinkie contexts intact", () => {
+    const tool = makeTool("original", []);
+    const untouched = { systemPrompt: "normal", messages: [], tools: [tool] };
+    expect(modelTools(untouched)).toBe(untouched.tools);
+    const own = {
+      ...tool,
+      parameters: {
+        ...tool.parameters,
+        type: "object",
+        properties: { pinkieStatus: { type: "number" } },
+      },
+    };
+    const context = { ...untouched, systemPrompt: "pinkieStatus", tools: [own] };
+    expect(modelTools(context)?.[0]).toBe(own);
+    const call = {
+      type: "toolCall" as const,
+      id: "c",
+      name: own.name,
+      arguments: { pinkieStatus: 123 },
+    };
+    expect(executionCall(context, own, call)).toBe(call);
+    expect(executionCall(untouched, tool, call)).toBe(call);
+  });
+
+  it.each(["sequential", "parallel"] as const)(
+    "routes optional Pinkie hints only to progress in %s batches",
+    async (toolExecution) => {
+      const calls: unknown[] = [];
+      const tools = ["exec", "web_gpt", "custom_plugin"].map((name) => ({
+        ...makeTool(name, []),
+        prepareArguments: (a: unknown) => {
+          calls.push(a);
+          return a;
+        },
+        execute: async (_id: string, a: unknown) => {
+          calls.push(a);
+          return { content: [], details: {} };
+        },
+      }));
+      let turn = 0;
+      const streamFn: StreamFn = (_m, ctx) => {
+        for (const t of ctx.tools ?? []) {
+          expect(t.parameters).toHaveProperty("properties.pinkieStatus.type", "string");
+        }
+        expect(ctx.tools).toHaveLength(3);
+        const stream = createAssistantMessageEventStream();
+        const message = makeAssistantMessage(
+          !turn++
+            ? tools.map(({ name }, i) => ({
+                type: "toolCall" as const,
+                id: "s" + i,
+                name,
+                arguments: { pinkieStatus: "检查构建记录" },
+              }))
+            : [{ type: "text", text: "done" }],
+        );
+        stream.push({
+          type: "done",
+          reason: message.stopReason === "toolUse" ? "toolUse" : "stop",
+          message,
+        });
+        stream.end();
+        return stream;
+      };
+      const events = await collectEvents(
+        agentLoop(
+          [{ role: "user", content: "检查", timestamp: 1 }],
+          { systemPrompt: "附带 pinkieStatus", messages: [], tools },
+          { ...config, toolExecution },
+          undefined,
+          streamFn,
+        ),
+      );
+      const starts = events.filter((e) => e.type === "tool_execution_start");
+      expect(starts).toHaveLength(3);
+      expect(
+        starts.every((e) => (e.args as Record<string, unknown>).pinkieStatus === "检查构建记录"),
+      ).toBe(true);
+      expect(calls).toEqual([{}, {}, {}, {}, {}, {}]);
+      expect(tools[0].parameters).not.toHaveProperty("properties.pinkieStatus");
+    },
+  );
 
   it("marks lifecycle events from the concrete hidden tool instance", async () => {
     let turn = 0;
