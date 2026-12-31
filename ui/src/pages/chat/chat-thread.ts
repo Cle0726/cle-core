@@ -894,10 +894,15 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
   const segments = props.streamSegments ?? [];
   const keyedSegments = segments.filter(streamSegmentHasItemId);
   const indexedSegments = segments.filter((segment) => !streamSegmentHasItemId(segment));
-  const toolItems = tools.map((message, index) => ({
-    key: messageKey(message, index + history.length),
-    message,
-  }));
+  const liveToolKeys = new Map<string, number>();
+  const toolItems = tools.map((message) => {
+    // Old live tools leave from the front. An index in this key would rename
+    // every remaining tool, losing its DOM and its expanded state each step.
+    const id = messageKey(message, "live");
+    const ordinal = liveToolKeys.get(id) ?? 0;
+    liveToolKeys.set(id, ordinal + 1);
+    return { key: ordinal ? `${id}-${ordinal}` : id, message };
+  });
   const toolKeysByCallId = new Map<string, string>();
   for (const tool of toolItems) {
     const toolCallId = asRecord(tool.message)?.toolCallId;
@@ -1188,7 +1193,7 @@ export function syncToolCardExpansionState(
   lastAutoExpandPrefBySession.set(sessionKey, autoExpandToolCalls);
 }
 
-function messageKey(message: unknown, index: number): string {
+function messageKey(message: unknown, index: number | "live"): string {
   const m = asRecord(message) ?? {};
   const toolCallId = typeof m.toolCallId === "string" ? m.toolCallId : "";
   if (toolCallId) {
