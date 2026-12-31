@@ -337,7 +337,7 @@ html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]):not(
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--pinkie-night-glow) 38%, transparent));
   animation: var(
     --pinkie-night-type-motion,
-    cle-picker-night-letterflow var(--pinkie-night-text-speed) linear infinite
+    cle-picker-night-letterflow var(--pinkie-night-text-speed) steps(96) infinite
   );
 }
 html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]):not(
