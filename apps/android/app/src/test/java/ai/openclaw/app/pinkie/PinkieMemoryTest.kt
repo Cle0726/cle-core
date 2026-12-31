@@ -10,6 +10,28 @@ import org.junit.Test
 
 class PinkieMemoryTest {
   @Test
+  fun cancelledRoutingCanRetryButAnOldCancellationCannotDisableTheNewHost() =
+    runTest {
+      var blocked = true
+      val memory =
+        PinkieMemory { _, _, _ ->
+          if (blocked) CompletableDeferred<Unit>().await()
+          """{"routing":"pinkie-phone"}"""
+        }
+      val first = launch(start = CoroutineStart.UNDISPATCHED) { memory.checkRouting() }
+      first.cancel()
+      first.join()
+      assertTrue(first.isCancelled)
+      assertEquals(MemoryLoadState.FAILED, memory.routing.value)
+      val stale = launch(start = CoroutineStart.UNDISPATCHED) { memory.checkRouting() }
+      blocked = false
+      memory.checkRouting()
+      stale.cancel()
+      stale.join()
+      assertEquals(MemoryLoadState.READY, memory.routing.value)
+    }
+
+  @Test
   fun desktopProfileUsesRevisionAndClearsOnSwitch() =
     runTest {
       val memory =

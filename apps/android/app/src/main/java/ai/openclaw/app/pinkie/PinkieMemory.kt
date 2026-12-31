@@ -228,6 +228,9 @@ class PinkieMemory(
         lite = reply.liteSession == LITE_MAIN
         if (reply.routing == "pinkie-phone") MemoryLoadState.READY else MemoryLoadState.UNSUPPORTED
       } catch (e: CancellationException) {
+        synchronized(this) {
+          if (host == hostGeneration) _routing.value = MemoryLoadState.FAILED
+        }
         throw e
       } catch (e: Exception) {
         if (isUnsupported(e.message)) MemoryLoadState.UNSUPPORTED else MemoryLoadState.FAILED

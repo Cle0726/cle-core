@@ -281,6 +281,16 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) { self.stopped(error, provisional: false) }
     func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) { self.stopped(error, provisional: true) }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.view else { return }
+        self.loading = false
+        self.failed = nil
+        self.httpFallbackURL = nil
+        self.unreachable = true
+        self.cancelNotice()
+        // Keep the existing retry affordance. Never replay a form submission automatically.
+    }
+
     private func stopped(_ error: Error, provisional: Bool) {
         self.loading = false
         self.syncNavigationState()
