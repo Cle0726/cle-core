@@ -15,18 +15,24 @@ class HomeVisibilityTest {
       val states = MutableStateFlow(Lifecycle.State.CREATED)
       var starts = 0
       var active = 0
-      val job = launch {
-        states.whileHomeVisible {
-          starts++
-          active++
-          try {
-            awaitCancellation()
-          } finally {
-            active--
+      val job =
+        launch {
+          states.whileHomeVisible {
+            starts++
+            active++
+            try {
+              awaitCancellation()
+            } finally {
+              active--
+            }
           }
         }
-      }
-      fun check(state: Lifecycle.State, expectedStarts: Int, expectedActive: Int) {
+
+      fun check(
+        state: Lifecycle.State,
+        expectedStarts: Int,
+        expectedActive: Int,
+      ) {
         states.value = state
         testScheduler.runCurrent()
         assertEquals(expectedStarts, starts)

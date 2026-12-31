@@ -581,6 +581,7 @@ private fun SupportCard(
   var expanded by remember(legacy) { mutableStateOf(false) }
   var methods by remember(legacy) { mutableStateOf(legacy) }
   val load = rememberAction()
+
   fun fetch() {
     load.run { methods = link.accounts.support() }
   }

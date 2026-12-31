@@ -91,11 +91,14 @@ class PinkieLink(
 
   private var membershipVersion = 0L
 
-  private class MembershipCheck(val error: PinkieException? = null) {
+  private class MembershipCheck(
+    val error: PinkieException? = null,
+  ) {
     val at = SystemClock.elapsedRealtime()
   }
 
   private val membershipLock = Mutex()
+
   @Volatile private var lastCheck: MembershipCheck? = null
 
   // Menu surfaces share a recent answer. Entering plans, finishing work or explicitly
