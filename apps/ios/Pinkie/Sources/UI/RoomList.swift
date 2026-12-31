@@ -21,14 +21,12 @@ struct RoomList: View {
     /// Why the list could not be read just now.
     let problem: String?
     /// Makes the chat and goes into it.
-    let onCreate: @MainActor (String) async throws -> Void
+    let onCreate: @MainActor () async throws -> Void
     /// Deletes the conversation itself, then takes it off the list.
     let onDelete: @MainActor (String) async throws -> Void
     let onOpen: (String) -> Void
 
     @State private var query = ""
-    @State private var adding = false
-    @State private var title = ""
     @State private var folded = true
     @State private var edit: Edit?
     @State private var name = ""
@@ -127,58 +125,23 @@ struct RoomList: View {
         }
     }
 
-    /// A name is all it takes; the keyboard is up at once.
-    @ViewBuilder private var add: some View {
-        if self.adding {
-            let trimmed = self.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            VStack(spacing: Glass.Space.m) {
-                RoomField(label: "名字", text: self.$title)
-                    .focused(self.$typing)
-                    .submitLabel(.done)
-                    .onSubmit { self.create() }
-                    .onChange(of: self.title) { _, value in if value.count > roomTitleMax { self.title = String(value.prefix(roomTitleMax)) } }
-                HStack(spacing: Glass.Space.s) {
-                    Button { withAnimation(self.move) { self.adding = false } } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
-                    Button { self.create() } label: { PillFace(text: "创建", busy: self.doing.busy).frame(maxWidth: .infinity) }
-                        .buttonStyle(MainPill(working: self.doing.busy))
-                        .disabled(trimmed.isEmpty)
-                }
-                .disabled(self.doing.busy)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 12)
-            .letterPaper()
-            .padding(.vertical, 6)
-            .onAppear { self.typing = true }
-            .transition(.opacity)
-        } else {
-            Button {
-                self.picked += 1
-                self.doing.clear()
-                self.title = ""
-                withAnimation(self.move) { self.adding = true }
-            } label: {
-                Text("＋ 新开子聊天")
-                    .font(.song(15, .semibold, relativeTo: .body))
-                    .foregroundStyle(Glass.ink)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .letterPaper()
-                    .contentShape(.rect)
-            }
-            .buttonStyle(Jelly(down: 0.97))
-            .padding(.top, 10)
-            .transition(.opacity)
+    private var add: some View {
+        Button {
+            self.picked += 1
+            self.edit = nil
+            self.doing.run { try await self.onCreate() }
+        } label: {
+            Text(self.doing.busy ? "请稍候…" : "＋ 新开子聊天")
+                .font(.song(15, .semibold, relativeTo: .body))
+                .foregroundStyle(Glass.ink)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .padding(.horizontal, 14)
+                .letterPaper()
+                .contentShape(.rect)
         }
-    }
-
-    private func create() {
-        let name = self.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        self.doing.run {
-            try await self.onCreate(name)
-            self.adding = false
-        }
+        .buttonStyle(Jelly(down: 0.97))
+        .disabled(self.doing.busy || self.problem != nil)
+        .padding(.top, 10)
     }
 
     @ViewBuilder private func entry(_ room: PinkieRoom) -> some View {

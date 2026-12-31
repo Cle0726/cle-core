@@ -65,7 +65,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PinkieBaseURL: $(PINKIE_BASE_URL)
         UIAppFonts: [pinkie_cormorant_italic.ttf, PinkieSong-Regular.ttf, PinkieSong-Bold.ttf]
-        UILaunchScreen: {UIColorName: LaunchBackground}
+        UILaunchScreen: {UIColorName: LaunchBackground, UIImageName: LaunchInitial}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [fetch]

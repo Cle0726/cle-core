@@ -1,5 +1,6 @@
 package ai.openclaw.app
 
+import ai.openclaw.app.pinkie.ui.InkArrival
 import ai.openclaw.app.pinkie.ui.PinkieApp
 import ai.openclaw.app.pinkie.ui.PinkieTheme
 import ai.openclaw.app.pinkie.ui.UpdateHost
@@ -10,24 +11,19 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.colorResource
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,30 +57,8 @@ class MainActivity : ComponentActivity() {
       }
     }
 
-    // Keep one system-owned monogram until the destination has a frame. No second logo or minimum dwell.
-    val destination = CompletableDeferred<Unit>()
-    splashScreen.setOnExitAnimationListener { splash ->
-      lifecycleScope.launch {
-        destination.await()
-        // Clear the initial before revealing the first headline behind it.
-        val initial: android.view.View? = splash.iconView
-        initial?.let {
-          it
-            .animate()
-            .alpha(0f)
-            .translationY(-0.04f * it.height)
-            .setDuration(110L)
-            .start()
-        }
-        splash
-          .animate()
-          .alpha(0f)
-          .setStartDelay(if (initial == null) 0L else 105L)
-          .setDuration(175L)
-          .withEndAction { splash.remove() }
-          .start()
-      }
-    }
+    // The first Compose frame continues the same mark, even if preferences are still loading.
+    splashScreen.setOnExitAnimationListener { splash -> splash.remove() }
     setContent {
       var activeViewModel by remember { mutableStateOf<MainViewModel?>(null) }
 
@@ -96,15 +70,13 @@ class MainActivity : ComponentActivity() {
         val readyViewModel = viewModel
         activateViewModel(readyViewModel)
         activeViewModel = readyViewModel
-        withFrameNanos { destination.complete(Unit) }
       }
 
       PinkieTheme {
         val currentViewModel = activeViewModel
-        if (currentViewModel == null) {
-          Box(Modifier.fillMaxSize().background(colorResource(R.color.pinkie_window)))
-        } else {
-          UpdateHost { PinkieApp(viewModel = currentViewModel) }
+        Box {
+          if (currentViewModel != null) UpdateHost { PinkieApp(viewModel = currentViewModel) }
+          InkArrival(ready = currentViewModel != null, animate = savedInstanceState == null)
         }
       }
     }
