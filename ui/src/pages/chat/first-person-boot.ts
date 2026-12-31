@@ -27,6 +27,8 @@ const TOOL_GROUP = ".chat-group.tool";
 const TEXT_ROW = ".chat-timeline-text-row";
 /** The nearest of these holds one message block; the rules read it as a whole. */
 const MESSAGE_BLOCK = ".chat-text, .chat-thinking, .chat-timeline-text-row, .chat-bubble";
+/** Every step of a job sits in this one card, so the card itself is never read as one message. */
+const PROCESS_CARD = ".chat-group--process";
 const CODE_LIKE = "pre, code, kbd, samp, .katex, math, svg, .cm-editor, .cm-preview";
 const PARAGRAPH = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, div, section, details";
 export const FIRST_PERSON_SKIP = [
@@ -238,7 +240,12 @@ export function installFirstPerson(
       return null;
     }
     const block = parent.closest(MESSAGE_BLOCK);
-    return block && speech.contains(block) ? block : speech;
+    if (block && speech.contains(block)) {
+      return block;
+    }
+    // A thought or a label in the process card stands alone. Reading the whole
+    // card for each streamed letter made a long job slower with every step.
+    return speech.matches(PROCESS_CARD) ? parent : speech;
   };
 
   const renderBlock = (block: Element): void => {
