@@ -417,6 +417,7 @@ internal fun PlansScreen(
   var note by remember { mutableStateOf<String?>(null) }
   val keyboard = LocalSoftwareKeyboardController.current
   val owner by link.session.collectAsState()
+  val noPlan by link.noPlan.collectAsState()
   var prompt by remember(owner) { mutableStateOf<ResetPrompt?>(null) }
   LaunchedEffect(owner) { quietly { link.refreshMembership() } }
 
@@ -479,8 +480,8 @@ internal fun PlansScreen(
           } else {
             Column(Modifier.fillMaxWidth().letterPaper().padding(Space.XL), horizontalAlignment = Alignment.CenterHorizontally) {
               Postmark("?", "会籍")
-              Text("没读到会员信息", Modifier.padding(Space.L), fontFamily = songti, color = colors.ink)
-              QuietPill("重试", Modifier.fillMaxWidth(0.7f)) { action.run { link.refreshMembership() } }
+              Text(if (noPlan) "还没有开通会员，请用兑换码开通。" else "没读到会员信息", Modifier.padding(Space.L), fontFamily = songti, color = colors.ink)
+              if (!noPlan) QuietPill("重试", Modifier.fillMaxWidth(0.7f)) { action.run { link.refreshMembership() } }
             }
           }
         } else {

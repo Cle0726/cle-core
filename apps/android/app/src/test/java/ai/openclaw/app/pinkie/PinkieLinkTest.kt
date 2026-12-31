@@ -9,6 +9,10 @@ import ai.openclaw.app.gateway.buildGatewayTlsConfig
 import ai.openclaw.app.gateway.buildGatewayWebSocketUpgradeRequest
 import ai.openclaw.app.node.ConnectionManager
 import android.content.Context
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -55,5 +59,39 @@ class PinkieLinkTest {
     prefs.gatewayRegistry.markConnected(stableId, 5L)
     assertTrue(link.isPaired("00112233445566aa"))
     assertNull(link.session.value)
+  }
+
+  @Test
+  fun missingPlanDoesNotKeepThePreviousTierOrSignTheUserOut() {
+    val context = RuntimeEnvironment.getApplication()
+    val prefs = SecurePrefs(context, context.getSharedPreferences("pinkie-${UUID.randomUUID()}", Context.MODE_PRIVATE))
+    val session = PinkieSession("studio", "device", "link", "model")
+    prefs.putString("pinkie.session", Json.encodeToString(PinkieSession.serializer(), session))
+    val server = MockWebServer()
+    server.start()
+    try {
+      val link = PinkieLink(prefs, PinkieAccountApi(server.url("/").toString())) { error("runtime not needed") }
+      fun reply(status: Int, body: String) {
+        server.enqueue(MockResponse().setResponseCode(status).setBody(body))
+      }
+      runBlocking {
+        reply(200, """{"plan":"plus","name":"Plus"}""")
+        link.refreshMembership()
+        assertEquals("plus", link.membership.value?.plan)
+        reply(403, """{"error":{"code":"NO_PLAN","message":"还没有开通会员，请用兑换码开通。"}}""")
+        val failure = runCatching { link.refreshMembership() }.exceptionOrNull()
+        assertEquals("NO_PLAN", (failure as? PinkieException)?.code)
+        assertNull(link.membership.value)
+        assertEquals(session, link.session.value)
+        assertNull(link.uninvited.value)
+        assertTrue(link.noPlan.value)
+        reply(200, """{"plan":"free","name":"Free"}""")
+        link.refreshMembership()
+        assertEquals("free", link.membership.value?.plan)
+        assertFalse(link.noPlan.value)
+      }
+    } finally {
+      server.shutdown()
+    }
   }
 }
