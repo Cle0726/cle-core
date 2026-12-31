@@ -22,6 +22,7 @@ class SchoolPageTest {
   fun rendererLossHandsCleanupToTheOwner() {
     var closed = false
     val page = SchoolPage(RuntimeEnvironment.getApplication()) { closed = true }
+
     // The framework supplies this abstract type; there is no public factory for tests.
     @Suppress("DEPRECATION")
     val detail =

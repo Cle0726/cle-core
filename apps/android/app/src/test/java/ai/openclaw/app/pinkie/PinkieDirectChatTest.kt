@@ -151,20 +151,23 @@ class PinkieDirectChatTest {
       chat.bind("a")
       chat.send("one", Timetable(), id = "1")
       chat.send("two", Timetable(), id = "2")
-      assertFalse(chat.state.value.messages.any { it.failed })
+      val queued = chat.state.value.messages
+      assertFalse(queued.any { it.failed })
       val saved = File(folder.root, "recovered.json")
       file.copyTo(saved)
       advanceUntilIdle()
       val recovered = PinkieDirectChat(saved, { _, _ -> "done" }, scope = this)
       recovered.bind("a")
-      assertEquals(listOf("1", "2"), recovered.state.value.messages.filter { it.failed }.map { it.id })
+      val interrupted = recovered.state.value.messages
+      assertEquals(listOf("1", "2"), interrupted.filter { it.failed }.map { it.id })
       assertFalse(recovered.state.value.sending)
       assertTrue(recovered.retry("2", Timetable()))
       advanceUntilIdle()
       val reopened = PinkieDirectChat(saved, { _, _ -> "unused" }, scope = this)
       reopened.bind("a")
-      assertEquals(listOf("1"), reopened.state.value.messages.filter { it.failed }.map { it.id })
-      assertEquals("done", reopened.state.value.messages.last().text)
+      val restored = reopened.state.value.messages
+      assertEquals(listOf("1"), restored.filter { it.failed }.map { it.id })
+      assertEquals("done", restored.last().text)
     }
 
   @Test
@@ -184,12 +187,14 @@ class PinkieDirectChatTest {
       chat.bind("a")
       assertTrue(chat.send("one", Timetable()))
       advanceUntilIdle()
-      assertTrue(chat.state.value.messages.single().failed)
+      val failed = chat.state.value.messages
+      assertTrue(failed.single().failed)
       first = false
       assertTrue(chat.send("two", Timetable()))
       advanceUntilIdle()
       assertFalse(chat.state.value.sending)
-      assertEquals("ok", chat.state.value.messages.last().text)
+      val answered = chat.state.value.messages
+      assertEquals("ok", answered.last().text)
     }
 
   @Test
