@@ -17,7 +17,28 @@ export type Rpc = (
   timeout?: number,
 ) => Promise<unknown>;
 
-export type EngineModel = { slug: string; name?: string; isDefault?: boolean; out?: boolean };
+export type EngineReasoningOption = { id: string; label?: string };
+export type EngineModelReasoning = {
+  id: string;
+  label?: string;
+  defaultValue?: string;
+  options: EngineReasoningOption[];
+};
+export type EngineModel = {
+  slug: string;
+  name?: string;
+  isDefault?: boolean;
+  out?: boolean;
+  reasoning?: EngineModelReasoning;
+};
+export type EngineQuotaWindow = {
+  id: string;
+  label: string;
+  scope?: string;
+  usedPercent: number;
+  remainingPercent: number;
+  resetAt?: string | number | null;
+};
 export type EngineGuide = {
   link?: string;
   install?: string;
@@ -36,6 +57,9 @@ export type EngineRow = {
   plan?: string;
   version?: string;
   quota?: { state?: string; text?: string; resetAt?: string | number };
+  quotaWindows?: EngineQuotaWindow[];
+  quotaCheckedAt?: string | null;
+  quotaUnavailable?: { reason?: string; message?: string } | null;
   models?: EngineModel[];
   guide?: EngineGuide;
   setup?: { canInstall?: boolean; canAuthenticate?: boolean };
@@ -56,6 +80,7 @@ export type EngineCatalog = {
 export type EnginePref = {
   engine?: string;
   model?: string;
+  modelOptions?: Record<string, string | boolean> | null;
   level?: string;
   folder?: string;
   threadId?: string;
@@ -65,7 +90,14 @@ export type EnginePref = {
   task?: boolean | string;
   parentKey?: string;
 };
-export type EngineView = { pref?: EnginePref; summary?: { status?: string }; error?: string };
+export type EngineView = {
+  pref?: EnginePref;
+  summary?: {
+    status?: string;
+    thread?: { modelOptions?: Record<string, string | boolean> };
+  };
+  error?: string;
+};
 // The stage (2/3) reads the full summary shape from metre-engine-text.ts.
 export type EnginePlayer = {
   id: string;
@@ -88,6 +120,25 @@ export const LEVEL_SHORT: Record<string, string> = {
   "auto-accept-edits": "改文件不问",
   "approval-required": "每步都问",
 };
+/** Chinese labels for external-engine reasoning / thinking level IDs. */
+export const REASONING_ZH: Record<string, string> = {
+  off: "关闭",
+  none: "关闭",
+  minimal: "极低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "最高",
+  ultra: "深度",
+  ultrathink: "深度",
+};
+export function reasoningLabel(id: unknown, fallback?: string): string {
+  const key = String(id || "")
+    .trim()
+    .toLowerCase();
+  return REASONING_ZH[key] || fallback || String(id || "");
+}
 /** The engines the engine service supports, in engines-bridge.mjs ENGINES order. */
 export const ENGINE_NAMES: Record<string, string> = {
   metre: "Metre",
@@ -191,6 +242,8 @@ export interface EngineStore {
   nameOf(id: string | undefined): string;
   modelLabel(slug: string | undefined): string;
   modelName(engine: string, slug: string | undefined): string;
+  reasoningFor(engine: string | undefined, slug: string | undefined): EngineModelReasoning | null;
+  currentReasoningValue(engine?: string, slug?: string): string;
   pref(): EnginePref;
   engineNote(row: EngineRow | null): string;
   /** Re-reads the session view (the engine choice). A polling refresh paints
@@ -269,6 +322,30 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
     modelName(engine, slug) {
       const name = (store.engineRow(engine)?.models || []).find((m) => m.slug === slug)?.name;
       return name && name !== slug ? name : store.modelLabel(slug);
+    },
+
+    reasoningFor(engine, slug) {
+      if (!engine || !slug) {
+        return null;
+      }
+      const model = (store.engineRow(engine)?.models || []).find((m) => m.slug === slug);
+      return model?.reasoning?.options?.length ? model.reasoning : null;
+    },
+
+    currentReasoningValue(engine = store.pref().engine, slug = store.pref().model) {
+      const reasoning = store.reasoningFor(engine, slug);
+      if (!reasoning) {
+        return "";
+      }
+      const prefVal = store.pref().modelOptions?.[reasoning.id];
+      if (typeof prefVal === "string" && reasoning.options.some((o) => o.id === prefVal)) {
+        return prefVal;
+      }
+      const threadVal = store.view?.summary?.thread?.modelOptions?.[reasoning.id];
+      if (typeof threadVal === "string" && reasoning.options.some((o) => o.id === threadVal)) {
+        return threadVal;
+      }
+      return reasoning.defaultValue || reasoning.options[0]?.id || "";
     },
 
     pref() {
@@ -354,6 +431,12 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
         }
         if (patch.level) {
           deps.toast("放手程度：" + (LEVEL_SHORT[patch.level] || patch.level));
+        }
+        if (patch.modelOptions && Object.keys(patch.modelOptions).length) {
+          const val = Object.values(patch.modelOptions)[0];
+          if (typeof val === "string") {
+            deps.toast("思考等级：" + reasoningLabel(val));
+          }
         }
       } catch (error) {
         if (!current()) {
