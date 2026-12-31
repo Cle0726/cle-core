@@ -61,9 +61,7 @@ it("keeps the keys of live tools when the oldest one leaves the list", () => {
   expect(before).toHaveLength(4);
   expect(before[1]).toMatch(/^tool:assistant:call-1:/u);
   expect(liveKeys(tools.slice(1))).toEqual(before.slice(1));
-  expect(new Set(liveKeys([tools[0], tools[0]])).size).toBe(
-    liveKeys([tools[0], tools[0]]).length,
-  );
+  expect(new Set(liveKeys([tools[0], tools[0]])).size).toBe(liveKeys([tools[0], tools[0]]).length);
 });
 
 function messageGroups(props: Partial<BuildChatItemsProps>): MessageGroup[] {

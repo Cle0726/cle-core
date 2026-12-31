@@ -5,56 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: "24.16.0" }
-      - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
-      - run: pnpm install --frozen-lockfile
-      - name: format + lint
-        if: always()
-        run: |
-          f=$(git diff --name-only origin/main -- ui 2>/dev/null || true)
-          f="ui/src/pages/chat/chat-thread.ts ui/src/pages/chat/chat-thread.test.ts ui/src/pages/chat/chat-timeline-rows.ts ui/src/pages/chat/components/chat-timeline-render.ts ui/src/pages/chat/components/chat-timeline-render.test.ts ui/src/pages/chat/tool-stream.ts ui/src/pages/chat/tool-stream.node.test.ts"
-          npx oxfmt --write --threads=1 $f; git --no-pager diff
-          npx oxlint $f || true
-      - name: types
-        if: always()
-        run: pnpm tsgo:test:ui
-      - name: chat tests
-        if: always()
-        run: |
-          npx --prefix ui playwright install --with-deps chromium >/dev/null 2>&1 || true
-          cd ui && npx vitest run --config vitest.config.ts src/pages/chat 2>&1 | tail -150
-  ui:
+  compare:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        v: [main, fix, main-weak, fix-weak]
+        v: [main-same-files, old-code-new-tests, format]
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - run: |
-          case "${{ matrix.v }}" in main*) git checkout -q origin/main -- ui/src ;; esac
-          case "${{ matrix.v }}" in *-weak)
-            sed -i 's/^  const renderedNodes = new Map<Node.*$/  const renderedNodes: any = new WeakMap();/' ui/src/pages/chat/first-person-boot.ts
-            grep -n "const renderedNodes" ui/src/pages/chat/first-person-boot.ts ;; esac
-          git status --short | head
       - uses: actions/setup-node@v7
         with: { node-version: "24.16.0" }
       - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/ui.js build
-      - run: ls dist/control-ui dist/control-ui/assets | head -40; du -sh dist/control-ui
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ui-${{ matrix.v }}
-          path: |
-            dist/control-ui/index.html
-            dist/control-ui/assets
-          retention-days: 7
+      - if: matrix.v == 'format'
+        run: npx oxfmt --check --threads=1 $(git diff --name-only origin/main -- ui)
+      - if: matrix.v == 'main-same-files'
+        run: |
+          git checkout -q origin/main -- ui
+          (cd ui && npx playwright install --with-deps chromium >/dev/null 2>&1) || true
+          cd ui && npx vitest run --config vitest.config.ts chat-realtime.test chat-model-controls-surface.test chat-responsive.browser artifacts-boot.browser 2>&1 | grep -vE "^\s*$" | tail -60
+      - if: matrix.v == 'old-code-new-tests'
+        run: |
+          for f in chat-thread.ts chat-timeline-rows.ts components/chat-timeline-render.ts tool-stream.ts; do git checkout -q origin/main -- ui/src/pages/chat/$f; done
+          cd ui && npx vitest run --config vitest.config.ts src/pages/chat/chat-thread.test.ts src/pages/chat/components/chat-timeline-render.test.ts src/pages/chat/tool-stream.node.test.ts 2>&1 | grep -E "FAIL|×|✗|Tests|Test Files|Error:" | head -60

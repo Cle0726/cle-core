@@ -480,9 +480,7 @@ describe("a long running job", () => {
   // Two shapes, as in the product: a row that inherits its neighbour's place
   // cannot reuse the DOM there and gets rebuilt.
   const plain = (row: TimelineItem) =>
-    row.role === "tool"
-      ? html`<p data-row=${row.key}></p>`
-      : html`<i data-row=${row.key}></i>`;
+    row.role === "tool" ? html`<p data-row=${row.key}></p>` : html`<i data-row=${row.key}></i>`;
   const step = (index: number) => 1000 + index * 10;
 
   function renderJob(host: HTMLElement, firstTool: number, steps: number): HTMLElement[] {
