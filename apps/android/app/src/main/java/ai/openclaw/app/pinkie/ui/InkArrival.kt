@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,11 +39,15 @@ internal fun InkArrival(
   ready: Boolean,
   animate: Boolean,
 ) {
+  var finished by remember { mutableStateOf(false) }
+  if (finished || (ready && !animate)) return
   val time = remember { Animatable(0f) }
   LaunchedEffect(ready) {
-    if (ready && animate) time.animateTo(1f, tween(820, easing = LinearEasing))
+    if (ready && animate) {
+      time.animateTo(1f, tween(820, easing = LinearEasing))
+      finished = true
+    }
   }
-  if ((ready && !animate) || time.value >= 1f) return
   Box(
     Modifier
       .fillMaxSize()
@@ -54,7 +61,7 @@ internal fun InkArrival(
       contentDescription = null,
       modifier =
         Modifier.size(288.dp).graphicsLayer {
-          alpha = (1f - time.value * 4f).coerceAtLeast(0f)
+          alpha = (1f - time.value * 5f).coerceAtLeast(0f)
           scaleX = 0.8f + 0.2f * alpha
           scaleY = scaleX
         },
@@ -65,7 +72,7 @@ internal fun InkArrival(
       maxLines = 1,
       modifier =
         Modifier.graphicsLayer {
-          alpha = ((time.value - 0.12f) * 4f).coerceIn(0f, 1f)
+          alpha = ((time.value - 0.17f) * 4f).coerceIn(0f, 1f)
           translationY = (1f - alpha) * 7.dp.toPx()
         },
     )
