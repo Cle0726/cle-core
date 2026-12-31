@@ -5,13 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
+  full:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        v: [main-same-files, old-code-new-tests, format]
+        v: [main, fix]
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -19,14 +19,8 @@ jobs:
         with: { node-version: "24.16.0" }
       - run: corepack enable && corepack prepare pnpm@11.2.2 --activate
       - run: pnpm install --frozen-lockfile
-      - if: matrix.v == 'format'
-        run: npx oxfmt --check --threads=1 $(git diff --name-only origin/main -- ui)
-      - if: matrix.v == 'main-same-files'
-        run: |
-          git checkout -q origin/main -- ui
+      - if: matrix.v == 'main'
+        run: git checkout -q origin/main -- ui
+      - run: |
           (cd ui && npx playwright install --with-deps chromium >/dev/null 2>&1) || true
-          cd ui && npx vitest run --config vitest.config.ts chat-realtime.test chat-model-controls-surface.test chat-responsive.browser artifacts-boot.browser 2>&1 | grep -vE "^\s*$" | tail -60
-      - if: matrix.v == 'old-code-new-tests'
-        run: |
-          for f in chat-thread.ts chat-timeline-rows.ts components/chat-timeline-render.ts tool-stream.ts; do git checkout -q origin/main -- ui/src/pages/chat/$f; done
-          cd ui && npx vitest run --config vitest.config.ts src/pages/chat/chat-thread.test.ts src/pages/chat/components/chat-timeline-render.test.ts src/pages/chat/tool-stream.node.test.ts 2>&1 | grep -E "FAIL|×|✗|Tests|Test Files|Error:" | head -60
+          cd ui && npx vitest run --config vitest.config.ts src/pages/chat src/lib 2>&1 | grep -E " FAIL |Tests |Test Files" | sort | uniq | head -80
