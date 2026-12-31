@@ -71,6 +71,70 @@ struct DirectChatTests {
         #expect(chat.messages.isEmpty)
     }
 
+    @Test func oversizedRequestIsNotSentToEveryFallback() async {
+        let api = FakeWeb.api(["POST /v1/chat/completions": (413, "")])
+        let problem = await #expect(throws: PinkieProblem.self) {
+            try await api.chatStream(self.session, messages: [DirectChatTurn(role: "user", content: "hi")], onDelta: { _ in })
+        }
+        #expect(problem?.text.contains("过长") == true)
+        #expect(FakeWeb.calls.count == 1)
+    }
+
+    @Test @MainActor func interruptedTurnIsManualAndStopKeepsTheDraft() async {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file)
+        chat.bind(username: "a")
+        #expect(chat.send("one", timetable: Timetable()))
+        chat.draft = "next"
+        let recovered = PinkieDirectChat(file: file, transport: { _, _ in "done" })
+        recovered.bind(username: "a")
+        #expect(recovered.canRetry)
+        #expect(!recovered.sending)
+        chat.stop()
+        #expect(!chat.sending)
+        #expect(chat.draft == "next")
+        #expect(chat.lastEnding?.state == "aborted")
+        #expect(recovered.retry(timetable: Timetable()))
+        await recovered.waitForIdle()
+        #expect(recovered.messages.map(\.text) == ["one", "done"])
+        #expect(!recovered.canRetry)
+        chat.bind(username: "b")
+        #expect(chat.draft.isEmpty)
+        #expect(!chat.canRetry)
+    }
+
+    @Test @MainActor func retryAfterTransportErrorDoesNotDuplicateTheQuestion() async {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file)
+        chat.bind(username: "a")
+        #expect(chat.send("hello", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.canRetry)
+        chat.setTransport { turns, _ in turns.last?.content ?? "missing" }
+        #expect(chat.retry(timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.map(\.role) == ["user", "assistant"])
+        #expect(chat.messages.last?.text == "hello")
+        #expect(!chat.canRetry)
+    }
+
+    @Test func backGestureUsesTheInwardDirectionOnBothEdges() {
+        #expect(shouldReturnFromRoom(base: 0, predicted: 200, sign: 1, width: 360))
+        #expect(shouldReturnFromRoom(base: 0, predicted: -200, sign: -1, width: 360))
+        #expect(!shouldReturnFromRoom(base: 0, predicted: 200, sign: -1, width: 360))
+        #expect(!shouldReturnFromRoom(base: 0, predicted: 20, sign: 1, width: 360))
+    }
+
+    @Test @MainActor func schoolRendererLossEnablesManualRetry() {
+        let site = SchoolSite()
+        defer { site.close() }
+        site.webViewWebContentProcessDidTerminate(site.view)
+        #expect(site.unreachable)
+        #expect(!site.loading)
+    }
+
     @Test func systemPromptIncludesTodayAndTomorrowTimetable() throws {
         let timetable = Timetable(
             semesterStart: "2026-09-07",
