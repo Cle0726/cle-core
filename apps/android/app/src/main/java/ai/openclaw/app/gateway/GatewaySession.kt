@@ -270,10 +270,13 @@ class GatewaySession(
     password: String?,
     options: GatewayConnectOptions,
     tls: GatewayTlsParams? = null,
+    ensureOnly: Boolean = false,
   ) {
     val connectionToClose: Connection?
+    val next = DesiredConnection(endpoint, token, bootstrapToken, password, options, tls)
     synchronized(lifecycleLock) {
-      desired = DesiredConnection(endpoint, token, bootstrapToken, password, options, tls)
+      if (ensureOnly && desired == next && job?.isActive == true) return
+      desired = next
       pendingDeviceTokenRetry = false
       deviceTokenRetryBudgetUsed = false
       reconnectPausedForAuthFailure = false
@@ -1310,16 +1313,10 @@ class GatewaySession(
         attempt += 1
         onDisconnected("Gateway error: ${err.message ?: err::class.java.simpleName}")
         val gatewayConnectFailure = err as? GatewayConnectFailure
-        val pauseForAuthFailure =
-          gatewayConnectFailure
-            ?.let { shouldPauseReconnectAfterAuthFailure(it.gatewayError) } == true
-        if (gatewayConnectFailure != null) {
-          onConnectFailure(gatewayConnectFailure.gatewayError, pauseForAuthFailure)
-        }
+        val pauseForAuthFailure = gatewayConnectFailure?.let { shouldPauseReconnectAfterAuthFailure(it.gatewayError) } == true
+        if (gatewayConnectFailure != null) onConnectFailure(gatewayConnectFailure.gatewayError, pauseForAuthFailure)
         if (pauseForAuthFailure) {
-          synchronized(lifecycleLock) {
-            reconnectPausedForAuthFailure = true
-          }
+          synchronized(lifecycleLock) { reconnectPausedForAuthFailure = true }
           continue
         }
         withTimeoutOrNull(gatewayRetryDelayMs(attempt, err)) { reconnectSignal.receive() }
