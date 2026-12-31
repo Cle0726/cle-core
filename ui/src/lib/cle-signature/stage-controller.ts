@@ -1935,8 +1935,12 @@ export function createCleStageController(
         // Once the only group ends, let the existing turn summary expand it.
         const onlyGroup =
           !liveCard && Boolean(summary) && runs.length === 1 && kids.length === list.length;
+        const hideCurrent = (hasCurrent || onlyGroup) && Boolean(key);
         if (hasCurrent || onlyGroup) currentKey = key;
-        btn.toggleAttribute("data-current-step", (hasCurrent || onlyGroup) && Boolean(key));
+        btn.toggleAttribute("data-current-step", hideCurrent);
+        if (hideCurrent && btn.hasAttribute("data-bump")) {
+          btn.removeAttribute("data-bump");
+        }
         const text = summary ? elapsed : a ? a.t : "";
         btn.toggleAttribute("data-failed", failures > 0);
         btn.toggleAttribute("data-purpose", Boolean(summary));
@@ -1949,7 +1953,13 @@ export function createCleStageController(
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
           // Coalesce rapid count changes without forcing layout to restart the animation.
-          if (b.textContent && liveCard && !isReducedMotion() && !btn.hasAttribute("data-bump")) {
+          if (
+            b.textContent &&
+            liveCard &&
+            !hideCurrent &&
+            !isReducedMotion() &&
+            !btn.hasAttribute("data-bump")
+          ) {
             btn.setAttribute("data-bump", "");
           }
           writeLabel(b, label);

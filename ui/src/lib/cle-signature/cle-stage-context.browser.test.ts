@@ -120,6 +120,52 @@ it("coalesces command label updates without reading layout and re-arms after ani
   }
 });
 
+it("clears data-bump when an active command run folds into the single-line summary", () => {
+  const root = document.createElement("div");
+  root.className = "chat-thread-inner";
+  root.innerHTML =
+    '<div class="chat-group chat-group--process"><details class="pinkie-process" open data-live="1"><summary class="pinkie-process__summary"></summary><div class="pinkie-process__rows"></div></details></div>';
+  document.body.append(root);
+  const rows = root.querySelector(".pinkie-process__rows")!;
+  const controller = startCleStage(
+    {
+      document,
+      location: window.location,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    { loadThree: async () => null },
+  )!;
+  try {
+    controller.handleGatewayEvent({
+      event: "agent",
+      payload: { stream: "lifecycle", data: { phase: "start" } },
+    });
+    for (let i = 0; i < 2; i++) {
+      rows.insertAdjacentHTML(
+        "beforeend",
+        `<div class="chat-group tool" data-message-id="tool:fixture:run-${i}"><button class="chat-tool-msg-summary" data-tool-kind="exec">pwd</button></div>`,
+      );
+      controller.scan();
+    }
+    const button = rows.querySelector(".cle-run")!;
+    expect(button.hasAttribute("data-bump")).toBe(true);
+    controller.handleGatewayEvent({
+      event: "agent",
+      payload: {
+        stream: "tool",
+        data: { phase: "start", name: "exec", toolCallId: "run-1", args: { command: "pwd" } },
+      },
+    });
+    controller.scan();
+    expect(button.hasAttribute("data-current-step")).toBe(true);
+    expect(button.hasAttribute("data-bump")).toBe(false);
+  } finally {
+    controller.dispose();
+    root.remove();
+  }
+});
+
 it.each(["main", "learning", "thinking", "project", "unrestricted", "metre"])(
   "shows the purpose, elapsed time, details and a persistent failure in %s",
   (mode) => {
