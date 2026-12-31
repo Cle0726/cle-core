@@ -1,0 +1,56 @@
+/* Secondary grey text that sat under 4.5:1 against what is actually behind it
+   (main, pr-shots pixels; target >= 4.8 for antialiasing margin):
+     composer placeholder  Pinkie day (--fog-muted, project mode)  2.93
+                           Pinkie night (#8f7d88 literal)            4.15
+                           Metre day / night (--metre-muted x .85)   3.57 / 3.83
+     Metre 「Rest」 (--metre-muted)                                    4.72 / 4.76
+     Metre sidebar 「刚刚」 (--metre-side-muted)                       4.69 / 4.41 (worst row)
+   Metre day 「刚刚」 already clears 4.5 with the skin's #66625a and is left on
+   the root token, so the sidebar's day pixels (real-scene baselines) and the
+   root --metre-side-muted negative control in super-pinkie stay as on main.
+   Only token values change, and only on those elements, so every other grey
+   label keeps its colour; the rules that paint them read the tokens as before.
+   The one exception is the Pinkie night placeholder, whose rule names a
+   literal colour instead of a token: one rule points it back at --fog-muted.
+   Prefers-contrast: more keeps its own, darker metre-contrast values. */
+@media not (prefers-contrast: more) {
+  /* Metre day */
+  html[data-laolao-mode="metre"] .agent-chat__input textarea {
+    --metre-muted: #57544e;
+  }
+  html[data-laolao-mode="metre"] .agent-chat__input .pk-stash__btn {
+    --metre-muted: #706c64;
+  }
+
+  /* Metre night */
+  html[data-laolao-mode="metre"]:is([data-pinkie-night], [data-theme="dark"])
+    .agent-chat__input
+    textarea {
+    --metre-muted: #a4a198;
+  }
+  html[data-laolao-mode="metre"]:is([data-pinkie-night], [data-theme="dark"])
+    .agent-chat__input
+    .pk-stash__btn {
+    --metre-muted: #97948b;
+  }
+  html[data-laolao-mode="metre"]:is([data-pinkie-night], [data-theme="dark"])
+    aside.sidebar
+    .pinkie-session-time {
+    --metre-side-muted: #97948b;
+  }
+
+  /* Pinkie day: each mode's own --muted-strong */
+  html:not([data-laolao-mode="metre"]) .agent-chat__composer-combobox textarea {
+    --fog-muted: var(--muted-strong);
+  }
+
+  /* Pinkie night */
+  html[data-pinkie-night]:not([data-laolao-mode="metre"]) .agent-chat__composer-combobox textarea {
+    --fog-muted: #9e8d97;
+  }
+  html[data-pinkie-night]:not([data-laolao-mode="metre"]):not(#_pk-muted-1):not(#_pk-muted-2)
+    .agent-chat__composer-combobox
+    textarea::placeholder {
+    color: var(--fog-muted) !important;
+  }
+}
