@@ -109,6 +109,7 @@ struct RootView: View {
                 }
             }
         }
+        .overlay { InkArrival() }
         .modifier(UpdateReminder(allowed: self.model.session != nil))
         .environment(\.lensLight, self.light)
         .tint(self.light.accent)
