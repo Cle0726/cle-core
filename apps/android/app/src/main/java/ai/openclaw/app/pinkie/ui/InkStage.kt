@@ -13,6 +13,7 @@ private const val MAX_FRAME_MS = 96f
 internal data class InkTitle(
   val picture: Signature,
   val caption: String = picture.label.takeUnless { picture == Signature.Name }.orEmpty(),
+  val cue: InkCue = inkCue(picture, null),
 )
 
 /** Zero is the common ribbon knot. A caption at +1 is below its slot, -1 above it. */

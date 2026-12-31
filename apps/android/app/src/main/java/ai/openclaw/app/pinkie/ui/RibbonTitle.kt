@@ -70,7 +70,7 @@ internal fun RibbonTitle(
     failed = copper == null
   }
   val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-  val title = InkTitle(state, scope?.let { state.caption(it, tool) }.orEmpty())
+  val title = InkTitle(state, scope?.let { state.caption(it, tool) }.orEmpty(), inkCue(state, tool))
   val stage = remember(cue) { InkStage(title) }
   var frame by remember(stage) { mutableStateOf(stage.frame) }
   val shown by remember(stage) { derivedStateOf { frame.title } }
@@ -154,7 +154,7 @@ internal fun RibbonTitle(
     contentAlignment = Alignment.Center,
   ) {
     if (scope != null) {
-      LivingSignature({ frame }, shown.picture.busy, color, visible, scale)
+      LivingSignature({ frame }, shown.cue, color, visible, scale)
     } else if (failed) {
       Text("Pinkie", fontFamily = cormorant, fontWeight = FontWeight.Medium, fontStyle = FontStyle.Italic, fontSize = points.sp, color = color)
     } else if (art != null) {
