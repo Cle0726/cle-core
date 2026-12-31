@@ -1406,13 +1406,19 @@ internal fun SendButton(
         modifier =
           poke.modifier
             .size(48.dp)
-            .graphicsLayer {
-              scaleX = pop.value
-              scaleY = pop.value
-            }.jelly(source, down = 0.95f)
+            .jelly(source, down = 0.95f)
             .keycap(source, CircleShape, edge = if (lit) lerp(colors.primary, Color.Black, 0.36f) else paleEdge(), depth = 3.dp),
       ) {
-        SendGlyph(stopping)
+        // Animate the ink, not the 48 dp touch target under the user's thumb.
+        Box(
+          modifier =
+            Modifier.graphicsLayer {
+              scaleX = pop.value
+              scaleY = pop.value
+            },
+        ) {
+          SendGlyph(stopping)
+        }
       }
       // Only drawn, so touches go to the button underneath.
       if (stopping || sending) CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
