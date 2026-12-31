@@ -88,8 +88,9 @@ class PinkieRoomsTest {
       rooms.createForTopic("agent:main:pinkie-phone")
       rooms.refreshTopic("k")
       rooms.refreshTopic("k")
-      assertEquals("旅行计划", rooms.rooms.value.single().title)
-      assertTrue(rooms.rooms.value.single().unread)
+      val refreshed = rooms.rooms.value.single()
+      assertEquals("旅行计划", refreshed.title)
+      assertTrue(refreshed.unread)
       assertEquals(2, asked.size)
     }
 
