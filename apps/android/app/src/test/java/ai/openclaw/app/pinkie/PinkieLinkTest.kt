@@ -9,6 +9,8 @@ import ai.openclaw.app.gateway.buildGatewayTlsConfig
 import ai.openclaw.app.gateway.buildGatewayWebSocketUpgradeRequest
 import ai.openclaw.app.node.ConnectionManager
 import android.content.Context
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -22,6 +24,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +63,44 @@ class PinkieLinkTest {
     prefs.gatewayRegistry.markConnected(stableId, 5L)
     assertTrue(link.isPaired("00112233445566aa"))
     assertNull(link.session.value)
+  }
+
+  @Test
+  fun passiveReadsUseShortFreshnessButExplicitRetriesStillReachTheService() {
+    val context = RuntimeEnvironment.getApplication()
+    val prefs = SecurePrefs(context, context.getSharedPreferences("pinkie-${UUID.randomUUID()}", Context.MODE_PRIVATE))
+    val session = PinkieSession("studio", "device", "link", "model")
+    prefs.putString("pinkie.session", Json.encodeToString(PinkieSession.serializer(), session))
+    val server = MockWebServer()
+    server.start()
+    try {
+      val link = PinkieLink(prefs, PinkieAccountApi(server.url("/").toString())) { error("runtime not needed") }
+      fun plan(id: String) = server.enqueue(MockResponse().setBody("""{"plan":"$id","name":"$id"}"""))
+      plan("plus")
+      plan("free")
+      server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+      plan("pro")
+      runBlocking {
+        val first = async(start = CoroutineStart.UNDISPATCHED) { link.refreshMembership() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { link.refreshMembership() }
+        first.await()
+        second.await()
+        link.refreshMembership(passive = true)
+        assertEquals(1, server.requestCount)
+        assertEquals("plus", link.membership.value?.plan)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(31))
+        link.refreshMembership(passive = true)
+        assertEquals("free", link.membership.value?.plan)
+        assertTrue(runCatching { link.refreshMembership() }.exceptionOrNull() is PinkieException)
+        assertTrue(runCatching { link.refreshMembership(passive = true) }.exceptionOrNull() is PinkieException)
+        assertEquals(3, server.requestCount)
+        link.refreshMembership()
+        assertEquals("pro", link.membership.value?.plan)
+        assertEquals(4, server.requestCount)
+      }
+    } finally {
+      server.shutdown()
+    }
   }
 
   @Test

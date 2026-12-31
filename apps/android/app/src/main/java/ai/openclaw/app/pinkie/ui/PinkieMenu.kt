@@ -106,7 +106,7 @@ internal fun AccountMenu(
     quietly { app.pinkieMemory.syncProfile() }
   }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
-  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
+  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership(passive = true) } }
 
   val colors = LocalGlass.current
   val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
@@ -361,7 +361,7 @@ internal fun AccountBar(
   val press = remember { MutableInteractionSource() }
   val corner = with(LocalDensity.current) { Radii.CELL.toPx() }
   var place by remember { mutableStateOf(Rect.Zero) }
-  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership() } }
+  LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership(passive = true) } }
   val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: session?.username.orEmpty()
   Row(
     Modifier
