@@ -118,7 +118,7 @@ pnpm --filter metre-web build
 
 ```bash
 # 输出带 .sha256 校验的内核发布包
-node --import tsx scripts/pack-cle-core.mjs --tag cle-core-v2027.1.14
+node --import tsx scripts/pack-cle-core.mjs --tag cle-core-v<版本号>
 ```
 
 ---
