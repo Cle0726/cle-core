@@ -65,6 +65,36 @@ class PinkieRoomsTest {
     }
 
   @Test
+  fun automaticRoomNeverRegistersThePlaceholderAsAUserTitle() =
+    runTest {
+      val rooms = rooms { """{"room":${row("k", "新对话")}}""" }
+      assertEquals("k", rooms.createForTopic("agent:main:pinkie-phone").key)
+      assertEquals("""pinkie.rooms.create {"autoTitle":true}""", asked.single())
+      val older = rooms { refusal("给子聊天起个名字。") }
+      val one = older.createForTopic("agent:main:pinkie-phone")
+      assertTrue(one.key.startsWith("agent:main:pinkie-phone-"))
+      assertTrue(one.key != older.createForTopic("agent:main:pinkie-phone").key)
+      val failed = rooms { refusal("请求超时") }
+      assertEquals("请求超时", runCatching { failed.createForTopic("agent:main:pinkie-phone") }.exceptionOrNull()?.message)
+    }
+
+  @Test
+  fun lateTopicRefreshStopsAfterTheFirstTitleAndKeepsUnread() =
+    runTest {
+      val rooms =
+        rooms { line ->
+          if ("create" in line) """{"room":${row("k", "新对话", extra = ""","unread":true""")}}""" else listed(row("k", "旅行计划"))
+        }
+      rooms.createForTopic("agent:main:pinkie-phone")
+      rooms.refreshTopic("k")
+      rooms.refreshTopic("k")
+      val refreshed = rooms.rooms.value.single()
+      assertEquals("旅行计划", refreshed.title)
+      assertTrue(refreshed.unread)
+      assertEquals(2, asked.size)
+    }
+
+  @Test
   fun creatingTrimsTheTitleAndAddsTheRow() =
     runTest {
       val rooms = rooms { """{"room":${row("k", "港赛")},"existed":false}""" }

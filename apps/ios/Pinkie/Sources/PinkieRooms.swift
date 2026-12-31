@@ -96,6 +96,34 @@ final class PinkieRooms {
         }
     }
 
+    /// Only an explicit refusal by an older computer can fall back to the original new-chat path.
+    func createForTopic(phoneMain: String) async throws -> PinkieRoom {
+        let asked = self.owner
+        let room: PinkieRoom
+        do {
+            guard let made = try await self.one("pinkie.rooms.create", ["autoTitle": true]) else {
+                throw PinkieProblem(text: "没有建成，请再试一次。")
+            }
+            room = made
+        } catch let error as PinkieProblem where error.text == "给子聊天起个名字。" {
+            room = PinkieRoom(key: phoneMain + "-" + UUID().uuidString.lowercased(), title: "新对话")
+        }
+        guard asked == self.owner else { throw PinkieProblem(text: "电脑已经切换。") }
+        self.put(room)
+        return room
+    }
+
+    /// Only update the name, never unrelated state or a newer edit.
+    func refreshTopic(_ key: String) async throws {
+        let asked = self.owner
+        guard self.room(key)?.title == "新对话" else { return }
+        let current = try await self.list(archived: false)
+        guard asked == self.owner, let next = current.first(where: { $0.key == key }),
+              !next.title.isEmpty, next.title != "新对话",
+              let index = self.rooms.firstIndex(where: { $0.key == key && $0.title == "新对话" }) else { return }
+        self.rooms[index].title = next.title
+    }
+
     /// A new side chat, or the one already open under this name.
     func create(title: String, about: String = "") async throws -> PinkieRoom {
         var params: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(roomTitleMax))]

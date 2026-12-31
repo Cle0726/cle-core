@@ -94,7 +94,7 @@ struct RoomDrawer<Footer: View>: View {
     /// Why the list could not be read just now.
     let problem: String?
     /// Makes the chat and goes into it.
-    let onCreate: @MainActor (String) async throws -> Void
+    let onCreate: @MainActor () async throws -> Void
     /// Deletes the conversation itself, then takes it off the list.
     let onDelete: @MainActor (String) async throws -> Void
     let onOpen: (String) -> Void

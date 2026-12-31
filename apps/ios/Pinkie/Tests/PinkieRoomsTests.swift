@@ -46,6 +46,33 @@ struct RoomListTests {
         #expect(rooms.rooms.isEmpty)
     }
 
+    @Test func newChatDoesNotClaimAUserTitle() async throws {
+        let rooms = PinkieRooms(request: self.pc.request)
+        self.pc.answer = { _ in #"{"room":{"key":"k","title":"新对话"}}"# }
+        let first = try await rooms.createForTopic(phoneMain: "agent:main:pinkie-phone")
+        #expect(first.key == "k")
+        #expect(self.pc.asked == [#"pinkie.rooms.create {"autoTitle":true}"#])
+        self.pc.answer = { _ in throw PinkieProblem(text: "给子聊天起个名字。") }
+        let legacy = try await rooms.createForTopic(phoneMain: "agent:main:pinkie-phone")
+        #expect(phoneChat(legacy.key))
+        self.pc.answer = { _ in throw PinkieProblem(text: "请求超时") }
+        await #expect(throws: PinkieProblem.self) {
+            _ = try await rooms.createForTopic(phoneMain: "agent:main:pinkie-phone")
+        }
+    }
+
+    @Test func lateTopicPreservesOtherRoomFieldsAndStopsRefreshing() async throws {
+        let rooms = PinkieRooms(request: self.pc.request)
+        self.pc.answer = { _ in #"{"room":{"key":"k","title":"新对话","unread":true}}"# }
+        _ = try await rooms.createForTopic(phoneMain: "agent:main:pinkie-phone")
+        self.pc.answer = { _ in self.listed(self.row("k", "旅行计划")) }
+        try await rooms.refreshTopic("k")
+        try await rooms.refreshTopic("k")
+        #expect(rooms.room("k")?.title == "旅行计划")
+        #expect(rooms.room("k")?.unread == true)
+        #expect(self.pc.asked.count == 2)
+    }
+
     @Test func readingClearsTheDotOnceAndRemovingTakesTheRowAway() async throws {
         self.pc.answer = { line in
             if line.hasPrefix("pinkie.rooms.change") { return #"{"room":null}"# }
