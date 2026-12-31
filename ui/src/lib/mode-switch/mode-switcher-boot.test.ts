@@ -643,6 +643,46 @@ describe("installModeSwitcher — menu", () => {
   });
 });
 
+describe("installModeSwitcher — mode art", () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.pinkiePlatform;
+    Reflect.deleteProperty(window, "PinkieMotion");
+    Reflect.deleteProperty(window, "PinkieModeTransitionFx");
+  });
+
+  it.each([
+    { platform: "windows", upfront: 0 },
+    { platform: "macos", upfront: 5 },
+  ])("on $platform loads $upfront modes ahead of any choice", async ({ platform, upfront }) => {
+    const preload = vi.fn(() => Promise.resolve());
+    const modeAssets = vi.fn(() => Promise.resolve([]));
+    const warm = vi.fn();
+    Object.assign(window, {
+      PinkieMotion: { preload, modeAssets },
+      PinkieModeTransitionFx: { warm },
+    });
+    document.documentElement.dataset.pinkiePlatform = platform;
+    mountChrome();
+    const { publicApi } = install();
+    publicApi.render();
+    window.dispatchEvent(new Event("load"));
+    await flush(200);
+    expect(warm).toHaveBeenCalledTimes(upfront);
+    expect(preload).toHaveBeenCalledTimes(upfront);
+    expect(modeAssets).toHaveBeenCalledTimes(upfront);
+
+    // Pointing at a mode still gets that one ready before the click.
+    clickSwitcher();
+    await flush();
+    warm.mockClear();
+    const option = [
+      ...document.querySelectorAll<HTMLElement>(".laolao-mode-menu__option"),
+    ].find((_, index) => optionModes()[index] === "thinking");
+    option?.dispatchEvent(new Event("pointerenter"));
+    expect(warm).toHaveBeenCalledWith("thinking", { soon: true });
+  });
+});
+
 describe("installModeSwitcher — dispose()", () => {
   it("removes popstate and pinkie:open-session-in-mode listeners cleanly", () => {
     const winAdd = vi.spyOn(window, "addEventListener");

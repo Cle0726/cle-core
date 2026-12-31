@@ -1,3 +1,4 @@
+import { inWindowsShell } from "../windows-shell.ts";
 import {
   MODE_HANDOFF_KEY,
   MODE_MENU_FX_LIFETIMES,
@@ -220,7 +221,10 @@ export function createModeSwitcherTransition(options: {
     const metre =
       root.getAttribute("data-laolao-mode") === "metre" ||
       root.hasAttribute("data-laolao-splash-metre");
-    if (disposed || preloading || metre) {
+    // On Windows the art of all five modes, decoded here and uploaded as
+    // textures, stays in the page and GPU processes for the whole session.
+    // Hovering a mode warms that one; a switch loads its own art under cover.
+    if (disposed || preloading || metre || inWindowsShell(win, doc)) {
       return;
     }
     preloading = true;

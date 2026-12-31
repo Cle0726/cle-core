@@ -5,6 +5,7 @@
 // the frozen API on `window.PinkieModeTransitionFx` for laolao-mode-switcher.js.
 // When WebGL is missing, assets fail to load, or reduced motion is requested,
 // `play()` returns null and the switcher falls back to its plain transition.
+import { inWindowsShell } from "../windows-shell.ts";
 import {
   TRANSITION_MODES,
   TRANSITION_MODE_IDS,
@@ -94,6 +95,7 @@ const COVER_GRACE = 6000; // fall back if visible RAF never advances the reveal
 const MAX_STEP = 40; // max animation time per frame: a stalled main thread pauses, never skips
 const AFTER_SPLASH = 700; // wait after the splash clears before warming the stage
 const SPLASH_FALLBACK = 15_000; // warm anyway if the splash never signals
+const STAGE_IDLE = 60_000; // Windows: drop the textures this long after the last hover or switch
 const WAITING_TRACK = 15_000;
 
 const STAR_TILT = -0.25;
@@ -364,6 +366,19 @@ export function installModeTransitionFx(
     idle.dispose();
   };
 
+  // On Windows the GPU process keeps its own copy of every texture.
+  let releaseTimer = 0;
+  const releaseWhenIdle = () => {
+    if (disposed || !inWindowsShell(win, doc)) {
+      return;
+    }
+    cancelLater(releaseTimer);
+    releaseTimer = later(() => {
+      releaseTimer = 0;
+      releaseWarmStage();
+    }, STAGE_IDLE);
+  };
+
   let unregisterQuiet: Callback | null = null;
   const quiet = win["__pinkieQuiet"];
   if (isQuietRegistry(quiet)) {
@@ -377,7 +392,11 @@ export function installModeTransitionFx(
   // moves a mode to the front.
   let warming = false;
   const warm = (id: string, { soon = false }: { soon?: boolean } = {}): void => {
-    if (disposed || isMetre() || !isModeId(id) || !supported(id) || stage?.cache.has(id)) {
+    if (disposed || isMetre() || !isModeId(id) || !supported(id)) {
+      return;
+    }
+    if (stage?.cache.has(id)) {
+      releaseWhenIdle();
       return;
     }
     const at = warmQueue.indexOf(id);
@@ -418,6 +437,7 @@ export function installModeTransitionFx(
         }
       } finally {
         warming = false;
+        releaseWhenIdle();
       }
     })();
   };
@@ -982,6 +1002,7 @@ export function installModeTransitionFx(
         } catch {
           // Context already gone. The consumer still needs its fallback.
         }
+        releaseWhenIdle();
       }
       live = null;
       ui.overlay.remove();

@@ -541,6 +541,38 @@ describe("native shared warm queue", () => {
   });
 });
 
+describe("textures of a mode change on Windows", () => {
+  it.each([
+    { platform: "windows", stages: 2 },
+    { platform: "", stages: 1 },
+  ])("frees them after a minute without a switch ($platform)", async ({ platform, stages }) => {
+    vi.useFakeTimers();
+    try {
+      const { doc, boot, gl, completeImages } = nativeStageHarness();
+      doc.documentElement.dataset.laolaoMode = "chat";
+      doc.documentElement.dataset.pinkiePlatform = platform;
+      boot.publicApi.warm("project", { soon: true });
+      await vi.advanceTimersByTimeAsync(700);
+      completeImages("load");
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(gl.texImage2D).toHaveBeenCalledTimes(5);
+
+      // A second hover within the minute reuses them and starts the wait again.
+      boot.publicApi.warm("project", { soon: true });
+      await vi.advanceTimersByTimeAsync(59_000);
+      boot.publicApi.warm("project", { soon: true });
+      expect(gl.createProgram).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(61_000);
+      boot.publicApi.warm("project", { soon: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gl.createProgram).toHaveBeenCalledTimes(stages);
+    } finally {
+      disposeInstalled();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("legacy switcher playback contract", () => {
   it("waits for a mounted, drawn overlay and a later full-coverage frame before navigation", async () => {
     const onExit = vi.fn();
