@@ -771,7 +771,7 @@ html:not(#p1):not(#p2):not(#p3) .pk-plan {
   max-width: min(640px, 100%);
   min-width: 0;
   overflow-wrap: anywhere;
-  margin: 4px 0 14px;
+  margin: 10px 0 12px;
   padding: 4px 0 8px;
   border-radius: 14px;
   background: var(--pk-panel);

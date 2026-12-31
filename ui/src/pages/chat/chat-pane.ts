@@ -1410,7 +1410,8 @@ class ChatPane extends LitElement {
       controller.handleSessionChange(key);
       void controller.refresh();
     }
-    // A plan is part of the assistant turn, never a sibling of the composer.
+    // Keep the plan card inside the chat stream (after .pinkie-process, right
+    // before the live status / final output), never floating on the composer layer.
     const thread = this.querySelector(".chat-thread-inner");
     if (thread) {
       dom.paint(thread, controller.getPlan());

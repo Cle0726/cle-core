@@ -11,6 +11,7 @@ import ai.openclaw.app.pinkie.timetable.SchoolVisit
 import ai.openclaw.app.pinkie.timetable.TableReading
 import ai.openclaw.app.pinkie.timetable.TimetableImport
 import ai.openclaw.app.pinkie.timetable.matching
+import ai.openclaw.app.pinkie.timetable.openSchoolPage
 import ai.openclaw.app.pinkie.timetable.pageSays
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -117,7 +118,34 @@ internal fun TimetableImportScreen(
   onDone: (needsSetup: Boolean) -> Unit,
 ) {
   val context = LocalContext.current
-  val page = remember { SchoolPage(context) }
+  var attempt by remember { mutableStateOf(0) }
+  var lost by remember(attempt) { mutableStateOf(false) }
+  val page = remember(context, attempt) { openSchoolPage { SchoolPage(context) { lost = true } } }
+  if (page == null || lost) {
+    BackHandler(onBack = onBack)
+    Column(
+      modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+      Text(if (lost) "教务网页已关闭，请重试。" else "无法打开教务网页，请先启用或更新系统网页组件（WebView）。")
+      MainPill("重试", modifier = Modifier.fillMaxWidth()) { attempt++ }
+      QuietPill("返回", modifier = Modifier.fillMaxWidth(), onClick = onBack)
+    }
+    return
+  }
+  SchoolBrowser(app, school, adapter, onBack, onDone, page)
+}
+
+@Composable
+private fun SchoolBrowser(
+  app: NodeApp,
+  school: School,
+  adapter: SchoolAdapter,
+  onBack: () -> Unit,
+  onDone: (needsSetup: Boolean) -> Unit,
+  page: SchoolPage,
+) {
+  val context = LocalContext.current
   val answers = remember { mutableMapOf<String, String>() }
   val scope = rememberCoroutineScope()
   val importing =

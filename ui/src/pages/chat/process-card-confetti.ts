@@ -45,6 +45,7 @@ export function scheduleProcessCardConfetti(
   const eligible = () => anchor.isConnected && ownsCompletion() && !prefersReducedMotion(doc, win);
   let cancelled = false;
   let timeout: number | null = null;
+  let safetyTimeout: number | null = null;
   let frame: number | null = null;
   let canvas: HTMLCanvasElement | null = null;
   let fit: (() => void) | null = null;
@@ -57,13 +58,21 @@ export function scheduleProcessCardConfetti(
     if (timeout !== null) {
       win.clearTimeout(timeout);
     }
+    if (safetyTimeout !== null) {
+      win.clearTimeout(safetyTimeout);
+    }
     if (frame !== null) {
       win.cancelAnimationFrame(frame);
     }
     if (fit) {
       win.removeEventListener("resize", fit);
     }
-    canvas?.remove();
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas.remove();
+      canvas = null;
+    }
     if (activeByDocument.get(doc) === cancel) {
       activeByDocument.delete(doc);
     }
@@ -75,6 +84,11 @@ export function scheduleProcessCardConfetti(
   timeout = win.setTimeout(() => {
     timeout = null;
     if (cancelled || !eligible()) {
+      cancel();
+      return;
+    }
+    const rect = anchor.getBoundingClientRect();
+    if (!rect.width && !rect.height) {
       cancel();
       return;
     }
@@ -98,14 +112,19 @@ export function scheduleProcessCardConfetti(
     activeByDocument.set(doc, cancel);
     canvas = overlay;
     doc.body.append(overlay);
+    const isWindowsWebView =
+      doc.documentElement.dataset.pinkiePlatform === "windows" ||
+      typeof (win as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
     fit = () => {
-      const ratio = processTuningPixelRatio(win);
+      const ratio = isWindowsWebView
+        ? Math.min(1, processTuningPixelRatio(win))
+        : processTuningPixelRatio(win);
       overlay.width = Math.max(1, Math.floor(win.innerWidth * ratio));
       overlay.height = Math.max(1, Math.floor(win.innerHeight * ratio));
     };
     fit();
     win.addEventListener("resize", fit);
-    const rect = anchor.getBoundingClientRect();
+    safetyTimeout = win.setTimeout(cancel, 4_000);
     // The tuning store only exposes the documented 0.5–2 density presets.
     const density = Math.max(0.5, Math.min(2, processTuningNumber(win, "effects.particles", 1)));
     const count = Math.max(1, Math.round(22 * density));

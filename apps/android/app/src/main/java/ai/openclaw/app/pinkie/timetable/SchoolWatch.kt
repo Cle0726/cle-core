@@ -183,9 +183,9 @@ class SchoolWatch(
   ): Visit {
     val scripts = SchoolScripts(app.assets)
     val adapter = scripts.schools().firstNotNullOfOrNull { one -> one.adapters.firstOrNull { it.script == last.script } } ?: return Visit.Nothing
-    val page = SchoolPage(app)
-    val signIn = SchoolVisit(memory)
     val ended = CompletableDeferred<Visit>()
+    val page = openSchoolPage { SchoolPage(app) { ended.complete(Visit.Nothing) } } ?: return Visit.Nothing
+    val signIn = SchoolVisit(memory)
     val reading = MainScope()
     val old = store.state.value
     val watch =

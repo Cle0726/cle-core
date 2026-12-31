@@ -4,6 +4,7 @@ import ai.openclaw.app.chat.ChatMessage
 import ai.openclaw.app.chat.ChatMessageContent
 import ai.openclaw.app.chat.ChatPendingToolCall
 import ai.openclaw.app.chat.ChatSessionEntry
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneScene
 import ai.openclaw.app.pinkie.PhoneTask
 import ai.openclaw.app.pinkie.PhoneTaskProgress
@@ -30,6 +31,17 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class PinkieHomeTest {
+  @Test
+  fun directFallbackHasAReturnPathButStandaloneChatIsTheRoot() {
+    assertTrue(offerDirectChat(false, MemoryLoadState.IDLE))
+    assertTrue(offerDirectChat(true, MemoryLoadState.FAILED))
+    assertTrue(offerDirectChat(true, MemoryLoadState.UNSUPPORTED))
+    assertFalse(offerDirectChat(true, MemoryLoadState.READY))
+    assertTrue(canReturnToComputer(hasComputer = true, preferPhoneChat = true, summarize = false))
+    assertFalse(canReturnToComputer(hasComputer = false, preferPhoneChat = true, summarize = false))
+    assertFalse(canReturnToComputer(hasComputer = true, preferPhoneChat = true, summarize = true))
+  }
+
   @Test
   fun cloudWorkspaceNeedsAnEligiblePlanNotAnOnlineDesktop() {
     for (plan in listOf("dev", "max")) {

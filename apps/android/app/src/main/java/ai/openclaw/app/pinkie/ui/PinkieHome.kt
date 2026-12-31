@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneTodoBook
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
@@ -86,6 +87,18 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+// Only UI reads stop when the activity is hidden. The gateway and background
+// reminders (including approval cards) have their own lifetimes.
+internal suspend fun Flow<Lifecycle.State>.whileHomeVisible(read: suspend () -> Unit) {
+  map { it.isAtLeast(Lifecycle.State.STARTED) }
+    .distinctUntilChanged()
+    .collectLatest { visible -> if (visible) read() }
+}
 
 private const val CARD_POLL_MS = 5_000L
 private const val USAGE_POLL_MS = 120_000L
@@ -104,6 +117,17 @@ private data class TodosAt(
 /** What covers the whole screen on top of the chat. */
 private enum class HomeCover { SCREEN, }
 
+internal fun offerDirectChat(
+  connected: Boolean,
+  routing: MemoryLoadState,
+): Boolean = !connected || routing == MemoryLoadState.FAILED || routing == MemoryLoadState.UNSUPPORTED
+
+internal fun canReturnToComputer(
+  hasComputer: Boolean,
+  preferPhoneChat: Boolean,
+  summarize: Boolean,
+): Boolean = hasComputer && preferPhoneChat && !summarize
+
 @Composable
 internal fun HomeScreen(
   app: NodeApp,
@@ -112,7 +136,9 @@ internal fun HomeScreen(
   onComputers: () -> Unit,
 ) {
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
-  val directState by app.directChat.state.collectAsState()
+  val chat = app.directChat
+  val directState by chat.state.collectAsState()
+  val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
   var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(connection.isConnected) {
     if (connection.isConnected) preferPhoneChat = false
@@ -192,10 +218,10 @@ internal fun HomeScreen(
   }
 
   AskForReminders()
-  LaunchedEffect(connection.isConnected, gateway) {
+  LaunchedEffect(connection.isConnected, gateway, owner) {
     app.liveScreen.clear()
     if (!connection.isConnected) return@LaunchedEffect
-    app.liveScreen.followState()
+    owner.lifecycle.currentStateFlow.whileHomeVisible { app.liveScreen.followState() }
   }
   LaunchedEffect(connection.isConnected) {
     while (connection.isConnected) {
@@ -204,10 +230,19 @@ internal fun HomeScreen(
     }
   }
   // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
-  LaunchedEffect(running == 0) {
-    while (true) {
-      quietly { app.pinkie.refreshMembership() }
-      delay(USAGE_POLL_MS)
+  LaunchedEffect(running == 0, owner) {
+    var resumed = false
+    owner.lifecycle.currentStateFlow.whileHomeVisible {
+      // Starting work cannot yet change its usage. Returning to the screen may
+      // reuse a recent result, but a newly finished run must read through.
+      if (running > 0 && !resumed) delay(USAGE_POLL_MS)
+      val passive = resumed
+      resumed = true
+      quietly { app.pinkie.refreshMembership(passive = passive) }
+      while (true) {
+        delay(USAGE_POLL_MS)
+        quietly { app.pinkie.refreshMembership() }
+      }
     }
   }
 
@@ -245,8 +280,12 @@ internal fun HomeScreen(
       ) {
         BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
         if (directMode) {
+          BackHandler(enabled = watching && canReturnToComputer(hasComputer, preferPhoneChat, summarize)) {
+            preferPhoneChat = false
+          }
           DirectChatPane(
             app = app,
+            draft = phoneDraft,
             state = directState,
             timetable = table,
             behind = behind,
@@ -282,7 +321,8 @@ internal fun HomeScreen(
               // One line above the composer: the way to chat from the phone while the computer is away,
               // otherwise where the week stands.
               notice = {
-                if (!connection.isConnected) {
+                val routing by app.pinkieMemory.routing.collectAsState()
+                if (offerDirectChat(connection.isConnected, routing)) {
                   Text(
                     "手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,

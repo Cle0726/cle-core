@@ -2459,8 +2459,7 @@ class NodeRuntime private constructor(
       val tls = connectionManager.resolveTlsParams(endpoint)
       val storedOperatorEntry = loadStoredRoleDeviceAuthEntry(endpoint, "operator")
       refreshGatewayControlPage(endpoint, auth, storedOperatorEntry?.token)
-      val usesStoredOperatorDeviceToken =
-        operatorSessionUsesStoredDeviceToken(auth, storedOperatorEntry?.token)
+      val usesStoredOperatorDeviceToken = operatorSessionUsesStoredDeviceToken(auth, storedOperatorEntry?.token)
       val operatorAuth =
         resolveOperatorSessionConnectAuth(
           auth = auth,
@@ -2497,10 +2496,8 @@ class NodeRuntime private constructor(
         connectionManager.buildNodeConnectOptions(),
         tls,
       )
-      if (reconnect && operatorAuth != null) {
-        operatorSession.reconnect()
-      }
-      if (reconnect) {
+      if (reconnect && !endpoint.isLinked) {
+        if (operatorAuth != null) operatorSession.reconnect()
         nodeSession.reconnect()
       }
     }
@@ -2772,16 +2769,17 @@ class NodeRuntime private constructor(
     runGatewayConnectOperation {
       if (operatorConnected) return@runGatewayConnectOperation
       val storedOperatorEntry = loadStoredRoleDeviceAuthEntry(endpoint, "operator")
-      val usesStoredOperatorDeviceToken =
-        operatorSessionUsesStoredDeviceToken(auth, storedOperatorEntry?.token)
+      val usesStoredOperatorDeviceToken = operatorSessionUsesStoredDeviceToken(auth, storedOperatorEntry?.token)
       val operatorAuth =
         resolveOperatorSessionConnectAuth(
           auth = auth,
           storedOperatorToken = storedOperatorEntry?.token,
         ) ?: return@runGatewayConnectOperation
-      updateStatus {
-        operatorStatusText = "Connecting…"
-        operatorConnectionProblem = null
+      if (!endpoint.isLinked) {
+        updateStatus {
+          operatorStatusText = "Connecting…"
+          operatorConnectionProblem = null
+        }
       }
       operatorSession.connect(
         endpoint,
@@ -2796,6 +2794,7 @@ class NodeRuntime private constructor(
             ),
         ),
         connectionManager.resolveTlsParams(endpoint),
+        ensureOnly = endpoint.isLinked,
       )
     }
   }

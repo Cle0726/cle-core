@@ -535,6 +535,7 @@ struct PinkieAccountAPI: Sendable {
             return .networkDrop(PinkieProblem(text: "连不上官方服务，请检查网络后再试。"))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 413 { throw PinkieProblem(text: "发送内容过长，请缩短消息或开启新对话。") }
         if status != 200 {
             var data = Data()
             do {
@@ -639,10 +640,10 @@ struct PinkieAccountAPI: Sendable {
 
     private struct Waiting: Decodable { var wait: Int? }
 
-    /// Whether accounts can be made right now; no answer counts as closed.
-    func signupOpen() async -> Bool {
+    /// Only an explicit answer opens or closes registration. An unknown state can be retried.
+    func signupOpen() async -> Bool? {
         struct Door: Decodable { var open: Bool? }
-        return (try? await self.read(Door.self, "/pinkie/v1/signup", headers: [:]))?.open == true
+        return (try? await self.read(Door.self, "/pinkie/v1/signup", headers: [:]))?.open
     }
 
     /// Mails a sign-up code; returns the seconds to wait before another can be asked for.
