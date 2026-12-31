@@ -5,9 +5,12 @@ import ai.openclaw.app.SecurePrefs
 import ai.openclaw.app.gateway.GatewayEndpoint
 import ai.openclaw.app.gateway.GatewayRegistryEntry
 import ai.openclaw.app.gateway.GatewayRegistryEntryKind
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -43,6 +46,10 @@ class PinkieLink(
   /** Why there are no tiers to show: the account was not made with an invitation. */
   val uninvited: StateFlow<String?> = _uninvited.asStateFlow()
 
+  // A missing plan is a confirmed state, not a network failure or a sign-out.
+  private val _noPlan = MutableStateFlow(false)
+  val noPlan: StateFlow<Boolean> = _noPlan.asStateFlow()
+
   /** Making an account and asking for a new password need no sign-in. */
   val accounts: PinkieAccountApi get() = api
 
@@ -59,6 +66,8 @@ class PinkieLink(
     linkedEntries().forEach { prefs.saveGatewayCustomHeaders(it.stableId, headers(next, it.stableId.substringAfter('|'))) }
     _membership.value = null
     _uninvited.value = null
+    _noPlan.value = false
+    lastCheck = null
     _session.value = next
   }
 
@@ -71,8 +80,10 @@ class PinkieLink(
     prefs.remove(SESSION_KEY)
     prefs.remove(EVENT_CURSOR_KEY)
     _session.value = null
+    lastCheck = null
     _membership.value = null
     _uninvited.value = null
+    _noPlan.value = false
     api.signOut(current)
   }
 
@@ -80,7 +91,41 @@ class PinkieLink(
 
   private var membershipVersion = 0L
 
-  suspend fun refreshMembership() = keepMembership(refresh = true) { api.membership(it) }
+  private class MembershipCheck(
+    val error: PinkieException? = null,
+  ) {
+    val at = SystemClock.elapsedRealtime()
+  }
+
+  private val membershipLock = Mutex()
+
+  @Volatile private var lastCheck: MembershipCheck? = null
+
+  // Menu surfaces share a recent answer. Entering plans, finishing work or explicitly
+  // retrying still reads through to the server. Concurrent readers share one outcome.
+  suspend fun refreshMembership(passive: Boolean = false) {
+    val owner = _session.value ?: throw PinkieException("请先登录。", signedOut = true)
+    val observed = lastCheck
+    membershipLock.withLock {
+      if (_session.value !== owner) return
+      val checked = lastCheck
+      if (checked != null) {
+        val lifetime = if (checked.error == null) 30_000L else 10_000L
+        if (checked !== observed || (passive && SystemClock.elapsedRealtime() - checked.at < lifetime)) {
+          checked.error?.let { throw it }
+          return
+        }
+      }
+      val version = membershipVersion
+      try {
+        keepMembership(refresh = true) { api.membership(it) }
+        if (_session.value === owner && membershipVersion == version) lastCheck = MembershipCheck()
+      } catch (error: PinkieException) {
+        if (_session.value === owner && membershipVersion == version) lastCheck = MembershipCheck(error)
+        throw error
+      }
+    }
+  }
 
   suspend fun ackGift(
     id: String,
@@ -117,16 +162,22 @@ class PinkieLink(
       try {
         ask(current)
       } catch (err: PinkieException) {
-        if (err.code == "NEED_INVITE" && _session.value == current) {
+        val planMissing = err.code == "NO_PLAN" || err.code == "NEED_INVITE"
+        if (planMissing && _session.value == current && version == membershipVersion) {
           _membership.value = null
-          _uninvited.value = err.message
+          _noPlan.value = err.code == "NO_PLAN"
+          _uninvited.value = err.message.takeIf { err.code == "NEED_INVITE" }
         }
         throw err
       }
     // An answer for an account that has since signed out belongs to nobody.
     if (_session.value == current && (!refresh || version == membershipVersion)) {
-      if (!refresh) membershipVersion++
+      if (!refresh) {
+        membershipVersion++
+        lastCheck = MembershipCheck()
+      }
       _membership.value = next
+      _noPlan.value = false
       _uninvited.value = null
     }
   }
@@ -209,7 +260,10 @@ class PinkieLink(
       // The phone was removed elsewhere: its credentials are dead, so go back to the sign-in state.
       if (err.signedOut && _session.compareAndSet(current, null)) {
         prefs.remove(SESSION_KEY)
+        lastCheck = null
         _membership.value = null
+        _uninvited.value = null
+        _noPlan.value = false
       }
       throw err
     }

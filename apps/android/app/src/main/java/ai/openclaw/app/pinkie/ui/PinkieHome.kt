@@ -86,6 +86,18 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+// Only UI reads stop when the activity is hidden. The gateway and background
+// reminders (including approval cards) have their own lifetimes.
+internal suspend fun Flow<Lifecycle.State>.whileHomeVisible(read: suspend () -> Unit) {
+  map { it.isAtLeast(Lifecycle.State.STARTED) }
+    .distinctUntilChanged()
+    .collectLatest { visible -> if (visible) read() }
+}
 
 private const val CARD_POLL_MS = 5_000L
 private const val USAGE_POLL_MS = 120_000L
@@ -192,10 +204,10 @@ internal fun HomeScreen(
   }
 
   AskForReminders()
-  LaunchedEffect(connection.isConnected, gateway) {
+  LaunchedEffect(connection.isConnected, gateway, owner) {
     app.liveScreen.clear()
     if (!connection.isConnected) return@LaunchedEffect
-    app.liveScreen.followState()
+    owner.lifecycle.currentStateFlow.whileHomeVisible { app.liveScreen.followState() }
   }
   LaunchedEffect(connection.isConnected) {
     while (connection.isConnected) {
@@ -204,10 +216,19 @@ internal fun HomeScreen(
     }
   }
   // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
-  LaunchedEffect(running == 0) {
-    while (true) {
-      quietly { app.pinkie.refreshMembership() }
-      delay(USAGE_POLL_MS)
+  LaunchedEffect(running == 0, owner) {
+    var resumed = false
+    owner.lifecycle.currentStateFlow.whileHomeVisible {
+      // Starting work cannot yet change its usage. Returning to the screen may
+      // reuse a recent result, but a newly finished run must read through.
+      if (running > 0 && !resumed) delay(USAGE_POLL_MS)
+      val passive = resumed
+      resumed = true
+      quietly { app.pinkie.refreshMembership(passive = passive) }
+      while (true) {
+        delay(USAGE_POLL_MS)
+        quietly { app.pinkie.refreshMembership() }
+      }
     }
   }
 
