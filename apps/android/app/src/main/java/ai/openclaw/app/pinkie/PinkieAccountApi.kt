@@ -296,12 +296,14 @@ class PinkieAccountApi(
     val wait: Int = 60,
   )
 
-  /** Whether accounts can be made right now; no answer counts as closed. */
-  suspend fun signupOpen(): Boolean =
+  /** Only an explicit answer opens or closes registration. An unknown state can be retried. */
+  suspend fun signupOpen(): Boolean? =
     try {
-      call("/pinkie/v1/signup").body.flag("open") == true
+      val reply = call("/pinkie/v1/signup")
+      val open = reply.body?.get("open") as? JsonPrimitive
+      if (reply.status in 200..299 && open != null && !open.isString) open.booleanOrNull else null
     } catch (_: PinkieException) {
-      false
+      null
     }
 
   /** Mails a sign-up code; returns the seconds to wait before another can be asked for. */

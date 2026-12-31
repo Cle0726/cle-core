@@ -95,10 +95,16 @@ internal fun SignInScreen(app: NodeApp) {
   var nickname by rememberSaveable { mutableStateOf("") }
   var newPassword by remember { mutableStateOf("") }
   var resendAt by rememberSaveable { mutableLongStateOf(0L) }
-  var open by remember { mutableStateOf(false) }
+  var signupOpen by remember { mutableStateOf<Boolean?>(null) }
+  var checkingSignup by remember { mutableStateOf(true) }
   val action = rememberAction()
   val autofill = LocalAutofillManager.current
-  LaunchedEffect(Unit) { open = accounts.signupOpen() }
+  LaunchedEffect(checkingSignup) {
+    if (checkingSignup) {
+      signupOpen = accounts.signupOpen()
+      checkingSignup = false
+    }
+  }
   val wait = secondsUntil(resendAt)
 
   fun go(next: Step) {
@@ -269,7 +275,11 @@ internal fun SignInScreen(app: NodeApp) {
         ) {
           when (step) {
             Step.SignIn -> {
-              if (open) TextLink("注册") { go(Step.Email) }
+              if (signupOpen == true) {
+                TextLink("注册") { go(Step.Email) }
+              } else if (signupOpen == null && !checkingSignup) {
+                TextLink("重查注册状态") { checkingSignup = true }
+              }
               TextLink("忘记密码") {
                 if (email.isBlank() && '@' in account) email = account.trim()
                 go(Step.Forgot)
