@@ -177,6 +177,23 @@ class PinkieAccountApiTest {
     }
 
   @Test
+  fun membershipSummaryDefersSupportAndOmitsCredentialsFromImageRequest() =
+    runTest {
+      val accounts = api()
+      reply("GET /pinkie/v1/membership", """{"plan":"free","name":"免费","support_available":true}""")
+      val member = accounts.membership(session)
+      assertTrue(member.supportAvailable)
+      assertTrue(member.payment.isEmpty())
+      assertEquals("1", seen.single().getHeader("X-Pinkie-Summary"))
+      val route = "GET /pinkie/v1/support"
+      reply(route, """{"enabled":true,"methods":[{"name":"test","qr":"data:image/png;base64,QUJDRA=="},{"name":"bad","qr":"file:///bad"}]}""")
+      assertEquals(listOf("test"), accounts.support().map { it.name })
+      assertEquals(null, seen.last().getHeader("X-Pinkie-Link"))
+      reply(route, """{"enabled":false}""")
+      assertTrue(accounts.support().isEmpty())
+    }
+
+  @Test
   fun paymentKeepsOnlyFourNamedRasterCodes() =
     runTest {
       val route = "GET /pinkie/v1/membership"

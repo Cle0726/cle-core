@@ -164,6 +164,7 @@ data class PinkieMembership(
   @Serializable(with = PaymentMethods::class) val payment: List<PinkiePaymentMethod> = emptyList(),
   @SerialName("gift_id") val giftId: String? = null,
   @SerialName("redeemed_kind") val redeemedKind: String? = null,
+  @SerialName("support_available") val supportAvailable: Boolean = false,
 )
 
 @Serializable
@@ -364,7 +365,20 @@ class PinkieAccountApi(
     return call("/pinkie/v1/events", query = "after" to after.toString(), headers = session.link()).requireOk<Events>().events
   }
 
-  suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
+  suspend fun membership(session: PinkieSession): PinkieMembership =
+    call("/pinkie/v1/membership", headers = session.link() + ("X-Pinkie-Summary" to "1")).requireOk()
+
+  @Serializable
+  private data class Support(
+    val enabled: Boolean,
+    @Serializable(with = PaymentMethods::class) val methods: List<PinkiePaymentMethod> = emptyList(),
+  )
+
+  /** Public QR images are fetched only when the support card is opened. */
+  suspend fun support(): List<PinkiePaymentMethod> {
+    val support = call("/pinkie/v1/support").requireOk<Support>()
+    return if (support.enabled) support.methods else emptyList()
+  }
 
   private suspend fun giftRequest(
     session: PinkieSession,
