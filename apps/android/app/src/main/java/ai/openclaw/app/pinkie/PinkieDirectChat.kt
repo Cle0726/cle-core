@@ -142,8 +142,8 @@ class PinkieDirectChat(
     rows: List<DirectChatMessage>,
   ) {
     _state.value = _state.value.copy(messages = rows, error = null, sending = true)
-    persist(rows)
     queued.addLast(row.id to timetable)
+    persist(rows)
     if (activeJob == null) startNext()
   }
 
@@ -152,28 +152,17 @@ class PinkieDirectChat(
     val state = _state.value
     _state.value = state.copy(replyingTo = id)
     val row = state.messages.first { it.id == id }
-    val history =
-      state.messages
-        .take(state.messages.indexOf(row) + 1)
-        .filterNot { it.failed || it.shared }
-        .takeLast(MAX_HISTORY_TURNS)
-    val asked =
-      if (row.shared) {
-        emptyList()
-      } else {
-        buildList {
-          val prompt = buildDirectSystemPrompt(timetable, clock()) + memories?.let { "\n" + it.prompt(row.text) }.orEmpty()
-          add(DirectChatTurn(role = "system", content = if (todos == null) prompt else "$prompt\n\n$TODO_PROMPT"))
-          history.forEach { add(DirectChatTurn(role = it.role, content = visibleReply(it.text))) }
-        }
-      }
     val shared = sharedWords[id].takeIf { row.shared }
     val partial = StringBuilder()
     val job =
       scope.launch(start = CoroutineStart.LAZY) {
         try {
-          // A shared address is read here, off the caller's thread.
-          val turns = if (shared != null) ShareSummary.turns(shared) else asked
+          val turns =
+            when {
+              shared != null -> ShareSummary.turns(shared)
+              row.shared -> emptyList()
+              else -> conversation(state, row, timetable)
+            }
           val result =
             stream(turns) { delta ->
               synchronized(this@PinkieDirectChat) {
@@ -197,6 +186,26 @@ class PinkieDirectChat(
       if (cause is CancellationException) finish(id, "aborted", partial.toString())
     }
     job.start()
+  }
+
+  private fun conversation(
+    state: DirectChatState,
+    row: DirectChatMessage,
+    timetable: Timetable,
+  ): List<DirectChatTurn> {
+    val prompt = buildDirectSystemPrompt(timetable, clock()) + memories?.let { "\n" + it.prompt(row.text) }.orEmpty()
+    val history =
+      state.messages
+        .asReversed()
+        .asSequence()
+        .dropWhile { it.id != row.id }
+        .filterNot { it.failed || it.shared }
+        .take(MAX_HISTORY_TURNS)
+        .toList()
+    return buildList {
+      add(DirectChatTurn(role = "system", content = if (todos == null) prompt else "$prompt\n\n$TODO_PROMPT"))
+      history.asReversed().forEach { add(DirectChatTurn(role = it.role, content = visibleReply(it.text))) }
+    }
   }
 
   @Synchronized
@@ -279,7 +288,12 @@ class PinkieDirectChat(
     runCatching {
       file.parentFile?.mkdirs()
       val temp = File(file.parentFile, file.name + ".new")
-      temp.writeText(json.encodeToString(StoredDirectChat(username = currentOwner, messages = messages)))
+      // If the process dies before a reply, offer manual retry, never automatic replay.
+      // Shared text lives only in RAM and cannot be retried after process death.
+      val pending = queued.mapTo(mutableSetOf()) { it.first }
+      _state.value.replyingTo?.let { pending.add(it) }
+      val saved = messages.map { if (!it.shared && it.id in pending) it.copy(failed = true) else it }
+      temp.writeText(json.encodeToString(StoredDirectChat(username = currentOwner, messages = saved)))
       java.nio.file.Files
         .move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }

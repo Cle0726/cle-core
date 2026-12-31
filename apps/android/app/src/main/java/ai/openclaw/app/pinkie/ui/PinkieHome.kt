@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneTodoBook
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieException
@@ -282,7 +283,8 @@ internal fun HomeScreen(
               // One line above the composer: the way to chat from the phone while the computer is away,
               // otherwise where the week stands.
               notice = {
-                if (!connection.isConnected) {
+                val routing by app.pinkieMemory.routing.collectAsState()
+                if (!connection.isConnected || routing == MemoryLoadState.FAILED || routing == MemoryLoadState.UNSUPPORTED) {
                   Text(
                     "手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,

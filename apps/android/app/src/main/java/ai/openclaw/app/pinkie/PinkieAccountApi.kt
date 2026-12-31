@@ -544,17 +544,14 @@ class PinkieAccountApi(
         .build()
     val httpCall = streamClient.newCall(request)
     return withContext(Dispatchers.IO) {
-      var cancelledByCaller = false
-      val hook =
-        coroutineContext[Job]?.invokeOnCompletion { cause ->
-          if (cause != null) {
-            cancelledByCaller = true
-            httpCall.cancel()
-          }
-        }
+      // A completion handler on the blocking coroutine itself cannot run until readUtf8Line
+      // returns. A child with no work is cancelled immediately, closing the socket on Stop.
+      val hook = Job(coroutineContext[Job])
+      hook.invokeOnCompletion { cause -> if (cause != null) httpCall.cancel() }
       val answer = StringBuilder()
       try {
         httpCall.execute().use { response ->
+          if (response.code == 413) throw PinkieException("发送内容过长，请缩短消息或开启新对话。")
           if (!response.isSuccessful) {
             val raw = runCatching { response.body.string() }.getOrNull()
             val body = raw?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
@@ -600,13 +597,13 @@ class PinkieAccountApi(
       } catch (err: PinkieException) {
         throw err
       } catch (_: IOException) {
-        if (cancelledByCaller || !coroutineContext.isActive) throw CancellationException()
+        if (!coroutineContext.isActive) throw CancellationException()
         // What already arrived is kept, unless it was in the middle of writing something down.
         if (halfNoted(answer)) throw PinkieException("回复中断，没记上。")
         if (answer.isNotEmpty()) return@withContext StreamOutcome.Ok(answer.toString())
         StreamOutcome.NetworkDrop(PinkieException("连不上官方服务，请检查网络后再试。"))
       } finally {
-        hook?.dispose()
+        hook.complete()
       }
     }
   }
