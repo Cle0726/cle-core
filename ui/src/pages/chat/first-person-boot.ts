@@ -307,6 +307,11 @@ export function installFirstPerson(
 
   const renderNodes = (nodes: Iterable<Node | null | undefined>): void => {
     if (isMetre()) {
+      for (const node of nodes) {
+        if (node) {
+          restoreTree(node);
+        }
+      }
       return;
     }
     const blocks = new Set<Element>();
@@ -390,8 +395,7 @@ export function installFirstPerson(
 
   target.addEventListener?.("laolao:modechange", () => {
     if (isMetre()) {
-      restoreTree(threadRoot());
-      restoreTree(deskChat());
+      restoreTree(doc.body);
       return;
     }
     renderTree(threadRoot());
