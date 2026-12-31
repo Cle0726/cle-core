@@ -12,5 +12,6 @@
 
 ## 关联项目
 
+- 仓库总览与构建说明：[`README.md`](README.md)
 - 桌面端完整产品与界面：[Cle0726/super-pinkie](https://github.com/Cle0726/super-pinkie)
 - 官网与安装包下载：[https://cle0726.cv](https://cle0726.cv)
