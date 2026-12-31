@@ -75,6 +75,7 @@ class PinkieLinkTest {
     server.start()
     try {
       val link = PinkieLink(prefs, PinkieAccountApi(server.url("/").toString())) { error("runtime not needed") }
+
       fun plan(id: String) = server.enqueue(MockResponse().setBody("""{"plan":"$id","name":"$id"}"""))
       plan("plus")
       plan("free")
@@ -113,7 +114,11 @@ class PinkieLinkTest {
     server.start()
     try {
       val link = PinkieLink(prefs, PinkieAccountApi(server.url("/").toString())) { error("runtime not needed") }
-      fun reply(status: Int, body: String) {
+
+      fun reply(
+        status: Int,
+        body: String,
+      ) {
         server.enqueue(MockResponse().setResponseCode(status).setBody(body))
       }
       runBlocking {

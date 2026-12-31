@@ -500,9 +500,10 @@ class GatewaySessionReconnectTest {
       val request = CompletableDeferred<Pair<WebSocket, String>>()
       val connected = CompletableDeferred<Unit>()
       val harness = createReconnectHarness(onConnected = { connected.complete(Unit) })
-      val server = startGatewayServer(json = Json { ignoreUnknownKeys = true }) { socket, id, method ->
-        if (method == "connect") request.complete(socket to id)
-      }
+      val server =
+        startGatewayServer(json = Json { ignoreUnknownKeys = true }) { socket, id, method ->
+          if (method == "connect") request.complete(socket to id)
+        }
       try {
         connectNodeSession(harness.session, server.port)
         val (socket, id) = withTimeout(LIFECYCLE_TEST_TIMEOUT_MS) { request.await() }

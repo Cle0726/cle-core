@@ -365,8 +365,7 @@ class PinkieAccountApi(
     return call("/pinkie/v1/events", query = "after" to after.toString(), headers = session.link()).requireOk<Events>().events
   }
 
-  suspend fun membership(session: PinkieSession): PinkieMembership =
-    call("/pinkie/v1/membership", headers = session.link() + ("X-Pinkie-Summary" to "1")).requireOk()
+  suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link() + ("X-Pinkie-Summary" to "1")).requireOk()
 
   @Serializable
   private data class Support(
