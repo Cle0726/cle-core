@@ -32,6 +32,8 @@ internal enum class Signature(
       Search -> if (tool == "code_search") "正在搜代码" else "正在搜索网页"
       Read ->
         when (tool) {
+          "pinkie_session_list" -> "正在查看子会话"
+          "watch_changes" -> "正在检查变化"
           "read" -> "正在读文件"
           "school_timetable" -> "正在看课表"
           "web_fetch", "browser" -> "正在看网页"
@@ -39,6 +41,12 @@ internal enum class Signature(
         }
       Write ->
         when (tool) {
+          "cron" -> "正在处理定时任务"
+          "pinkie_session_start" -> "正在创建子会话"
+          "pinkie_mode_ask" -> "正在请求协作"
+          "pinkie_session_message" -> "正在发送消息"
+          "phone_todo" -> "正在整理待办"
+          "phone_room" -> "正在处理子聊天"
           "exec", "process", "bash" -> "正在运行命令"
           "write", "edit", "apply_patch", "code_edit" -> "正在写文件"
           "clekk_memory" -> "正在整理记忆"
@@ -86,10 +94,11 @@ internal fun signature(
     "pinkie_search", "web_search", "code_search" -> Signature.Search
     "memory_search", "memory_get" -> Signature.Memory
     "clekk_memory" -> if (action == "search" || action == "list") Signature.Memory else Signature.Write
-    "read", "web_fetch", "browser", "school_timetable" -> Signature.Read
+    "read", "web_fetch", "browser", "school_timetable", "pinkie_session_list", "watch_changes" -> Signature.Read
     "image_generate", "imagegen", "image_generation" -> Signature.Paint
     "exec", "process", "bash", "write", "edit", "apply_patch", "code_edit",
-    "phone_card", "daily_briefing", "ask_user",
+    "phone_card", "daily_briefing", "ask_user", "cron", "phone_todo", "phone_room",
+    "pinkie_session_start", "pinkie_mode_ask", "pinkie_session_message",
     -> Signature.Write
     null, "" ->
       when {

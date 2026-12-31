@@ -26,7 +26,6 @@ import kotlin.math.abs
 import kotlin.math.min
 
 internal const val CHAT_SIGNATURE = "Super Pinkie"
-internal const val INK_PERIOD_MS = 2850f
 
 // A single highlight passes along the baseline. Its ends are outside the word at the loop seam.
 internal fun inkLight(
@@ -39,7 +38,7 @@ internal fun InkFrame.lightAt(
   phase: Float,
 ): Float =
   when {
-    title.picture.busy -> inkEase(progress) * inkLight(position, phase)
+    title.picture.busy -> inkEase(progress) * captionAlpha * title.cue.light(position, phase)
     title.picture == Signature.Name -> inkLight(position, progress)
     else -> 0f
   }
@@ -47,7 +46,7 @@ internal fun InkFrame.lightAt(
 @Composable
 internal fun LivingSignature(
   current: () -> InkFrame,
-  busy: Boolean,
+  cue: InkCue,
   color: Color,
   visible: Boolean,
   scale: Float,
@@ -55,13 +54,14 @@ internal fun LivingSignature(
   val context = LocalContext.current
   val lettering = remember(context, color) { ChatLettering(context, color.toArgb()) }
   var phase by remember { mutableFloatStateOf(0f) }
-  LaunchedEffect(busy, visible, scale) {
-    if (!busy || !visible || scale <= 0f) return@LaunchedEffect
+  val period = cue.periodMs
+  LaunchedEffect(period, visible, scale) {
+    if (period == 0 || !visible || scale <= 0f) return@LaunchedEffect
     var previous = withFrameNanos { it }
     while (true) {
       val now = withFrameNanos { it }
       val elapsed = ((now - previous) / 1_000_000f / scale).coerceIn(0f, 96f)
-      phase = (phase + elapsed / INK_PERIOD_MS) % 1f
+      phase = (phase + elapsed / period) % 1f
       previous = now
     }
   }
@@ -100,6 +100,25 @@ private class ChatLettering(
       cubicTo(75f, 34f, 72f, 47f, 85f, 40.5f)
       cubicTo(99f, 35f, 127f, 45.2f, 148f, 40f)
     }
+  private val wings =
+    Path().apply {
+      moveTo(22f, 41f)
+      cubicTo(42f, 36f, 54f, 44f, 76f, 40f)
+      moveTo(94f, 40f)
+      cubicTo(116f, 36f, 128f, 44f, 148f, 40f)
+    }
+  private val marks =
+    InkCue.entries.associateWith { cue ->
+      Path().apply {
+        for (stroke in cue.mark.split(' ')) {
+          for (i in stroke.indices step 2) {
+            val x = 80.5f + stroke[i].digitToInt()
+            val y = 36f + stroke[i + 1].digitToInt()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+          }
+        }
+      }
+    }
   private val star =
     Path().apply {
       moveTo(0f, -4.5f)
@@ -124,7 +143,15 @@ private class ChatLettering(
     paint.color = gold
     paint.style = Paint.Style.STROKE
     paint.strokeWidth = 0.85f
-    canvas.drawPath(thread, paint)
+    if (frame.title.cue == InkCue.Idle) {
+      canvas.drawPath(thread, paint)
+    } else {
+      canvas.drawPath(wings, paint)
+      paint.strokeWidth = 1.25f
+      paint.alpha = (255 * frame.captionAlpha).toInt()
+      canvas.drawPath(marks.getValue(frame.title.cue), paint)
+      paint.color = gold
+    }
     paint.style = Paint.Style.FILL
     for (side in 0..1) {
       canvas.save()
