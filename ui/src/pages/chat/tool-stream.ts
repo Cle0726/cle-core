@@ -7,7 +7,12 @@ import type { SessionCapability } from "../../lib/sessions/index.ts";
 import { uiSessionEventMatches } from "../../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
 
-const TOOL_STREAM_LIMIT = 50;
+// A long job keeps its steps until it ends: dropping them by count made the
+// step counter stop at 50 and shifted every thought off the row it belongs to.
+// Only the output they hold is worth bounding.
+const TOOL_STREAM_MIN_ENTRIES = 50;
+const TOOL_STREAM_MAX_ENTRIES = 500;
+const TOOL_STREAM_OUTPUT_BUDGET = 4_000_000;
 const TOOL_STREAM_THROTTLE_MS = 80;
 const TOOL_OUTPUT_CHAR_LIMIT = 120_000;
 
@@ -270,12 +275,20 @@ function buildToolStreamMessage(entry: ToolStreamEntry): Record<string, unknown>
 }
 
 function trimToolStream(host: ToolStreamHost) {
-  if (host.toolStreamOrder.length <= TOOL_STREAM_LIMIT) {
+  const order = host.toolStreamOrder;
+  if (order.length <= TOOL_STREAM_MIN_ENTRIES) {
     return;
   }
-  const overflow = host.toolStreamOrder.length - TOOL_STREAM_LIMIT;
-  const removed = host.toolStreamOrder.splice(0, overflow);
-  for (const id of removed) {
+  let overflow = Math.max(0, order.length - TOOL_STREAM_MAX_ENTRIES);
+  let output = 0;
+  for (let index = order.length - 1; index >= overflow; index -= 1) {
+    output += host.toolStreamById.get(order[index])?.output?.length ?? 0;
+    if (output > TOOL_STREAM_OUTPUT_BUDGET && order.length - index > TOOL_STREAM_MIN_ENTRIES) {
+      overflow = index + 1;
+      break;
+    }
+  }
+  for (const id of order.splice(0, overflow)) {
     host.toolStreamById.delete(id);
   }
 }
