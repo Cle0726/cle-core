@@ -14,7 +14,7 @@ struct InkArrival: View {
                 Image("LaunchInitial")
                     .scaleEffect(self.written ? 0.8 : 1)
                     .opacity(self.written ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: self.written)
+                    .animation(.easeOut(duration: 0.165), value: self.written)
                 Text("Super Pinkie")
                     .font(.custom("CormorantGaramondLight-MediumItalic", fixedSize: 42))
                     .foregroundStyle(self.scheme == .dark
@@ -22,7 +22,7 @@ struct InkArrival: View {
                         : Color(red: 0.463, green: 0.157, blue: 0.251))
                     .offset(y: self.written ? 0 : 7)
                     .opacity(self.written ? 1 : 0)
-                    .animation(.easeOut(duration: 0.22).delay(0.1), value: self.written)
+                    .animation(.easeOut(duration: 0.22).delay(0.14), value: self.written)
                 Path { path in
                     path.move(to: CGPoint(x: 0, y: 5))
                     path.addCurve(to: CGPoint(x: 184, y: 5), control1: CGPoint(x: 37, y: 0), control2: CGPoint(x: 147, y: 10))
