@@ -23,4 +23,4 @@ jobs:
         run: git checkout -q origin/main -- ui
       - run: |
           (cd ui && npx playwright install --with-deps chromium >/dev/null 2>&1) || true
-          cd ui && npx vitest run --config vitest.config.ts src/pages/chat src/lib 2>&1 | grep -E " FAIL |Tests |Test Files" | sort | uniq | head -80
+          cd ui && npx vitest run --config vitest.config.ts src/lib/metre-files/file-rows-boot.test.ts src/pages/chat/components/chat-model-controls-surface.test.ts src/pages/chat/chat-realtime.test.ts src/pages/chat/chat-thread.test.ts src/pages/chat/components/chat-timeline-render.test.ts src/pages/chat/tool-stream.node.test.ts src/pages/chat/components/process-thinking-box.test.ts src/pages/chat/chat-timeline.test.ts 2>&1 | grep -E "FAIL|Tests |Test Files|Error"
