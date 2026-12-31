@@ -105,6 +105,17 @@ private data class TodosAt(
 /** What covers the whole screen on top of the chat. */
 private enum class HomeCover { SCREEN, }
 
+internal fun offerDirectChat(
+  connected: Boolean,
+  routing: MemoryLoadState,
+): Boolean = !connected || routing == MemoryLoadState.FAILED || routing == MemoryLoadState.UNSUPPORTED
+
+internal fun canReturnToComputer(
+  hasComputer: Boolean,
+  preferPhoneChat: Boolean,
+  summarize: Boolean,
+): Boolean = hasComputer && preferPhoneChat && !summarize
+
 @Composable
 internal fun HomeScreen(
   app: NodeApp,
@@ -113,7 +124,9 @@ internal fun HomeScreen(
   onComputers: () -> Unit,
 ) {
   val connection by viewModel.gatewayConnectionDisplay.collectAsState()
-  val directState by app.directChat.state.collectAsState()
+  val chat = app.directChat
+  val directState by chat.state.collectAsState()
+  val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
   var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(connection.isConnected) {
     if (connection.isConnected) preferPhoneChat = false
@@ -246,8 +259,12 @@ internal fun HomeScreen(
       ) {
         BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
         if (directMode) {
+          BackHandler(enabled = watching && canReturnToComputer(hasComputer, preferPhoneChat, summarize)) {
+            preferPhoneChat = false
+          }
           DirectChatPane(
             app = app,
+            draft = phoneDraft,
             state = directState,
             timetable = table,
             behind = behind,
@@ -284,7 +301,7 @@ internal fun HomeScreen(
               // otherwise where the week stands.
               notice = {
                 val routing by app.pinkieMemory.routing.collectAsState()
-                if (!connection.isConnected || routing == MemoryLoadState.FAILED || routing == MemoryLoadState.UNSUPPORTED) {
+                if (offerDirectChat(connection.isConnected, routing)) {
                   Text(
                     "手机直连 ›",
                     style = MaterialTheme.typography.labelMedium,
