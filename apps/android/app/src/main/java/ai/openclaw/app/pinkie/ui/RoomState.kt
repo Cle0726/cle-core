@@ -34,6 +34,7 @@ internal fun roomName(
     ?.takeIf { it.isNotBlank() }
     ?.let { return it }
   val auto = sessionTitle(key, mainKey, sessions)
+  if (auto == "新对话" && isRoomKey(key, mainKey)) return auto
   return if (auto == "新对话") friendlySessionName(key).take(24) else auto
 }
 

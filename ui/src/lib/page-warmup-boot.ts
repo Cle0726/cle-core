@@ -88,6 +88,20 @@ export function installPageWarmup(
     if (!motion?.modeAssets) {
       return;
     }
+    // On Windows WebView2 each mode's 3 full-resolution PNGs decode to ~18 MB
+    // RGBA in both renderer and GPU shared images (~90-180 MB for all 5 modes).
+    // Local loopback loads any mode on switch in milliseconds, so warm only the
+    // active mode here instead of eagerly decoding all 5 modes at startup.
+    const isWindows =
+      doc.documentElement?.dataset?.pinkiePlatform === "windows" ||
+      typeof (target as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+    if (isWindows) {
+      const active = doc.documentElement?.getAttribute?.("data-laolao-mode") || "chat";
+      if ((MODE_ART_IDS as readonly string[]).includes(active)) {
+        void motion.modeAssets(active);
+      }
+      return;
+    }
     // PinkieMotion keeps a shared promise cache, so this is free when the mode
     // switcher already warmed these images. Decode only in an idle slice.
     for (const id of MODE_ART_IDS) {

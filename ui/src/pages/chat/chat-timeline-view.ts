@@ -282,7 +282,7 @@ export function pinkieSelectMessageWindow(
 export function pinkieLegacyHistoryView(options: unknown = {}): LegacyHistoryView {
   const value = asLoose(options);
   const key = `${String(value.sessionKey || "")}:${String(value.paneId || "main")}`;
-  return boundedEntry(globalMap<LegacyHistoryView>("__pinkieLegacyHistoryViews"), key, 128, () => ({
+  return boundedEntry(globalMap<LegacyHistoryView>("__pinkieLegacyHistoryViews"), key, 20, () => ({
     browsing: false,
     endKey: null,
   }));

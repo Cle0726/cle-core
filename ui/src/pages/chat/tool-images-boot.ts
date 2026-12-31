@@ -15,13 +15,14 @@
  * Inert when the legacy injection is loaded: the decision waits for
  * DOMContentLoaded (or load, for a copy evaluated after it), by which time every
  * deferred injection has already run; a "complete" document decides at once.
- * No observers (gateway events plus `Pinkie.domWatch.poll`, as the injection
- * did). The bridge is published on `window.Pinkie.toolImages` and, for the
+ * Only sessions with images subscribe to the shared DOM change batch.
+ * The bridge is published on `window.Pinkie.toolImages` and, for the
  * injections that still read it (laolao-cle-stage.js, cle-core's cle-stage-boot),
  * on the injection's own name `window.__pinkieToolImages`.
  *
  * Source: ui/injections/laolao-tool-images.js + laolao-tool-images.css
  */
+import type { DomWatchApi } from "../../lib/dom-watch/dom-watch-boot.ts";
 import {
   callIdFromMessageId,
   isOpenableThumbnail,
@@ -155,7 +156,10 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   };
   let traces: Record<string, ToolTrace> = {};
   let tracesFor = "";
-  const sent = new Map<string, string>();
+  const domWatch = pinkie.domWatch as Partial<DomWatchApi> | undefined;
+  let rowWatch: ReturnType<DomWatchApi["watch"]> | undefined;
+  let sent = new Map<string, string>();
+  let imageCount = 0;
   let inflight: Promise<void> | null = null;
   let again = false;
   let timer: Timer | null = null;
@@ -198,17 +202,38 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
           result && result.calls && typeof result.calls === "object"
             ? (result.calls as Record<string, ToolTrace>)
             : {};
+        const previous = sent;
+        sent = new Map();
+        let changedImages = false;
+        let count = 0;
         for (const [callId, trace] of Object.entries(traces)) {
           const sig = JSON.stringify(trace);
-          if (sent.get(callId) === sig) {
+          sent.set(callId, sig);
+          const hasImages = Array.isArray(trace?.images) && trace.images.length > 0;
+          if (hasImages) {
+            count++;
+          }
+          if (previous.get(callId) === sig) {
             continue;
           }
-          sent.set(callId, sig);
+          if (hasImages) {
+            changedImages = true;
+          }
           target.dispatchEvent?.(
             new Custom("pinkie:tool-trace", { detail: { callId, trace, sessionKey: key } }),
           );
         }
-        paint();
+        const needsPaint = changedImages || imageCount !== count;
+        imageCount = count;
+        if (count && !rowWatch) {
+          rowWatch = domWatch?.watch?.(null, onRows, { attributes: false, characterData: false });
+        } else if (!count) {
+          rowWatch?.disconnect();
+          rowWatch = undefined;
+        }
+        if (needsPaint) {
+          paint();
+        }
       } catch {
         // Gateway not up, or an older backend without the method: no strip, no error.
       }
@@ -262,7 +287,8 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
         // Deleted after the list was read: switch to the grey box.
         pic.addEventListener("error", () => markGone(cell), { once: true });
         ownedCells.set(cell, { src: img.url, name: img.name, session: tracesFor, revision });
-        pic.src = img.url;
+        // Older gateways ignore this parameter. Only the viewer needs the original.
+        pic.src = img.url + "&preview=1";
         cell.append(pic);
       }
       strip.append(cell);
@@ -283,6 +309,9 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
 
   const ensure = (host: Element, images: ToolImage[]): void => {
     let strip = host.querySelector<HTMLElement>(`:scope > .${STRIP}`);
+    if (!images.length && !strip) {
+      return;
+    }
     const model = stripModel(images.filter((image) => isCapabilityUrl(image?.url)));
     if (!model.shown.length) {
       strip?.remove();
@@ -317,6 +346,98 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     return trace && Array.isArray(trace.images) ? trace.images : [];
   };
 
+  function addHeader(member: Element | null, folded: Set<Element>): void {
+    let group = member;
+    while (group?.hasAttribute("data-cle-member")) {
+      group = group.previousElementSibling;
+    }
+    const btn = group?.querySelector(":scope > .cle-run");
+    if (btn?.matches(FOLDED)) {
+      folded.add(btn);
+    }
+  }
+
+  function paintRows(rows: Iterable<Element>, folded: Set<Element>, incremental = false): void {
+    // A row can also appear under a folded header. Resolve its timeline id once per batch.
+    const resolved = new Map<Element, ToolImage[]>();
+    const resolve = (row: Element) => {
+      const images = resolved.get(row) ?? imagesOf(row);
+      resolved.set(row, images);
+      return images;
+    };
+    for (const row of rows) {
+      const images = resolve(row);
+      ensure(row, images);
+      // A new text step in a long run doesn't change its image summary.
+      if (incremental && images.length) {
+        addHeader(row.closest(".chat-group.tool"), folded);
+      }
+    }
+    for (const btn of folded) {
+      const images: ToolImage[] = [];
+      let group: Element | null = btn.parentElement;
+      while (group) {
+        for (const row of group.querySelectorAll(ROW)) {
+          images.push(...resolve(row));
+        }
+        group = group.nextElementSibling;
+        if (!group?.hasAttribute("data-cle-member")) {
+          break;
+        }
+      }
+      ensure(btn, images);
+    }
+  }
+
+  // Timeline windows can mount after the trace arrives. Ignore streaming text and
+  // our own strip writes. Never retain detached rows between shared DOM batches.
+  function onRows(_nodes: Element[], batch: MutationRecord[]): void {
+    if (disposed || !imageCount || tracesFor !== sessionKey()) {
+      return;
+    }
+    const rows = new Set<Element>();
+    const folded = new Set<Element>();
+    const collect = (node: Element) => {
+      if (node.matches(ROW)) {
+        rows.add(node);
+      } else if (node.matches(FOLDED)) {
+        folded.add(node);
+      }
+    };
+    for (const record of batch) {
+      // The rolling history window can drop a group member without adding a row.
+      for (const node of record.removedNodes) {
+        if (
+          node.nodeType === 1 &&
+          (node as Element).hasAttribute("data-cle-member") &&
+          (node as Element).querySelector("." + STRIP)
+        ) {
+          const previous = record.previousSibling;
+          if (previous?.nodeType === 1 && previous.isConnected) {
+            addHeader(previous as Element, folded);
+          }
+        }
+      }
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1 || !node.isConnected) {
+          continue;
+        }
+        const el = node as Element;
+        if (el.classList.contains(STRIP) || el.classList.contains(THUMB)) {
+          continue;
+        }
+        collect(el);
+        if (el.childElementCount) {
+          el.querySelectorAll(ROW).forEach((row) => rows.add(row));
+          el.querySelectorAll(FOLDED).forEach((btn) => folded.add(btn));
+        }
+      }
+    }
+    if (rows.size || folded.size) {
+      paintRows(rows, folded, true);
+    }
+  }
+
   function paint(): void {
     if (syncSession() && !disposed) {
       schedule(200);
@@ -324,24 +445,16 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     if (disposed || tracesFor !== sessionKey()) {
       return;
     }
-    for (const row of doc.querySelectorAll(ROW)) {
-      ensure(row, imagesOf(row));
+    if (imageCount) {
+      paintRows(doc.querySelectorAll(ROW), new Set(doc.querySelectorAll(FOLDED)));
+    } else {
+      removeStrips();
     }
-    // The folded 「● 看了 2 张图片 ›」 line: every step in its group.
-    for (const btn of doc.querySelectorAll(FOLDED)) {
-      const head = btn.parentElement;
-      const groups: Element[] = head ? [head] : [];
-      for (
-        let g = head?.nextElementSibling ?? null;
-        g && g.hasAttribute("data-cle-member");
-        g = g.nextElementSibling
-      ) {
-        groups.push(g);
-      }
-      ensure(
-        btn,
-        groups.flatMap((g) => [...g.querySelectorAll(ROW)].flatMap(imagesOf)),
-      );
+  }
+
+  function removeStrips(): void {
+    for (const strip of doc.querySelectorAll(`.${STRIP}`)) {
+      strip.remove();
     }
   }
 
@@ -350,9 +463,12 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
     sent.clear();
     traces = {};
     tracesFor = "";
-    for (const strip of doc.querySelectorAll(`.${STRIP}`)) {
-      strip.remove();
+    rowWatch?.disconnect();
+    rowWatch = undefined;
+    if (imageCount) {
+      removeStrips();
     }
+    imageCount = 0;
   };
 
   const syncSession = (): boolean => {
@@ -431,19 +547,12 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
   target.addEventListener("pinkie:gateway-event", onGatewayEvent);
   target.addEventListener("pinkie:session-selected", onSessionSelected);
 
-  type Handle = { stop?: () => void } | undefined;
-  const poll = (pinkie.domWatch as { poll?: (fn: () => void, ms: number) => Handle } | undefined)
-    ?.poll;
-  const watches: Handle[] = [
-    poll?.(paint, 1500),
-    // The address bar changed session without session-selected (history, direct URL edit).
-    poll?.(() => {
-      if (observedSession !== sessionKey()) {
-        syncSession();
-        schedule(200);
-      }
-    }, 1000),
-  ];
+  // The address bar may change session without session-selected (history, direct URL edit).
+  const sessionPoll = domWatch?.poll?.(() => {
+    if (syncSession()) {
+      schedule(200);
+    }
+  }, 1000);
   schedule(800);
 
   const bridge: ToolImagesBridge = Object.freeze({
@@ -484,9 +593,8 @@ export function startToolImages(target: ToolImagesTarget): ToolImagesBoot | null
       target.removeEventListener("keydown", onKeydown, true);
       target.removeEventListener("pinkie:gateway-event", onGatewayEvent);
       target.removeEventListener("pinkie:session-selected", onSessionSelected);
-      for (const watch of watches) {
-        watch?.stop?.();
-      }
+      sessionPoll?.stop();
+      rowWatch?.disconnect();
     },
   };
 }

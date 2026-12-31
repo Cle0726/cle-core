@@ -283,7 +283,7 @@ html
     )
     .pinkie-ic
     .pk-f {
-    animation: pinkie-ic-breathe 2.6s ease-in-out infinite;
+    animation: pinkie-ic-breathe 2.6s steps(16) infinite;
   }
   :where(html:not([data-pinkie-reduce-motion]))
     :is(
@@ -317,7 +317,7 @@ html
     transform-origin: center;
     animation:
       pinkie-ic-in 0.42s cubic-bezier(0.3, 1.6, 0.5, 1) backwards,
-      pinkie-ic-breathe 3.2s ease-in-out 0.5s infinite;
+      pinkie-ic-breathe 3.2s steps(16) 0.5s infinite;
   }
 
   /* 下拉小箭头：悬停时往下点一下，展开时翻过来。 */

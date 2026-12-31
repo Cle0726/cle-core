@@ -97,6 +97,32 @@ class PinkieRooms(
     }
   }
 
+  /** Leave the label unset for the computer's title service. Older computers reject before creating. */
+  suspend fun createForTopic(phoneMain: String): PinkieRoom {
+    val asked = owner
+    val room =
+      try {
+        val answer = send("pinkie.rooms.create", buildJsonObject { put("autoTitle", true) })
+        decode<One>(answer).room ?: throw PinkieException("没有建成，请再试一次。")
+      } catch (error: PinkieException) {
+        if (error.message != "给子聊天起个名字。") throw error
+        // The original phone "new chat" path materializes a UUID session on first send.
+        PinkieRoom("$phoneMain-" + java.util.UUID.randomUUID(), title = "新对话")
+      }
+    if (asked != owner) throw PinkieException("电脑已经切换。")
+    put(room)
+    return room
+  }
+
+  /** A title can arrive after the end-of-turn refresh. Never replace a newer edit or state. */
+  internal suspend fun refreshTopic(key: String) {
+    val asked = owner
+    val before = _rooms.value.firstOrNull { it.key == key && it.title == "新对话" } ?: return
+    val title = list(archived = false).firstOrNull { it.key == key }?.title ?: return
+    if (asked != owner || title.isBlank() || title == before.title) return
+    _rooms.value = _rooms.value.map { if (it.key == key && it.title == before.title) it.copy(title = title) else it }
+  }
+
   /** A new side chat, or the one already open under this name. */
   suspend fun create(
     title: String,

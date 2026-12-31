@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -33,9 +34,20 @@ import java.io.IOException
 /** What signin.js tells about the page: "form", "qr", "clear" or "signin". */
 internal fun pageSays(message: String): String? = runCatching { (Json.parseToJsonElement(message).jsonObject["action"] as? JsonPrimitive)?.contentOrNull }.getOrNull()
 
+// The system WebView provider can be unavailable, for example during its own update.
+internal fun openSchoolPage(create: () -> SchoolPage): SchoolPage? =
+  try {
+    create()
+  } catch (_: RuntimeException) {
+    null
+  } catch (_: LinkageError) {
+    null
+  }
+
 /** The school's own site. The user signs in there; what they typed stays in this phone's encrypted store ([SchoolMemory]). */
 class SchoolPage(
   context: Context,
+  private val onRendererGone: () -> Unit,
 ) {
   /** Desktop pages carry the table some phone pages leave out. */
   private val desktopAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -108,6 +120,16 @@ class SchoolPage(
         ) {
           address = url
           canGoBack = view.canGoBack()
+        }
+
+        override fun onRenderProcessGone(
+          view: WebView,
+          detail: RenderProcessGoneDetail,
+        ): Boolean {
+          failing = true
+          // The owner removes and destroys this view. Never reload the dead renderer.
+          onRendererGone()
+          return true
         }
 
         override fun onPageStarted(

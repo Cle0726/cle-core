@@ -65,14 +65,15 @@ describe("placement", () => {
     expect(dom.card()?.closest(".chat-group")?.id).toBe("g1");
   });
 
-  it("goes before the process card of the newest assistant group for a fresh plan", () => {
+  it("goes right after the process card and before the final output of the newest assistant group", () => {
     const host = thread();
     const dom = createPlanCardDom();
     dom.paint(host, plan(["completed", "in_progress", "pending"]), NOW);
 
     const card = dom.card()!;
     expect(card.parentElement?.parentElement?.id).toBe("g2");
-    expect(card.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.nextElementSibling?.getAttribute("data-message-id")).toBe("msg:latest");
     expect(card.getAttribute("aria-label")).toBe("工作计划");
   });
 
@@ -132,11 +133,11 @@ describe("placement", () => {
     document.body.append(host);
     const dom = createPlanCardDom();
 
-    // Even when toolCallId matches inside .pinkie-process__rows, mount on #outer-turn before .pinkie-process.
+    // Even when toolCallId matches inside .pinkie-process__rows, mount on #outer-turn right after .pinkie-process.
     dom.paint(host, plan(["in_progress"], { toolCallId: "call-nested" }), NOW);
     const card = dom.card()!;
     expect(card.parentElement?.parentElement?.id).toBe("outer-turn");
-    expect(card.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
 
     // Fresh fallback with unknown toolCallId also picks #outer-turn, never #inner-step.
     dom.reset();
@@ -167,7 +168,7 @@ describe("placement", () => {
       NOW,
     );
     expect(dom.card()!.parentElement?.parentElement?.id).toBe("hist-turn");
-    expect(dom.card()!.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(dom.card()!.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
 
     // Falls back to data-pinkie-run when toolCallId is absent.
     dom.reset();
@@ -495,65 +496,63 @@ describe("disclosure and focus continuity", () => {
   });
 });
 
-describe("inline plans in panes with a composer", () => {
-  function paneWithComposer(): HTMLElement {
-    const pane = document.createElement("openclaw-chat-pane");
-    pane.innerHTML = `
-      <div class="chat-thread">
-        <div class="chat-thread-inner">
-          <div class="chat-group assistant" id="g1">
-            <div class="chat-group-messages">
-              <details class="pinkie-process"></details>
-            </div>
-          </div>
+describe("inline second-to-last placement before live status and final output", () => {
+  it("stays right after .pinkie-process and right before .pinkie-process__status as process steps grow", () => {
+    const host = document.createElement("div");
+    host.className = "chat-thread-inner";
+    host.innerHTML = `
+      <div class="chat-group assistant chat-group--process" id="g-live">
+        <div class="chat-group-messages">
+          <details class="pinkie-process" open>
+            <div class="pinkie-process__rows"><div class="step">step 1</div></div>
+          </details>
+          <div class="pinkie-process__status">正在执行</div>
         </div>
-      </div>
-      <div class="agent-chat__composer-shell">
-        <div class="pinkie-run-native-container"></div>
-        <div class="agent-chat__input"></div>
       </div>`;
-    document.body.append(pane);
-    return pane;
-  }
-
-  it("keeps the card in the assistant output, before the process and outside the composer", () => {
-    const pane = paneWithComposer();
+    document.body.append(host);
     const dom = createPlanCardDom();
-    const steps = plan(["completed", "in_progress", "pending"], { title: "体检计划" });
-    dom.paint(pane, steps, NOW);
+    dom.paint(host, plan(["completed", "in_progress", "pending"], { title: "体检计划" }), NOW);
     const card = dom.card()!;
-    const group = pane.querySelector("#g1 .chat-group-messages")!;
-    expect(card.parentElement).toBe(group);
-    expect(card.nextElementSibling?.classList.contains("pinkie-process")).toBe(true);
-    expect(pane.querySelector(".agent-chat__composer-shell .pk-plan")).toBeNull();
-    expect(q(card, ".pk-plan__count")?.textContent).toBe("1 / 3");
-    q(card, ".pk-plan__head")!.click();
-    dom.paint(pane, plan(["completed", "completed", "in_progress"]), NOW);
-    expect(card.parentElement).toBe(group);
-    expect(card.classList.contains("is-folded")).toBe(true);
+    const messages = host.querySelector("#g-live .chat-group-messages")!;
+    expect(card.parentElement).toBe(messages);
+    expect(card.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.nextElementSibling?.classList.contains("pinkie-process__status")).toBe(true);
+
+    // Adding many more rows inside .pinkie-process keeps the plan right above live status.
+    const rows = host.querySelector(".pinkie-process__rows")!;
+    for (let i = 2; i <= 30; i += 1) {
+      const row = document.createElement("div");
+      row.textContent = `step ${i}`;
+      rows.append(row);
+    }
+    dom.paint(host, plan(["completed", "completed", "in_progress"], { title: "体检计划" }), NOW);
+    expect(card.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.nextElementSibling?.classList.contains("pinkie-process__status")).toBe(true);
     expect(q(card, ".pk-plan__count")?.textContent).toBe("2 / 3");
-    q(card, ".pk-plan__head")!.click();
-    expect(card.classList.contains("is-folded")).toBe(false);
   });
 
-  it("does not show a plan in the composer while waiting for assistant output", () => {
-    const pane = paneWithComposer();
-    pane.querySelector(".chat-thread-inner")!.replaceChildren();
+  it("repositions after .pinkie-process when process mounts after initial plan paint", () => {
+    const host = document.createElement("div");
+    host.className = "chat-thread-inner";
+    host.innerHTML = `
+      <div class="chat-group assistant" id="g-late">
+        <div class="chat-group-messages">
+          <div class="chat-bubble">final reply</div>
+        </div>
+      </div>`;
+    document.body.append(host);
     const dom = createPlanCardDom();
-    dom.paint(pane, plan(["pending"]), NOW);
-    expect(pane.querySelector(".pk-plan")).toBeNull();
-  });
-
-  it("auto-folds completed plans in the thread and removes empty plans", () => {
-    const pane = paneWithComposer();
-    const dom = createPlanCardDom();
-    dom.paint(pane, plan(["in_progress", "pending"], { title: "扫描" }), NOW);
-    dom.paint(pane, plan(["completed", "completed"], { title: "扫描" }), NOW);
+    const data = plan(["in_progress", "pending"]);
+    dom.paint(host, data, NOW);
     const card = dom.card()!;
-    expect(card.closest(".chat-thread-inner")).toBeTruthy();
-    expect(card.classList.contains("is-folded")).toBe(true);
-    expect(q(card, ".pk-plan__title")?.textContent).toBe("扫描 · 2 项都完成了");
-    dom.paint(pane, { items: [] }, NOW);
-    expect(pane.querySelector(".pk-plan")).toBeNull();
+    expect(card.nextElementSibling?.classList.contains("chat-bubble")).toBe(true);
+
+    // A process card inserted above the bubble moves the plan right after .pinkie-process, still before .chat-bubble.
+    const proc = document.createElement("details");
+    proc.className = "pinkie-process";
+    host.querySelector("#g-late .chat-group-messages")!.prepend(proc);
+    dom.paint(host, data, NOW);
+    expect(card.previousElementSibling).toBe(proc);
+    expect(card.nextElementSibling?.classList.contains("chat-bubble")).toBe(true);
   });
 });

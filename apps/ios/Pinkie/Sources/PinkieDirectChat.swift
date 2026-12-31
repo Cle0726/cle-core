@@ -7,6 +7,7 @@ struct DirectChatMessage: Codable, Hashable, Identifiable, Sendable {
     var text: String
     var timestampMs: Int64
     var shared: Bool? = nil
+    var failed: Bool? = nil
 }
 
 private struct StoredDirectChat: Codable {
@@ -29,6 +30,13 @@ final class PinkieDirectChat {
     private(set) var messages: [DirectChatMessage] = []
     private(set) var streamingText: String?
     private(set) var sending = false
+    // The composer can leave the hierarchy while switching between phone and computer.
+    var draft = ""
+    var canRetry: Bool {
+        guard let last = self.messages.last else { return false }
+        return !self.sending && last.role == "user" && last.shared != true && last.failed == true
+    }
+
     private(set) var error: String?
     private(set) var lastEnding: DirectRunEnding?
 
@@ -81,6 +89,7 @@ final class PinkieDirectChat {
         self.activeTask?.cancel()
         self.activeTask = nil
         self.owner = clean
+        self.draft = ""
         let stored = self.loadStored()
         let kept = (stored?.username == clean ? stored?.messages : nil) ?? []
         if let stored, stored.username != clean {
@@ -89,7 +98,7 @@ final class PinkieDirectChat {
         self.messages = kept
         self.streamingText = nil
         self.sending = false
-        self.error = nil
+        self.error = self.canRetry ? "上次回复中断了，确认后可重试。" : nil
     }
 
     /// Sends `rawText` to the official phone model and streams the reply into observed state.
@@ -103,7 +112,20 @@ final class PinkieDirectChat {
             text: shared ? "总结分享的内容" : text,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared)
         self.messages.append(userMessage)
-        let history = Array(self.messages.filter { $0.shared != true }.suffix(Self.maxHistoryTurns))
+        return self.start(text, timetable: timetable, shared: shared)
+    }
+
+    @discardableResult
+    func retry(timetable: Timetable) -> Bool {
+        guard self.canRetry, let last = self.messages.last else { return false }
+        self.messages[self.messages.count - 1].failed = nil
+        return self.start(last.text, timetable: timetable, shared: false)
+    }
+
+    private func start(_ text: String, timetable: Timetable, shared: Bool) -> Bool {
+        let history = self.messages.reversed().lazy
+            .filter { $0.shared != true && $0.failed != true }
+            .prefix(Self.maxHistoryTurns).reversed()
         self.streamingText = nil
         self.sending = true
         self.error = nil
@@ -155,7 +177,6 @@ final class PinkieDirectChat {
                     self.sending = false
                     self.error = nil
                     self.recordEnding("final")
-                    self.persist()
                 } else {
                     self.streamingText = nil
                     self.sending = false
@@ -171,7 +192,6 @@ final class PinkieDirectChat {
                         role: "assistant",
                         text: kept,
                         timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared))
-                    self.persist()
                 }
                 self.streamingText = nil
                 self.sending = false
@@ -190,14 +210,35 @@ final class PinkieDirectChat {
                 self.error = "暂时没有收到回复，请重试。"
                 self.recordEnding("error")
             }
+            if self.error != nil, !shared, !self.messages.isEmpty {
+                self.messages[self.messages.count - 1].failed = true
+            }
             self.activeTask = nil
+            self.persist()
         }
         return true
     }
 
     /// Stops an in-flight streaming reply, keeping any text already received.
     func stop() {
+        guard self.sending else { return }
+        // A transport might not observe cancellation until it reads another byte.
+        // Release the composer now and fence out any late chunks from that request.
+        self.generation += 1
         self.activeTask?.cancel()
+        self.activeTask = nil
+        let kept = (self.streamingText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !kept.isEmpty {
+            let shared = self.messages.last?.shared
+            self.messages.append(DirectChatMessage(
+                id: UUID().uuidString, role: "assistant", text: kept,
+                timestampMs: Int64(Date().timeIntervalSince1970 * 1000), shared: shared))
+        }
+        self.streamingText = nil
+        self.sending = false
+        self.error = nil
+        self.recordEnding("aborted")
+        self.persist()
     }
 
     /// Starts a fresh conversation on this phone for the same signed-in account.
@@ -206,6 +247,7 @@ final class PinkieDirectChat {
         self.activeTask?.cancel()
         self.activeTask = nil
         self.messages = []
+        self.draft = ""
         self.streamingText = nil
         self.sending = false
         self.error = nil
@@ -220,6 +262,7 @@ final class PinkieDirectChat {
         self.activeTask = nil
         self.owner = nil
         self.messages = []
+        self.draft = ""
         self.streamingText = nil
         self.sending = false
         self.error = nil
@@ -241,7 +284,12 @@ final class PinkieDirectChat {
         guard let owner else { return }
         let dir = self.file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(StoredDirectChat(username: owner, messages: self.messages)) {
+        // An interrupted send is recoverable only by an explicit tap. Never persist shared text.
+        var saved = self.messages
+        if self.sending, let last = saved.last, last.role == "user", last.shared != true {
+            saved[saved.count - 1].failed = true
+        }
+        if let data = try? JSONEncoder().encode(StoredDirectChat(username: owner, messages: saved)) {
             try? data.write(to: self.file, options: .atomic)
         }
     }

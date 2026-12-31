@@ -164,6 +164,7 @@ data class PinkieMembership(
   @Serializable(with = PaymentMethods::class) val payment: List<PinkiePaymentMethod> = emptyList(),
   @SerialName("gift_id") val giftId: String? = null,
   @SerialName("redeemed_kind") val redeemedKind: String? = null,
+  @SerialName("support_available") val supportAvailable: Boolean = false,
 )
 
 @Serializable
@@ -296,12 +297,14 @@ class PinkieAccountApi(
     val wait: Int = 60,
   )
 
-  /** Whether accounts can be made right now; no answer counts as closed. */
-  suspend fun signupOpen(): Boolean =
+  /** Only an explicit answer opens or closes registration. An unknown state can be retried. */
+  suspend fun signupOpen(): Boolean? =
     try {
-      call("/pinkie/v1/signup").body.flag("open") == true
+      val reply = call("/pinkie/v1/signup")
+      val open = reply.body?.get("open") as? JsonPrimitive
+      if (reply.status in 200..299 && open != null && !open.isString) open.booleanOrNull else null
     } catch (_: PinkieException) {
-      false
+      null
     }
 
   /** Mails a sign-up code; returns the seconds to wait before another can be asked for. */
@@ -362,7 +365,19 @@ class PinkieAccountApi(
     return call("/pinkie/v1/events", query = "after" to after.toString(), headers = session.link()).requireOk<Events>().events
   }
 
-  suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link()).requireOk()
+  suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link() + ("X-Pinkie-Summary" to "1")).requireOk()
+
+  @Serializable
+  private data class Support(
+    val enabled: Boolean,
+    @Serializable(with = PaymentMethods::class) val methods: List<PinkiePaymentMethod> = emptyList(),
+  )
+
+  /** Public QR images are fetched only when the support card is opened. */
+  suspend fun support(): List<PinkiePaymentMethod> {
+    val support = call("/pinkie/v1/support").requireOk<Support>()
+    return if (support.enabled) support.methods else emptyList()
+  }
 
   private suspend fun giftRequest(
     session: PinkieSession,
@@ -544,17 +559,14 @@ class PinkieAccountApi(
         .build()
     val httpCall = streamClient.newCall(request)
     return withContext(Dispatchers.IO) {
-      var cancelledByCaller = false
-      val hook =
-        coroutineContext[Job]?.invokeOnCompletion { cause ->
-          if (cause != null) {
-            cancelledByCaller = true
-            httpCall.cancel()
-          }
-        }
+      // A completion handler on the blocking coroutine itself cannot run until readUtf8Line
+      // returns. A child with no work is cancelled immediately, closing the socket on Stop.
+      val hook = Job(coroutineContext[Job])
+      hook.invokeOnCompletion { cause -> if (cause != null) httpCall.cancel() }
       val answer = StringBuilder()
       try {
         httpCall.execute().use { response ->
+          if (response.code == 413) throw PinkieException("发送内容过长，请缩短消息或开启新对话。")
           if (!response.isSuccessful) {
             val raw = runCatching { response.body.string() }.getOrNull()
             val body = raw?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
@@ -600,13 +612,13 @@ class PinkieAccountApi(
       } catch (err: PinkieException) {
         throw err
       } catch (_: IOException) {
-        if (cancelledByCaller || !coroutineContext.isActive) throw CancellationException()
+        if (!coroutineContext.isActive) throw CancellationException()
         // What already arrived is kept, unless it was in the middle of writing something down.
         if (halfNoted(answer)) throw PinkieException("回复中断，没记上。")
         if (answer.isNotEmpty()) return@withContext StreamOutcome.Ok(answer.toString())
         StreamOutcome.NetworkDrop(PinkieException("连不上官方服务，请检查网络后再试。"))
       } finally {
-        hook?.dispose()
+        hook.complete()
       }
     }
   }

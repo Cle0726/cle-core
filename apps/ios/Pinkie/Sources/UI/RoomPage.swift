@@ -1,11 +1,18 @@
 import SwiftUI
 
+func shouldReturnFromRoom(base: CGFloat, predicted: CGFloat, sign: CGFloat, width: CGFloat) -> Bool {
+    base + predicted * sign > max(1, width) * 0.45
+}
+
 /// A side chat is a page over the main one: it comes in from the right and leaves under the finger.
 /// A pull can be caught again while the page is still on its way. `room` is nil on the main chat.
 struct RoomPage<Content: View>: View {
     let room: String?
     let onBack: () -> Void
+    var bothEdges = false
+    var allowPull = true
     @ViewBuilder let content: Content
+    @State private var direction: CGFloat = 1
     /// How far the page is off to the right, in points.
     @State private var away: CGFloat = 0
     @State private var width: CGFloat = 1
@@ -17,17 +24,13 @@ struct RoomPage<Content: View>: View {
     var body: some View {
         // Nothing is drawn under a pulled page: the wallpaper of the home screen is already there.
         ZStack {
-            self.content.offset(x: self.away)
+            self.content.offset(x: self.away * self.direction)
         }
         .overlay(alignment: .leading) {
-            if self.room != nil {
-                Color.clear
-                    .frame(width: 28)
-                    .contentShape(.rect)
-                    .padding(.vertical, 90)
-                    .gesture(self.pull)
-                    .accessibilityHidden(true)
-            }
+            if self.room != nil && self.allowPull { self.edge(1) }
+        }
+        .overlay(alignment: .trailing) {
+            if self.room != nil && self.allowPull && self.bothEdges { self.edge(-1) }
         }
         .onGeometryChange(for: CGFloat.self) { max($0.size.width, 1) } action: { self.width = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: self.passed)
@@ -46,17 +49,30 @@ struct RoomPage<Content: View>: View {
         }
     }
 
-    private var pull: some Gesture {
+    private func edge(_ sign: CGFloat) -> some View {
+        Color.clear
+            .frame(width: 24)
+            .contentShape(.rect)
+            .padding(.vertical, 90)
+            .gesture(self.pull(sign))
+            .accessibilityHidden(true)
+    }
+
+    private func pull(_ sign: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
                 let base = self.caught ?? self.away
-                if self.caught == nil { self.caught = base }
-                self.away = min(self.width, max(0, base + value.translation.width))
+                if self.caught == nil {
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    self.direction = sign
+                    self.caught = base
+                }
+                self.away = min(self.width, max(0, base + value.translation.width * sign))
             }
             .onEnded { value in
-                let base = self.caught ?? 0
+                guard let base = self.caught else { return }
                 self.caught = nil
-                if base + value.predictedEndTranslation.width > self.width * 0.45 {
+                if shouldReturnFromRoom(base: base, predicted: value.predictedEndTranslation.width, sign: sign, width: self.width) {
                     self.passed += 1
                     if self.still {
                         self.onBack()

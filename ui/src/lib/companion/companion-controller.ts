@@ -1277,12 +1277,19 @@ export function createCompanionController(
     }
   };
 
+  const isWindowsWebView = (): boolean =>
+    root.dataset.pinkiePlatform === "windows" ||
+    typeof (win as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !== "undefined";
+
   const preload = (): void => {
     const m = currentMode();
     if (preloadedModes.has(m)) {
       return;
     }
     preloadedModes.add(m);
+    if (isWindowsWebView()) {
+      return;
+    }
     if (typeof Image === "function") {
       for (const s of COMPANION_STATES) {
         const img = new Image();
@@ -1436,16 +1443,40 @@ export function createCompanionController(
     let ctx: CanvasRenderingContext2D | null = null;
     let parts: BurstParticle[] = [];
     let raf = 0;
+    let safetyTimer: ReturnType<typeof win.setTimeout> | null = null;
     let resizeBound = false;
 
     const fit = (): void => {
       if (!canvas || !ctx) {
         return;
       }
-      const d = canvasRatio(2);
+      const d = canvasRatio(isWindowsWebView() ? 1 : 2);
       canvas.width = win.innerWidth * d;
       canvas.height = win.innerHeight * d;
       ctx.setTransform(d, 0, 0, d, 0, 0);
+    };
+
+    const releaseCanvas = (): void => {
+      if (raf) {
+        win.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (safetyTimer !== null) {
+        win.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      parts = [];
+      if (resizeBound) {
+        resizeBound = false;
+        win.removeEventListener("resize", fit);
+      }
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas.remove();
+        canvas = null;
+      }
+      ctx = null;
     };
 
     const ensure = (): boolean => {
@@ -1463,7 +1494,7 @@ export function createCompanionController(
       fit();
       if (!resizeBound) {
         resizeBound = true;
-        addListener(win, "resize", fit, { passive: true });
+        win.addEventListener("resize", fit, { passive: true });
       }
       return true;
     };
@@ -1552,8 +1583,7 @@ export function createCompanionController(
       if (parts.length > 0) {
         raf = win.requestAnimationFrame(tick);
       } else {
-        raf = 0;
-        ctx.clearRect(0, 0, win.innerWidth, win.innerHeight);
+        releaseCanvas();
       }
     };
 
@@ -1589,20 +1619,17 @@ export function createCompanionController(
           ph: randomFn() * 6,
         });
       }
+      if (safetyTimer !== null) {
+        win.clearTimeout(safetyTimer);
+      }
+      safetyTimer = win.setTimeout(releaseCanvas, 4_000);
       if (!raf) {
         raf = win.requestAnimationFrame(tick);
       }
     };
 
     const destroyFx = (): void => {
-      if (raf) {
-        win.cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      parts = [];
-      canvas?.remove();
-      canvas = null;
-      ctx = null;
+      releaseCanvas();
     };
 
     return { spawn, destroy: destroyFx };
@@ -1621,6 +1648,7 @@ export function createCompanionController(
     let canvas: HTMLCanvasElement | null = null;
     let ctx: CanvasRenderingContext2D | null = null;
     let raf = 0;
+    let timer: ReturnType<typeof win.setTimeout> | 0 = 0;
     let last = 0;
     let flow = 1;
     let w = 0;
@@ -1768,9 +1796,10 @@ export function createCompanionController(
         currentAmbientMode === "thinking" ||
         currentAmbientMode === "unrestricted";
       const pick = options.tuning?.get?.("render.pixelRatio", "standard") ?? "standard";
+      const isWindows = isWindowsWebView();
       const d =
         pick === "standard"
-          ? soft
+          ? soft || isWindows
             ? 1
             : Math.min(1.5, win.devicePixelRatio || 1)
           : canvasRatio(1.5);
@@ -1789,17 +1818,29 @@ export function createCompanionController(
       bakeLayer(d);
     };
 
+    const scheduleNext = (delayMs: number): void => {
+      if (destroyed || !canvas || !ctx || raf || timer) {
+        return;
+      }
+      timer = win.setTimeout(
+        () => {
+          timer = 0;
+          if (!destroyed && canvas && ctx && !raf) {
+            raf = win.requestAnimationFrame(draw);
+          }
+        },
+        Math.max(1, Math.round(delayMs)),
+      );
+    };
+
     const draw = (now: number): void => {
+      raf = 0;
       if (destroyed || !canvas || !ctx) {
-        raf = 0;
         return;
       }
-      raf = win.requestAnimationFrame(draw);
+      const fps = Math.max(1, Math.min(12, tuned("effects.ambientFps", 12)));
       if (!canvas.width || !canvas.height) {
-        return;
-      }
-      const fps = tuned("effects.ambientFps", 30);
-      if (fps === 30 ? now - last < 33 : now - last < 1000 / fps - 1) {
+        scheduleNext(250);
         return;
       }
       const imm = options.immersion;
@@ -1926,12 +1967,18 @@ export function createCompanionController(
         }
       }
       ctx.globalAlpha = 1;
+      const interval = 1000 / fps;
+      scheduleNext(interval - Math.max(0, perfNowFn() - now));
     };
 
     const stop = (): void => {
       if (raf) {
         win.cancelAnimationFrame(raf);
         raf = 0;
+      }
+      if (timer) {
+        win.clearTimeout(timer);
+        timer = 0;
       }
     };
 
@@ -1956,6 +2003,13 @@ export function createCompanionController(
       if (!want) {
         stop();
         canvas?.classList.remove("is-on");
+        if (canvas && (canvas.width || canvas.height)) {
+          canvas.width = 0;
+          canvas.height = 0;
+          currentAmbientMode = "";
+        }
+        layer = null;
+        sprites.clear();
         return;
       }
       // 没人在看（窗口在后台、很久没动）：停在当前这一帧，不消失；回来就接着动
@@ -1990,7 +2044,7 @@ export function createCompanionController(
         resize();
       }
       canvas.classList.add("is-on");
-      if (!raf) {
+      if (!raf && !timer) {
         last = perfNowFn();
         raf = win.requestAnimationFrame(draw);
       }
@@ -2020,7 +2074,7 @@ export function createCompanionController(
     return {
       sync,
       stop,
-      isRunning: () => raf !== 0,
+      isRunning: () => raf !== 0 || timer !== 0,
       onTuningChange,
       hide: () => {
         stop();

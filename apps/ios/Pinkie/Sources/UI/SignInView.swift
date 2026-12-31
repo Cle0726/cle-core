@@ -18,7 +18,8 @@ struct SignInView: View {
     @SceneStorage("pinkie.signin.resendAt") private var resendAt = 0.0
     @State private var password = ""
     @State private var newPassword = ""
-    @State private var open = false
+    @State private var signupOpen: Bool?
+    @State private var checkingSignup = true
     @State private var doing = Doing()
     @State private var resendLeft = 0
     @FocusState private var typing: Target?
@@ -55,7 +56,13 @@ struct SignInView: View {
         .padding(.bottom, 4)
         .frame(maxWidth: 460)
         .frame(maxWidth: .infinity)
-        .task { self.open = await self.model.accounts.signupOpen() }
+        .task(id: self.checkingSignup) {
+            guard self.checkingSignup else { return }
+            let open = await self.model.accounts.signupOpen()
+            guard !Task.isCancelled else { return }
+            self.signupOpen = open
+            self.checkingSignup = false
+        }
         // Signed in: the next time this page shows it starts empty.
         .onDisappear(perform: self.forgetTyped)
     }
@@ -216,7 +223,11 @@ struct SignInView: View {
         HStack(spacing: 12) {
             switch self.step {
             case .signIn:
-                if self.open { self.link("注册") { self.go(.email) } }
+                if self.signupOpen == true {
+                    self.link("注册") { self.go(.email) }
+                } else if self.signupOpen == nil && !self.checkingSignup {
+                    self.link("重查注册状态") { self.checkingSignup = true }
+                }
                 self.link("忘记密码") {
                     if self.email.isEmpty, self.account.contains("@") { self.email = self.account }
                     self.go(.forgot)

@@ -59,3 +59,20 @@ test("six separately timed letters, each i dotted in place, then the gold ribbon
   }
   assert.equal(strokes[12].t + strokes[12].d, 1350);
 });
+
+test("Android and iOS agree on every action, mark, motion and tool alias", () => {
+  const android = "../../android/app/src/main/java/ai/openclaw/app/pinkie";
+  const apple = "../../ios/Pinkie";
+  function collect(text, pattern) {
+    return Object.fromEntries([...text.matchAll(pattern)].map(([, key, ...fields]) =>
+      [key.toLowerCase(), fields.map((field) => field.toLowerCase())]));
+  }
+  const kotlin = collect(read(android + "/ui/InkCue.kt"), /  (\w+)\(InkWave\.(\w+), (\d+), "([\d ]+)"\)/g);
+  const swift = collect(read(apple + "/Sources/UI/InkCue.swift"), /case \.(\w+): \(\.(\w+), (\d+), "([\d ]+)"\)/g);
+  assert.equal(Object.keys(kotlin).length, 31);
+  assert.deepEqual(swift, kotlin);
+  const aliases = collect(read(android.replace("/main/", "/test/") + "/ui/InkCueTest.kt"), /"(\w+)" to InkCue\.(\w+)/g);
+  const appleAliases = collect(read(apple + "/Tests/InkCueTests.swift"), /"(\w+)": \.(\w+)/g);
+  assert.equal(Object.keys(aliases).length, 34);
+  assert.deepEqual(aliases, appleAliases);
+});

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Standalone phone conversation that works with zero computer paired or online.
 struct DirectChatPane: View {
-    let direct: PinkieDirectChat
+    @Bindable var direct: PinkieDirectChat
     let timetable: Timetable
     var member: PinkieMembership?
     var onPlans: (GrowFrom) -> Void = { _ in }
@@ -11,7 +11,6 @@ struct DirectChatPane: View {
 
     @State private var flights = SendFlights()
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var input = ""
     @State private var attachNote: String?
     @State private var touch = RibbonDrag()
     @State private var reading = false
@@ -61,12 +60,21 @@ struct DirectChatPane: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if let shown = self.attachNote ?? self.direct.error, !shown.isEmpty {
-                    Problem(text: shown)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .glass(.capsule)
-                        .arrives(still: self.still)
-                        .onPage(.chat)
+                    HStack {
+                        Problem(text: shown)
+                        if self.attachNote == nil && self.direct.canRetry {
+                            Button {
+                                self.direct.retry(timetable: self.timetable)
+                            } label: {
+                                Text("重试").font(.song(15, .semibold)).frame(minWidth: 44, minHeight: 44)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .glass(.capsule)
+                    .arrives(still: self.still)
+                    .onPage(.chat)
                 }
                 if let member = self.member {
                     UsageNotice(member: member, action: self.onPlans)
@@ -227,8 +235,8 @@ struct DirectChatPane: View {
     }
 
     private var composer: some View {
-        let trimmed = self.input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stopping = self.busy && trimmed.isEmpty
+        let trimmed = self.direct.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stopping = self.busy
         return HStack(alignment: .bottom, spacing: 4) {
             Button {
                 self.attachNote = "发图片或操作电脑文件需先点右上角连接电脑。"
@@ -237,20 +245,20 @@ struct DirectChatPane: View {
             }
             .foregroundStyle(Glass.ink)
             .accessibilityLabel("加图片或文件")
-            TextField("和碧琪聊聊…", text: self.$input, axis: .vertical)
+            TextField("和碧琪聊聊…", text: self.$direct.draft, axis: .vertical)
                 .focused(self.$composing)
                 .lineLimit(1...6)
                 .padding(.vertical, 12)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.field = $0 }
-                .onChange(of: self.input) {
+                .onChange(of: self.direct.draft) {
                     if self.attachNote != nil { self.attachNote = nil }
                 }
             SendButton(stopping: stopping, ready: !self.busy && !trimmed.isEmpty) {
                 if stopping {
                     self.direct.stop()
                 } else {
-                    if !self.still { self.flights.launch(self.input) }
-                    self.send(self.input)
+                    if !self.still { self.flights.launch(self.direct.draft) }
+                    self.send(self.direct.draft)
                 }
             }
         }
@@ -264,7 +272,7 @@ struct DirectChatPane: View {
         guard !clean.isEmpty else { return }
         if self.direct.send(clean, timetable: self.timetable) {
             self.sent += 1
-            self.input = ""
+            self.direct.draft = ""
             self.attachNote = nil
         } else {
             self.flights.cancel()

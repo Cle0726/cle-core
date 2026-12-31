@@ -8,7 +8,9 @@
  * same classes, copy, ARIA and status marks, auto-fold once every step is
  * done (unless the user folded/unfolded it), row reuse by item id with
  * `is-new` on rows added after the first paint, and placement inside the
- * plan's assistant group, before `.pinkie-process`.
+ * plan's assistant group, right after `.pinkie-process` (second-to-last slot,
+ * immediately above live status / final output so long process steps never
+ * push it off the top of the viewport, without floating over the composer).
  *
  * The host pane calls `paint()` after each render, which re-attaches the card
  * when a render replaced its group; there is no observer, timer, CSS or
@@ -322,6 +324,41 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     sig = "";
   };
 
+  const isPlacedIn = (messages: Element, elCard: HTMLElement): boolean => {
+    if (!elCard.isConnected || elCard.parentElement !== messages) {
+      return false;
+    }
+    const process = messages.querySelector(":scope > .pinkie-process");
+    if (process) {
+      return process.nextElementSibling === elCard;
+    }
+    const status = messages.querySelector(":scope > .pinkie-process__status");
+    if (status) {
+      return status.previousElementSibling === elCard;
+    }
+    const last = messages.lastElementChild;
+    return last === elCard || last?.previousElementSibling === elCard;
+  };
+
+  const attachInOrder = (messages: Element, elCard: HTMLElement): void => {
+    const process = messages.querySelector(":scope > .pinkie-process");
+    if (process) {
+      process.after(elCard);
+      return;
+    }
+    const status = messages.querySelector(":scope > .pinkie-process__status");
+    if (status) {
+      status.before(elCard);
+      return;
+    }
+    const last = messages.lastElementChild;
+    if (last && last !== elCard) {
+      last.before(elCard);
+      return;
+    }
+    messages.append(elCard);
+  };
+
   return {
     paint(host, plan, now = Date.now()) {
       if (!plan || !plan.items?.length) {
@@ -330,7 +367,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       }
       const matched = outerAssistantGroup(findPlanAnchor(host, plan));
       const browsing =
-        host instanceof Element && host.querySelector("[data-pinkie-history-latest]");
+        host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
       const target =
         matched ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
@@ -352,7 +389,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       if (
         card?.isConnected &&
         sig === nextSig &&
-        (card.parentElement === messages || userSpokeBetween(host, card, target))
+        (isPlacedIn(messages, card) || userSpokeBetween(host, card, target))
       ) {
         return;
       }
@@ -360,15 +397,10 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       if (sig !== nextSig) {
         update(card, plan);
       }
-      if (card.parentElement !== messages) {
+      if (!isPlacedIn(messages, card)) {
         const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
         const focused = doc.activeElement === head;
-        const process = messages.querySelector(":scope > .pinkie-process");
-        if (process) {
-          process.before(card);
-        } else {
-          messages.prepend(card);
-        }
+        attachInOrder(messages, card);
         // Moving a connected node can drop focus. Do not override another focus owner.
         if (
           focused &&

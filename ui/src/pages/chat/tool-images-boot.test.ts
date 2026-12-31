@@ -233,6 +233,93 @@ describe("tool-images boot", () => {
     expect([...folded.querySelectorAll("img")].map((n) => n.alt)).toEqual(["一.png", "二.png"]);
   });
 
+  it("leaves idle and text-only chats alone and scopes late mounts to the new rows", async () => {
+    const polls: number[] = [];
+    const seen: string[] = [];
+    let notify: ((nodes: Element[], records: MutationRecord[]) => void) | undefined;
+    let disconnected = 0;
+    const domWatch = {
+      poll: (_fn: () => void, ms: number) => {
+        polls.push(ms);
+      },
+      watch: (selector: unknown, handler: typeof notify, options: unknown) => {
+        expect(selector).toBeNull();
+        expect(options).toEqual({ attributes: false, characterData: false });
+        notify = handler;
+        return {
+          disconnect: () => {
+            disconnected++;
+          },
+        };
+      },
+    };
+    boot = startToolImages(
+      makeTarget({
+        Pinkie: { domWatch },
+        __pinkieToolKind: {
+          rowCallId: (element: Element) => {
+            const id = element.parentElement!.id;
+            seen.push(id);
+            return id.replace("r", "c");
+          },
+        },
+      }),
+    );
+    expect(polls).toEqual([1000]);
+    reply = { calls: { c1: { created: true } } };
+    await boot!.bridge.refresh();
+    expect(seen).toEqual([]);
+    expect(notify).toBeUndefined();
+    reply = { calls: { c3: { images: [img("later.png")] } } };
+    await boot!.bridge.refresh();
+    expect(seen).toEqual(["r1", "r2"]);
+    seen.length = 0;
+    await boot!.bridge.refresh();
+    const added = (node: Node) =>
+      notify!([], [{ addedNodes: [node], removedNodes: [] } as unknown as MutationRecord]);
+    added(document.createTextNode("text"));
+    expect(seen).toEqual([]);
+    const box = document.createElement("div");
+    box.className = "pinkie-process";
+    box.innerHTML =
+      '<div class="chat-group tool"><button class="cle-run"></button>' + row("r3", "c3") + "</div>";
+    document.body.append(box);
+    added(box);
+    expect(seen).toEqual(["r3"]);
+    expect(strip("#r3")!.querySelector("img")!.getAttribute("src")).toBe(
+      img("later.png").url + "&preview=1",
+    );
+    expect(strip(".cle-run")).not.toBeNull();
+    added(strip("#r3")!);
+    expect(seen).toEqual(["r3"]);
+    const member = document.createElement("div");
+    member.className = "chat-group tool";
+    member.setAttribute("data-cle-member", "");
+    member.innerHTML = row("r4", "c4");
+    box.append(member);
+    added(member);
+    expect(seen).toEqual(["r3", "r4"]);
+    reply = { calls: { c3: { images: [img("later.png")] }, c4: { images: [img("more.png")] } } };
+    await boot!.bridge.refresh();
+    expect(strip(".cle-run")!.querySelectorAll("img")).toHaveLength(2);
+    member.remove();
+    notify!(
+      [],
+      [
+        {
+          addedNodes: [],
+          removedNodes: [member],
+          previousSibling: box.firstElementChild,
+        } as unknown as MutationRecord,
+      ],
+    );
+    expect(strip(".cle-run")!.querySelectorAll("img")).toHaveLength(1);
+    reply = { calls: {} };
+    await boot!.bridge.refresh();
+    expect(disconnected).toBe(1);
+    expect(strip(".cle-run")).toBeNull();
+  });
+
   it("broadcasts pinkie:tool-trace once per changed trace", async () => {
     reply = { calls: { c1: { created: true, name: "a.md" } } };
     boot = startToolImages(makeTarget());
