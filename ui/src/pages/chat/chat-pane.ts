@@ -1410,9 +1410,12 @@ class ChatPane extends LitElement {
       controller.handleSessionChange(key);
       void controller.refresh();
     }
-    // Pass the chat pane so active plans dock above the composer input and
-    // stay visible regardless of how long the assistant output grows.
-    dom.paint(this, controller.getPlan());
+    // Keep the plan card inside the chat stream (after .pinkie-process, right
+    // before the live status / final output), never floating on the composer layer.
+    const thread = this.querySelector(".chat-thread-inner");
+    if (thread) {
+      dom.paint(thread, controller.getPlan());
+    }
   }
 
   // K6-12d: a process card's typewriter effect (`visibleText`) advances with
