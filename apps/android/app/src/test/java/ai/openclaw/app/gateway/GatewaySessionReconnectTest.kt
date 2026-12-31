@@ -495,6 +495,31 @@ class GatewaySessionReconnectTest {
   }
 
   @Test
+  fun fallbackDoesNotReplaceAnIdenticalHandshakeOrReadySession() =
+    runBlocking {
+      val request = CompletableDeferred<Pair<WebSocket, String>>()
+      val connected = CompletableDeferred<Unit>()
+      val harness = createReconnectHarness(onConnected = { connected.complete(Unit) })
+      val server = startGatewayServer(json = Json { ignoreUnknownKeys = true }) { socket, id, method ->
+        if (method == "connect") request.complete(socket to id)
+      }
+      try {
+        connectNodeSession(harness.session, server.port)
+        val (socket, id) = withTimeout(LIFECYCLE_TEST_TIMEOUT_MS) { request.await() }
+        val original = readField<Any>(harness.session, "desired")
+        connectNodeSession(harness.session, server.port, ensureOnly = true)
+        assertTrue(original === readField<Any>(harness.session, "desired"))
+        socket.send(connectResponseFrame(id))
+        withTimeout(LIFECYCLE_TEST_TIMEOUT_MS) { connected.await() }
+        connectNodeSession(harness.session, server.port, ensureOnly = true)
+        assertTrue(original === readField<Any>(harness.session, "desired"))
+        assertEquals(1, server.requestCount)
+      } finally {
+        shutdownReconnectHarness(harness, server)
+      }
+    }
+
+  @Test
   fun connectToNewGatewayClosesActiveConnectionAndStartsReplacement() =
     runBlocking {
       val json = Json { ignoreUnknownKeys = true }
@@ -903,6 +928,7 @@ class GatewaySessionReconnectTest {
   private suspend fun connectNodeSession(
     session: GatewaySession,
     port: Int,
+    ensureOnly: Boolean = false,
   ) {
     session.connect(
       endpoint =
@@ -936,6 +962,7 @@ class GatewaySessionReconnectTest {
             ),
         ),
       tls = null,
+      ensureOnly = ensureOnly,
     )
   }
 

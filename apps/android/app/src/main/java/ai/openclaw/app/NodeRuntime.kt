@@ -2497,10 +2497,9 @@ class NodeRuntime private constructor(
         connectionManager.buildNodeConnectOptions(),
         tls,
       )
-      if (reconnect && operatorAuth != null) {
-        operatorSession.reconnect()
-      }
-      if (reconnect) {
+      // connect already replaces the socket and wakes the loop; don't close its new handshake.
+      if (reconnect && !endpoint.isLinked) {
+        if (operatorAuth != null) operatorSession.reconnect()
         nodeSession.reconnect()
       }
     }
@@ -2779,7 +2778,7 @@ class NodeRuntime private constructor(
           auth = auth,
           storedOperatorToken = storedOperatorEntry?.token,
         ) ?: return@runGatewayConnectOperation
-      updateStatus {
+      if (!endpoint.isLinked) updateStatus {
         operatorStatusText = "Connecting…"
         operatorConnectionProblem = null
       }
@@ -2796,6 +2795,7 @@ class NodeRuntime private constructor(
             ),
         ),
         connectionManager.resolveTlsParams(endpoint),
+        ensureOnly = endpoint.isLinked,
       )
     }
   }
