@@ -128,6 +128,10 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     nodes: new Map<string, { node: HTMLElement; sig: string }>(),
     files: [] as PendingFile[],
     dragDepth: 0,
+    bannerSig: "",
+    dockTopSig: "",
+    dockLeftSig: "",
+    dockRightSig: "",
   };
   let fileSeq = 0;
 
@@ -426,6 +430,10 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     state.stick = true;
     state.dragDepth = 0;
     state.nodes.clear();
+    state.bannerSig = "";
+    state.dockTopSig = "";
+    state.dockLeftSig = "";
+    state.dockRightSig = "";
     paintFiles();
     return stage;
   }
@@ -438,6 +446,10 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     stage?.remove();
     stage = null;
     state.nodes.clear();
+    state.bannerSig = "";
+    state.dockTopSig = "";
+    state.dockLeftSig = "";
+    state.dockRightSig = "";
     if (ownsRoot) {
       ownsRoot = false;
       root.removeAttribute("data-pk-engine");
@@ -617,6 +629,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     const current = summary();
     const seen = new Set<string>();
     let prev: HTMLElement | null = null;
+    let changed = false;
     for (const item of current?.items || []) {
       seen.add(item.id);
       const sig = sigOf(item, state);
@@ -627,10 +640,12 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
         entry?.node.replaceWith(node);
         entry = { node, sig };
         state.nodes.set(item.id, entry);
+        changed = true;
       }
       const want: ChildNode | null = prev ? prev.nextSibling : feed.firstChild;
       if (entry.node !== want) {
         feed.insertBefore(entry.node, want);
+        changed = true;
       }
       prev = entry.node;
     }
@@ -638,9 +653,10 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
       if (!seen.has(id)) {
         entry.node.remove();
         state.nodes.delete(id);
+        changed = true;
       }
     }
-    if (state.stick) {
+    if (state.stick && changed) {
       const scroll = q(".pk-eng-scroll");
       if (scroll) {
         scroll.scrollTop = scroll.scrollHeight;
@@ -668,6 +684,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     if (!banner) {
       return;
     }
+    state.bannerSig = "";
     let card = banner.querySelector<HTMLElement>(":scope > .pk-eng-card--setup[data-engine]");
     if (card?.dataset.engine !== engine) {
       card = h(
@@ -690,6 +707,23 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     const row = store.engineRow(p.engine);
     const catalog = store.catalog;
     const current = summary();
+    const bannerSig = JSON.stringify([
+      Boolean(store.enabling),
+      catalog ? [Boolean(catalog.enabled), Boolean(catalog.running), catalog.source ?? ""] : null,
+      p.engine ?? "",
+      store.nameOf(p.engine),
+      p.model ?? "",
+      p.model ? store.modelLabel(p.model) : "",
+      Boolean(p.task),
+      p.parentKey ?? "",
+      Boolean(state.sendError),
+      row ? [setUp(row), row.quota?.state ?? "", row.quota?.resetAt ?? ""] : null,
+      Boolean(current?.items?.length),
+    ]);
+    if (bannerSig === state.bannerSig) {
+      return;
+    }
+    state.bannerSig = bannerSig;
     banner.replaceChildren();
     if (store.enabling) {
       banner.append(
@@ -735,6 +769,7 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
       !current?.items?.length
     ) {
       paintSetup(String(p.engine));
+      state.bannerSig = bannerSig;
       return;
     }
     if (row?.quota?.state === "out") {
@@ -847,159 +882,204 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     if (!stage) {
       return;
     }
-    const errorLine = q(".pk-eng-send-error")!;
-    errorLine.textContent = state.sendError || "";
-    errorLine.hidden = !state.sendError;
     const current = summary();
     const status = current?.status || "idle";
     const busy = status === "running" || status === "waiting";
-    q(".pk-eng-stop")!.hidden = !busy;
-    q(".pk-eng-mode")!.hidden = !busy;
-    q<HTMLButtonElement>(".pk-eng-send")!.disabled = state.sending;
-    q<HTMLTextAreaElement>("textarea")!.placeholder = busy
-      ? state.mode === "steer"
-        ? "递一句话给它（不打断）"
-        : "接着说（等这一步做完再交给它）"
-      : "要做什么？可拖入或粘贴文件";
+    const topSig = JSON.stringify([state.sendError || "", busy, state.sending, state.mode]);
+    if (topSig !== state.dockTopSig) {
+      state.dockTopSig = topSig;
+      const errorLine = q(".pk-eng-send-error")!;
+      errorLine.textContent = state.sendError || "";
+      errorLine.hidden = !state.sendError;
+      q(".pk-eng-stop")!.hidden = !busy;
+      q(".pk-eng-mode")!.hidden = !busy;
+      q<HTMLButtonElement>(".pk-eng-send")!.disabled = state.sending;
+      q<HTMLTextAreaElement>("textarea")!.placeholder = busy
+        ? state.mode === "steer"
+          ? "递一句话给它（不打断）"
+          : "接着说（等这一步做完再交给它）"
+        : "要做什么？可拖入或粘贴文件";
+    }
     const left = q(".pk-eng-controls__left")!;
     const right = q(".pk-eng-controls__right")!;
     const p = pref();
-    // Keep the chooser's actual anchor connected across polls. The menu and
-    // its asynchronous catalog/model submenus are fenced to this node and
-    // session; replacing it would close the chooser or reject a valid click.
-    const existingEngineBtn = left.querySelector<HTMLButtonElement>(
-      ":scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan):not(.pk-eng-chip--effort)",
-    );
-    const engineBtn = existingEngineBtn ?? h("button", "pk-eng-chip");
-    engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
-    if (!existingEngineBtn) {
-      engineBtn.addEventListener("click", () =>
-        menu.isOpen() ? menu.close() : void menu.open(engineBtn),
-      );
-    }
     const reasoning = store.reasoningFor(p.engine, p.model);
-    const effortBtn = reasoning
-      ? (() => {
-          const val = store.currentReasoningValue(p.engine, p.model);
-          const opt = reasoning.options.find((o) => o.id === val);
-          const btn = h(
+    const effortVal = reasoning ? store.currentReasoningValue(p.engine, p.model) : "";
+    const effortOptLabel = reasoning
+      ? (reasoning.options.find((o) => o.id === effortVal)?.label ?? "")
+      : "";
+    const leftSig = JSON.stringify([
+      p.engine ?? "",
+      store.nameOf(p.engine),
+      p.model ?? "",
+      p.model ? store.modelLabel(p.model) : "",
+      reasoning?.key ?? "",
+      effortVal,
+      effortOptLabel,
+      p.level || "full-access",
+      p.plan === true,
+      Boolean(p.threadId),
+      state.worktree,
+    ]);
+    if (leftSig !== state.dockLeftSig) {
+      state.dockLeftSig = leftSig;
+      // Keep the chooser's actual anchor connected across polls. The menu and
+      // its asynchronous catalog/model submenus are fenced to this node and
+      // session; replacing it would close the chooser or reject a valid click.
+      const existingEngineBtn = left.querySelector<HTMLButtonElement>(
+        ":scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan):not(.pk-eng-chip--effort)",
+      );
+      const engineBtn = existingEngineBtn ?? h("button", "pk-eng-chip");
+      engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
+      if (!existingEngineBtn) {
+        engineBtn.addEventListener("click", () =>
+          menu.isOpen() ? menu.close() : void menu.open(engineBtn),
+        );
+      }
+      const effortBtn = reasoning
+        ? (() => {
+            const btn = h(
+              "button",
+              "pk-eng-chip pk-eng-chip--effort",
+              `<span class="pk-eng-chip__name">思考 · ${esc(reasoningLabel(effortVal, effortOptLabel || undefined))}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`,
+            );
+            btn.dataset.pinkieTooltip = "思考等级：调节模型推理深度";
+            btn.addEventListener("click", () =>
+              menu.isOpen() ? menu.close() : menu.openReasoning(btn),
+            );
+            return btn;
+          })()
+        : null;
+      const levelBtn = h(
+        "button",
+        "pk-eng-chip pk-eng-chip--level",
+        `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || "full-access"])}</span>`,
+      );
+      levelBtn.dataset.pinkieTooltip = "放手程度：引擎动手之前要不要先问你";
+      levelBtn.addEventListener("click", () =>
+        menu.isOpen() ? menu.close() : menu.openLevels(levelBtn),
+      );
+      const planBtn = h(
+        "button",
+        "pk-eng-chip pk-eng-chip--plan",
+        '<span class="pk-eng-chip__name">先出方案</span>',
+      );
+      planBtn.setAttribute("aria-pressed", String(p.plan === true));
+      planBtn.dataset.pinkieTooltip = "打开后它先写方案给你看，你点「照这个方案做」才动手";
+      planBtn.addEventListener("click", () => void store.choose({ plan: pref().plan !== true }));
+      // PLAN 3.5 「每个会话独立工作树」: before a conversation is open it can be
+      // started in a fresh git worktree, leaving the current folder alone.
+      const treeBtn = p.threadId
+        ? null
+        : h(
             "button",
-            "pk-eng-chip pk-eng-chip--effort",
-            `<span class="pk-eng-chip__name">思考 · ${esc(reasoningLabel(val, opt?.label))}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`,
+            "pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree",
+            '<span class="pk-eng-chip__name">新工作树</span>',
           );
-          btn.dataset.pinkieTooltip = "思考等级：调节模型推理深度";
-          btn.addEventListener("click", () =>
-            menu.isOpen() ? menu.close() : menu.openReasoning(btn),
-          );
-          return btn;
-        })()
-      : null;
-    const levelBtn = h(
-      "button",
-      "pk-eng-chip pk-eng-chip--level",
-      `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || "full-access"])}</span>`,
-    );
-    levelBtn.dataset.pinkieTooltip = "放手程度：引擎动手之前要不要先问你";
-    levelBtn.addEventListener("click", () =>
-      menu.isOpen() ? menu.close() : menu.openLevels(levelBtn),
-    );
-    const planBtn = h(
-      "button",
-      "pk-eng-chip pk-eng-chip--plan",
-      '<span class="pk-eng-chip__name">先出方案</span>',
-    );
-    planBtn.setAttribute("aria-pressed", String(p.plan === true));
-    planBtn.dataset.pinkieTooltip = "打开后它先写方案给你看，你点「照这个方案做」才动手";
-    planBtn.addEventListener("click", () => void store.choose({ plan: p.plan !== true }));
-    // PLAN 3.5 「每个会话独立工作树」: before a conversation is open it can be
-    // started in a fresh git worktree, leaving the current folder alone.
-    const treeBtn = p.threadId
-      ? null
-      : h(
-          "button",
-          "pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree",
-          '<span class="pk-eng-chip__name">新工作树</span>',
-        );
-    if (treeBtn) {
-      treeBtn.addEventListener("click", () => {
-        state.worktree = !state.worktree;
-        paintDock();
-      });
-      treeBtn.setAttribute("aria-pressed", String(state.worktree));
-      treeBtn.dataset.pinkieTooltip =
-        "打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件";
-    }
-    // Refresh the remaining controls without disconnecting the engine anchor.
-    // Keep focus on the chip that had it (Esc hands it back to the engine chip).
-    const keepFocus = [...left.children].indexOf(doc.activeElement as Element);
-    for (const child of left.querySelectorAll(":scope > *")) {
-      if (child !== engineBtn) {
-        child.remove();
+      if (treeBtn) {
+        treeBtn.addEventListener("click", () => {
+          state.worktree = !state.worktree;
+          paintDock();
+        });
+        treeBtn.setAttribute("aria-pressed", String(state.worktree));
+        treeBtn.dataset.pinkieTooltip =
+          "打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件";
       }
-    }
-    if (engineBtn.parentElement !== left) {
-      left.append(engineBtn);
-    }
-    left.append(...(effortBtn ? [effortBtn] : []), levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
-    if (keepFocus >= 0) {
-      (
-        left.children[Math.min(keepFocus, left.childElementCount - 1)] as HTMLElement | undefined
-      )?.focus?.({ preventScroll: true });
-    }
-    const parts: HTMLElement[] = [];
-    if (current) {
-      const word = STATUS_WORD[status] ?? status;
-      if (word) {
-        parts.push(h("span", `pk-eng-state pk-eng-state--${status}`, `<i></i>${esc(word)}`));
-      }
-      const changes = current.changes || [];
-      const add = changes.reduce((n, c) => n + c.additions, 0);
-      const del = changes.reduce((n, c) => n + c.deletions, 0);
-      // Some engines (Antigravity) report no line counts: then only the file
-      // count, never +0 −0.
-      const counted = changes.some((c) => c.counted !== false);
-      const changesBtn = h(
-        "button",
-        "pk-eng-chip pk-eng-chip--changes",
-        changes.length
-          ? `<span class="pk-eng-chip__name">${changes.length} 个文件</span>${counted ? `<span class="pk-eng-add">+${add}</span><span class="pk-eng-del">−${del}</span>` : ""}`
-          : '<span class="pk-eng-chip__name">改动</span>',
-      );
-      changesBtn.setAttribute("aria-pressed", String(state.diffOpen));
-      changesBtn.addEventListener("click", () => {
-        state.diffOpen = !state.diffOpen;
-        paint();
-        if (state.diffOpen) {
-          void drawer.load(true);
+      // Refresh the remaining controls without disconnecting the engine anchor.
+      // Keep focus on the chip that had it (Esc hands it back to the engine chip).
+      const keepFocus = [...left.children].indexOf(doc.activeElement as Element);
+      for (const child of left.querySelectorAll(":scope > *")) {
+        if (child !== engineBtn) {
+          child.remove();
         }
-      });
-      const more = h(
-        "button",
-        "pk-eng-chip pk-eng-chip--more",
-        '<span class="pk-eng-chip__name">···</span>',
-      );
-      more.setAttribute("aria-label", "更多");
-      more.addEventListener("click", () => moreMenu(more));
-      if (current.context) {
-        const ctx = current.context;
-        const pct = ctx.percent != null ? Math.max(0, Math.min(100, ctx.percent)) : null;
-        const dashOffset = pct != null ? (40.84 * (1 - pct / 100)).toFixed(2) : "28";
-        const tone = pct != null && pct >= 90 ? " pk-eng-chip--ctx-high" : pct != null && pct >= 80 ? " pk-eng-chip--ctx-warn" : "";
-        const label = pct != null ? `${Math.round(pct)}%` : formatTokens(ctx.usedTokens);
-        const ctxBtn = h(
-          "button",
-          `pk-eng-chip pk-eng-chip--ctx${tone}`,
-          `<svg class="pk-eng-ctx__ring" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5" class="pk-eng-ctx__track"/><circle cx="8" cy="8" r="6.5" class="pk-eng-ctx__fill" style="stroke-dashoffset:${dashOffset}"/></svg><span class="pk-eng-chip__name">${esc(label)}</span>`,
-        );
-        ctxBtn.dataset.pinkieTooltip = ctx.maxTokens
-          ? `上下文：${formatTokens(ctx.usedTokens)} / ${formatTokens(ctx.maxTokens)}`
-          : `上下文：${formatTokens(ctx.usedTokens)} tokens`;
-        ctxBtn.addEventListener("click", () => openContextMenu(ctxBtn, ctx));
-        parts.push(ctxBtn);
       }
-      parts.push(changesBtn, more);
+      if (engineBtn.parentElement !== left) {
+        left.append(engineBtn);
+      }
+      left.append(...(effortBtn ? [effortBtn] : []), levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
+      if (keepFocus >= 0) {
+        (
+          left.children[Math.min(keepFocus, left.childElementCount - 1)] as HTMLElement | undefined
+        )?.focus?.({ preventScroll: true });
+      }
     }
-    right.replaceChildren(...parts);
+    const changes = current?.changes || [];
+    const add = changes.reduce((n, c) => n + c.additions, 0);
+    const del = changes.reduce((n, c) => n + c.deletions, 0);
+    const counted = changes.some((c) => c.counted !== false);
+    const ctx = current?.context;
+    const rightSig = JSON.stringify([
+      Boolean(current),
+      status,
+      changes.length,
+      add,
+      del,
+      counted,
+      state.diffOpen,
+      ctx
+        ? [
+            ctx.usedTokens,
+            ctx.maxTokens ?? null,
+            ctx.percent ?? null,
+            ctx.inputTokens ?? null,
+            ctx.outputTokens ?? null,
+            ctx.reasoningTokens ?? null,
+            ctx.cachedInputTokens ?? null,
+          ]
+        : null,
+    ]);
+    if (rightSig !== state.dockRightSig) {
+      state.dockRightSig = rightSig;
+      const parts: HTMLElement[] = [];
+      if (current) {
+        const word = STATUS_WORD[status] ?? status;
+        if (word) {
+          parts.push(h("span", `pk-eng-state pk-eng-state--${status}`, `<i></i>${esc(word)}`));
+        }
+        // Some engines (Antigravity) report no line counts: then only the file
+        // count, never +0 −0.
+        const changesBtn = h(
+          "button",
+          "pk-eng-chip pk-eng-chip--changes",
+          changes.length
+            ? `<span class="pk-eng-chip__name">${changes.length} 个文件</span>${counted ? `<span class="pk-eng-add">+${add}</span><span class="pk-eng-del">−${del}</span>` : ""}`
+            : '<span class="pk-eng-chip__name">改动</span>',
+        );
+        changesBtn.setAttribute("aria-pressed", String(state.diffOpen));
+        changesBtn.addEventListener("click", () => {
+          state.diffOpen = !state.diffOpen;
+          paint();
+          if (state.diffOpen) {
+            void drawer.load(true);
+          }
+        });
+        const more = h(
+          "button",
+          "pk-eng-chip pk-eng-chip--more",
+          '<span class="pk-eng-chip__name">···</span>',
+        );
+        more.setAttribute("aria-label", "更多");
+        more.addEventListener("click", () => moreMenu(more));
+        if (ctx) {
+          const pct = ctx.percent != null ? Math.max(0, Math.min(100, ctx.percent)) : null;
+          const dashOffset = pct != null ? (40.84 * (1 - pct / 100)).toFixed(2) : "28";
+          const tone = pct != null && pct >= 90 ? " pk-eng-chip--ctx-high" : pct != null && pct >= 80 ? " pk-eng-chip--ctx-warn" : "";
+          const label = pct != null ? `${Math.round(pct)}%` : formatTokens(ctx.usedTokens);
+          const ctxBtn = h(
+            "button",
+            `pk-eng-chip pk-eng-chip--ctx${tone}`,
+            `<svg class="pk-eng-ctx__ring" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5" class="pk-eng-ctx__track"/><circle cx="8" cy="8" r="6.5" class="pk-eng-ctx__fill" style="stroke-dashoffset:${dashOffset}"/></svg><span class="pk-eng-chip__name">${esc(label)}</span>`,
+          );
+          ctxBtn.dataset.pinkieTooltip = ctx.maxTokens
+            ? `上下文：${formatTokens(ctx.usedTokens)} / ${formatTokens(ctx.maxTokens)}`
+            : `上下文：${formatTokens(ctx.usedTokens)} tokens`;
+          ctxBtn.addEventListener("click", () => openContextMenu(ctxBtn, ctx));
+          parts.push(ctxBtn);
+        }
+        parts.push(changesBtn, more);
+      }
+      right.replaceChildren(...parts);
+    }
   }
 
   function paint() {

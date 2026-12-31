@@ -257,7 +257,7 @@ html[data-theme-mode="dark"]
 }
 
 /* Windows: the value, live dot and state colours already convey progress. */
-html[data-pinkie-platform="windows"] .laolao-usage--live .laolao-usage__chip,
-html[data-pinkie-platform="windows"] .laolao-usage__chip--runtime[data-state="live"]::before {
+html:is([data-pinkie-platform="windows"], [data-pinkie-platform="macos"]) .laolao-usage--live .laolao-usage__chip,
+html:is([data-pinkie-platform="windows"], [data-pinkie-platform="macos"]) .laolao-usage__chip--runtime[data-state="live"]::before {
   animation: none;
 }

@@ -659,7 +659,7 @@ html[data-cle-live]:where(
 
 /* The signature and elapsed time stay live. Don't repaint the whole label
    behind the animated signature on high-refresh WebView2 displays. */
-html[data-pinkie-platform="windows"]:where(
+html:is([data-pinkie-platform="windows"], [data-pinkie-platform="macos"]):where(
     :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
   )
   .pinkie-process[data-cle-run]

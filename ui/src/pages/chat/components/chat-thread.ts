@@ -800,7 +800,8 @@ export function renderChatThread(input: ChatThreadProps) {
         // settles; appending text cannot require more history to fill the view.
         if (
           displayStream &&
-          threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows"
+          (threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows" ||
+            threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "macos")
         ) {
           return;
         }

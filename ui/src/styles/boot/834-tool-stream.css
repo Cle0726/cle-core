@@ -171,20 +171,20 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
    the owner when deployed; no extra important declarations in the native
    copy. Keep Metre's own surface/color rules in charge. */
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group {
   margin: 2px 0;
   animation: none;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__summary {
   opacity: 0.85;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body {
   margin: 4px 0 2px 15px;
@@ -193,7 +193,7 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
   gap: 1px;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body
   .chat-bubble--tool-shell {
@@ -203,14 +203,14 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
   padding: 0;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body
   .chat-tools-inline {
   margin: 0;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body
   .chat-tool-msg-summary {
@@ -220,14 +220,14 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-stream-footer-
   transition: background 0.15s ease;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body
   .chat-tool-msg-summary:hover {
   background: rgba(217, 80, 141, 0.07);
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    html:not(:has(> head > link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
   )
   .chat-activity-group__body
   .chat-tool-msg-summary__names {
