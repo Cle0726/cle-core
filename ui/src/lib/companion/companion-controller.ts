@@ -1621,6 +1621,7 @@ export function createCompanionController(
     let canvas: HTMLCanvasElement | null = null;
     let ctx: CanvasRenderingContext2D | null = null;
     let raf = 0;
+    let timer: ReturnType<typeof win.setTimeout> | 0 = 0;
     let last = 0;
     let flow = 1;
     let w = 0;
@@ -1789,17 +1790,29 @@ export function createCompanionController(
       bakeLayer(d);
     };
 
+    const scheduleNext = (delayMs: number): void => {
+      if (destroyed || !canvas || !ctx || raf || timer) {
+        return;
+      }
+      timer = win.setTimeout(
+        () => {
+          timer = 0;
+          if (!destroyed && canvas && ctx && !raf) {
+            raf = win.requestAnimationFrame(draw);
+          }
+        },
+        Math.max(1, Math.round(delayMs)),
+      );
+    };
+
     const draw = (now: number): void => {
+      raf = 0;
       if (destroyed || !canvas || !ctx) {
-        raf = 0;
         return;
       }
-      raf = win.requestAnimationFrame(draw);
+      const fps = Math.max(1, Math.min(12, tuned("effects.ambientFps", 12)));
       if (!canvas.width || !canvas.height) {
-        return;
-      }
-      const fps = tuned("effects.ambientFps", 30);
-      if (fps === 30 ? now - last < 33 : now - last < 1000 / fps - 1) {
+        scheduleNext(250);
         return;
       }
       const imm = options.immersion;
@@ -1926,12 +1939,18 @@ export function createCompanionController(
         }
       }
       ctx.globalAlpha = 1;
+      const interval = 1000 / fps;
+      scheduleNext(interval - Math.max(0, perfNowFn() - now));
     };
 
     const stop = (): void => {
       if (raf) {
         win.cancelAnimationFrame(raf);
         raf = 0;
+      }
+      if (timer) {
+        win.clearTimeout(timer);
+        timer = 0;
       }
     };
 
@@ -1990,7 +2009,7 @@ export function createCompanionController(
         resize();
       }
       canvas.classList.add("is-on");
-      if (!raf) {
+      if (!raf && !timer) {
         last = perfNowFn();
         raf = win.requestAnimationFrame(draw);
       }
@@ -2020,7 +2039,7 @@ export function createCompanionController(
     return {
       sync,
       stop,
-      isRunning: () => raf !== 0,
+      isRunning: () => raf !== 0 || timer !== 0,
       onTuningChange,
       hide: () => {
         stop();

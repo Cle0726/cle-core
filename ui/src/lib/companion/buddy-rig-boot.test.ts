@@ -248,11 +248,18 @@ describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
   it("schedules exactly one frame while attending, cancels every frame during rest, and resumes once", async () => {
     let id = 0;
     const frames = new Map<number, FrameRequestCallback>();
+    const timers = new Map<number, { cb: () => void; ms: number }>();
+    let timerId = 0;
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
       frames.set(++id, cb);
       return id;
     });
     vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+    vi.stubGlobal("setTimeout", (cb: () => void, ms = 0) => {
+      timers.set(++timerId, { cb, ms });
+      return timerId;
+    });
+    vi.stubGlobal("clearTimeout", (t: number) => timers.delete(t));
     const api = install(createProxyGl().gl)!.api;
     const rig = api.attach(figure())!;
     await rig.setImage("/buddy/rest.png");
@@ -261,20 +268,69 @@ describe("K6-20 buddy-rig boot (laolao-buddy-rig.js)", () => {
     const next = frames.entries().next().value!;
     frames.delete(next[0]);
     next[1](performance.now() + 3000);
+    // Paced via setTimeout -> single rAF (never synchronously re-queues rAF).
+    expect(frames.size).toBe(0);
+    expect(timers.size).toBe(1);
+    expect(rig.isRunning()).toBe(true);
+    const pendingTimer = timers.entries().next().value!;
+    timers.delete(pendingTimer[0]);
+    pendingTimer[1].cb();
     expect(frames.size).toBe(1);
     host[PINKIE_REST_KEY] = { rest: true };
     window.dispatchEvent(new Event("pinkie:rest-change"));
     expect(frames.size).toBe(0);
+    expect(timers.size).toBe(0);
+    expect(rig.isRunning()).toBe(false);
     rig.impulse("key");
     expect(frames.size).toBe(0);
+    expect(timers.size).toBe(0);
     host[PINKIE_REST_KEY] = { rest: false };
     window.dispatchEvent(new Event("pinkie:rest-change"));
     window.dispatchEvent(new Event("pinkie:rest-change"));
     expect(frames.size).toBe(1);
     rig.destroy();
     expect(frames.size).toBe(0);
+    expect(timers.size).toBe(0);
     window.dispatchEvent(new Event("pinkie:rest-change"));
     expect(frames.size).toBe(0);
+  });
+
+  it("paces BuddyRig at 20fps idle vs <=60fps lively/working and never calls checkVisibility per frame", async () => {
+    let id = 0;
+    let timerId = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    const timers = new Map<number, { cb: () => void; ms: number }>();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(++id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+    vi.stubGlobal("setTimeout", (cb: () => void, ms = 0) => {
+      timers.set(++timerId, { cb, ms });
+      return timerId;
+    });
+    vi.stubGlobal("clearTimeout", (t: number) => timers.delete(t));
+    const el = figure();
+    const checkVis = vi.fn(() => true);
+    Object.defineProperty(el, "checkVisibility", { value: checkVis, configurable: true });
+    const rig = install(createProxyGl().gl)!.api.attach(el)!;
+    await rig.setImage("/buddy/rest.png");
+    const runOne = (ts: number) => {
+      const next = frames.entries().next().value!;
+      frames.delete(next[0]);
+      next[1](ts);
+      const pending = timers.entries().next().value!;
+      timers.delete(pending[0]);
+      return pending[1];
+    };
+    const idleTimer = runOne(performance.now());
+    expect(idleTimer.ms).toBeGreaterThanOrEqual(45);
+    idleTimer.cb();
+    rig.setMood("working");
+    const workingTimer = runOne(performance.now() + 50);
+    expect(workingTimer.ms).toBeLessThanOrEqual(17);
+    expect(checkVis).not.toHaveBeenCalled();
+    rig.destroy();
   });
 
   it("attach returns null under reduced motion or without WebGL", () => {
