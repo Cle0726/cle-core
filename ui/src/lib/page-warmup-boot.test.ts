@@ -178,6 +178,21 @@ describe("installPageWarmup", () => {
     expect(modeAssets).toHaveBeenCalledTimes(5);
   });
 
+  it("warms only the active mode art on Windows WebView2 instead of decoding all five modes", () => {
+    const modeAssets = vi.fn();
+    document.documentElement.dataset.pinkiePlatform = "windows";
+    document.documentElement.setAttribute("data-laolao-mode", "project");
+    try {
+      const { target, flush } = makeTarget({ PinkieMotion: { modeAssets } });
+      warmup = installPageWarmup(target as never);
+      flush();
+      expect(modeAssets.mock.calls.map((c) => c[0])).toEqual(["project"]);
+    } finally {
+      delete document.documentElement.dataset.pinkiePlatform;
+      document.documentElement.removeAttribute("data-laolao-mode");
+    }
+  });
+
   it("falls back to setTimeout(420) when requestIdleCallback is missing", () => {
     const timers: Array<[Listener, number]> = [];
     const { target } = makeTarget({
