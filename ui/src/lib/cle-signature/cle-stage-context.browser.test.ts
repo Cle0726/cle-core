@@ -119,3 +119,102 @@ it("coalesces command label updates without reading layout and re-arms after ani
     group.remove();
   }
 });
+
+it("clears data-bump when an active command run folds into the single-line summary", () => {
+  const root = document.createElement("div");
+  root.className = "chat-thread-inner";
+  root.innerHTML =
+    '<div class="chat-group chat-group--process"><details class="pinkie-process" open data-live="1"><summary class="pinkie-process__summary"></summary><div class="pinkie-process__rows"></div></details></div>';
+  document.body.append(root);
+  const rows = root.querySelector(".pinkie-process__rows")!;
+  const controller = startCleStage(
+    {
+      document,
+      location: window.location,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    { loadThree: async () => null },
+  )!;
+  try {
+    controller.handleGatewayEvent({
+      event: "agent",
+      payload: { stream: "lifecycle", data: { phase: "start" } },
+    });
+    for (let i = 0; i < 2; i++) {
+      rows.insertAdjacentHTML(
+        "beforeend",
+        `<div class="chat-group tool" data-message-id="tool:fixture:run-${i}"><button class="chat-tool-msg-summary" data-tool-kind="exec">pwd</button></div>`,
+      );
+      controller.scan();
+    }
+    const button = rows.querySelector(".cle-run")!;
+    expect(button.hasAttribute("data-bump")).toBe(true);
+    controller.handleGatewayEvent({
+      event: "agent",
+      payload: {
+        stream: "tool",
+        data: { phase: "start", name: "exec", toolCallId: "run-1", args: { command: "pwd" } },
+      },
+    });
+    controller.scan();
+    expect(button.hasAttribute("data-current-step")).toBe(true);
+    expect(button.hasAttribute("data-bump")).toBe(false);
+  } finally {
+    controller.dispose();
+    root.remove();
+  }
+});
+
+it.each(["main", "learning", "thinking", "project", "unrestricted", "metre"])(
+  "shows the purpose, elapsed time, details and a persistent failure in %s",
+  (mode) => {
+    const root = document.createElement("div");
+    root.className = "chat-thread-inner";
+    root.innerHTML =
+      '<div class="chat-group chat-group--process"><details class="pinkie-process" open data-live="1"><summary class="pinkie-process__summary"></summary><div class="pinkie-process__rows"><div class="chat-group tool" data-message-id="tool:fixture:inspect"><button class="chat-tool-msg-summary">执行命令</button></div></div></details></div>';
+    document.body.append(root);
+    const sessionKey = "agent:" + mode + ":intent";
+    const saved = location.pathname + location.search;
+    history.replaceState(null, "", "/chat?session=" + sessionKey);
+    const controller = startCleStage(
+      {
+        document,
+        location: window.location,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      { loadThree: async () => null },
+    )!;
+    const summary = root.querySelector("summary")!;
+    const event = (stream: string, data: Record<string, unknown>) => {
+      controller.handleGatewayEvent({ event: "agent", payload: { stream, sessionKey, data } });
+      controller.scan();
+    };
+    try {
+      event("lifecycle", { phase: "start" });
+      event("tool", {
+        phase: "start",
+        name: "plugin_inspect",
+        toolCallId: "inspect",
+        args: { command: "python3 check.py", pinkieStatus: "正在核对安装包。" },
+      });
+      expect(summary.querySelector("b")?.textContent).toBe("正在核对安装包");
+      expect(summary.textContent).not.toContain("python3");
+      expect(summary.getAttribute("aria-expanded")).toBe("false");
+      summary.click();
+      expect(summary.getAttribute("aria-expanded")).toBe("true");
+      expect(root.querySelector(".cle-args")?.textContent).toBe("python3 check.py");
+      summary.click();
+      event("tool", { phase: "result", toolCallId: "inspect", isError: true });
+      event("lifecycle", { phase: "end" });
+      expect(root.querySelector(".cle-run")?.textContent).toContain("1 步未成功");
+      expect(root.querySelector(".cle-run")?.hasAttribute("data-current-step")).toBe(false);
+      expect(summary.hasAttribute("aria-expanded")).toBe(false);
+    } finally {
+      controller.dispose();
+      root.remove();
+      history.replaceState(null, "", saved);
+    }
+  },
+);
