@@ -329,13 +329,9 @@ function updateTextareaOverflow(el: HTMLTextAreaElement) {
   el.style.overflowY = el.scrollHeight > el.clientHeight ? "auto" : "hidden";
 }
 
-// What each textarea was last measured for. A repaint that changes none of it
-// must not measure again: measuring forces a layout of the whole page, and the
-// chat repaints many times a second while a reply streams in.
-const composerTextareaMeasured = new WeakMap<
-  HTMLTextAreaElement,
-  { key: string; height: string }
->();
+// An unchanged draft must not force a page layout on every streaming repaint.
+type TextareaMeasure = { key: string; height: string };
+const composerTextareaMeasured = new WeakMap<HTMLTextAreaElement, TextareaMeasure>();
 
 // A late web font changes line height without changing anything below.
 let composerFontEpoch = 0;
@@ -353,7 +349,11 @@ function textareaMeasureKey(el: HTMLTextAreaElement) {
     el.dir,
     composerFontEpoch,
     page.body?.className ?? "",
-    ...Array.from(page.documentElement.attributes, (attr) => `${attr.name}=${attr.value}`),
+    // Transition intent and stage lighting do not resize the composer.
+    // Keep the applied mode, theme, and other layout inputs in the key.
+    ...Array.from(page.documentElement.attributes)
+      .filter(({ name }) => name !== "data-laolao-mode-pending" && name !== "data-cle-live")
+      .map(({ name, value }) => `${name}=${value}`),
   ].join("\u0000");
 }
 
