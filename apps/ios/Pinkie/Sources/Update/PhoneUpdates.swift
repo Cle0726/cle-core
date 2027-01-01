@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import UserNotifications
 
-/// A newer release for this phone. The app cannot install it: the package is unsigned, and the user signs
-/// and installs it themselves, so all the app does is say so and open the release page.
+/// A newer release for this phone. The app cannot install it: iOS forbids self-updating an unsigned IPA,
+/// so the app opens the official iOS update page (direct mirror + SideStore / AltStore source).
 struct PhoneRelease: Equatable, Sendable, Identifiable {
     var id: String { self.version }
     let version: String
@@ -65,23 +65,31 @@ struct UpdateRoute: Equatable, Sendable {
 
 struct UpdateRoutes: Sendable {
     static let releases = "https://github.com/Cle0726/super-pinkie/releases"
+    static let officialDownloadPage = "https://cle0726.cv/ios/"
+    static let altStoreSource = "https://cle0726.cv/altstore-source.json"
     static let accelerators = ["https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/"]
 
     let routes: [UpdateRoute]
     /// The only places a redirect may lead.
     let hosts: Set<String>
     var plainHost: String?
+    var downloadPageBase: String?
 
     /// `override` points a test build at a local stand-in.
     static func from(_ override: String? = nil) -> UpdateRoutes {
         if let override, let url = URL(string: override), let host = url.host() {
-            return UpdateRoutes(routes: [UpdateRoute(base: override)], hosts: [host], plainHost: url.scheme == "http" ? host : nil)
+            return UpdateRoutes(
+                routes: [UpdateRoute(base: override)],
+                hosts: [host],
+                plainHost: url.scheme == "http" ? host : nil,
+                downloadPageBase: nil)
         }
         let hosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
             + self.accelerators.compactMap { URL(string: $0)?.host() }
         return UpdateRoutes(
             routes: [UpdateRoute(base: self.releases)] + self.accelerators.map { UpdateRoute(prefix: $0, base: self.releases) },
-            hosts: Set(hosts))
+            hosts: Set(hosts),
+            downloadPageBase: Self.officialDownloadPage)
     }
 
     func allows(_ url: URL) -> Bool {
@@ -91,7 +99,10 @@ struct UpdateRoutes: Sendable {
 
     /// The page to open, built here and never taken from the manifest.
     func page(_ version: String) -> URL {
-        URL(string: "\(self.routes[0].base)/tag/v\(version)") ?? URL(string: Self.releases)!
+        if let base = self.downloadPageBase, let url = URL(string: "\(base)?v=\(version)") {
+            return url
+        }
+        return URL(string: "\(self.routes[0].base)/tag/v\(version)") ?? URL(string: Self.releases)!
     }
 }
 
