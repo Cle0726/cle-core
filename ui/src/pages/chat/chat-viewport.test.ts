@@ -337,6 +337,30 @@ describe("createChatViewport scroll anchors", () => {
     expect(h.thread.scrollTop).toBe(450);
   });
 
+  it("distinguishes an upward clamp during a tool fold from a reader scrolling up", () => {
+    const state = {
+      chatUserNearBottom: true,
+      chatRunId: "live",
+      chatToolMessages: [{}],
+      chatIsProgrammaticScroll: true,
+      chatLastScrollTop: 300,
+      chatProgrammaticScrollTarget: 600,
+    };
+    const h = harness(state);
+    h.addRows(["a", "b", "c", "d", "e", "f", "g"]);
+    h.thread.scrollTop = 300;
+    start(h).sync(h.pane);
+    h.thread.scrollTop = 170;
+    h.thread.dispatchEvent(new Event("scroll"));
+    expect(state.chatLastScrollTop).toBe(170);
+    expect(state.chatProgrammaticScrollTarget).toBe(470);
+    h.thread.dispatchEvent(new Event("wheel"));
+    h.thread.scrollTop = 120;
+    h.thread.dispatchEvent(new Event("scroll"));
+    expect(state.chatLastScrollTop).toBe(170);
+    expect(state.chatIsProgrammaticScroll).toBe(false);
+  });
+
   it("does not follow when the native follow lock is set", async () => {
     const h = harness({ chatUserNearBottom: true, chatFollowLocked: true });
     h.addRows(["a", "b", "c", "d", "e"]);

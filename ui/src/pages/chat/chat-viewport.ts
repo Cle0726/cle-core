@@ -36,6 +36,8 @@ const READER_KEYS = /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
 /** The scroll fields of the chat pane's state that the viewport reads/writes. */
 export type ChatViewportScrollState = {
   sessionKey?: string;
+  chatRunId?: string | null;
+  chatToolMessages?: readonly unknown[];
   currentSessionId?: string;
   chatUserNearBottom?: boolean;
   chatFollowLocked?: boolean;
@@ -728,7 +730,18 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
             thread.scrollTop -
               Math.max(0, (state.chatProgrammaticScrollTarget ?? 0) - thread.clientHeight),
           ) <= 2;
-        if (pending || nativeTarget) {
+        // Folding a command can clamp scrollTop upwards while the next
+        // paragraph already pushes the bottom back down. A wheel, pointer,
+        // touch or scroll key clears the programmatic flag before this event.
+        const mixedClamp =
+          state?.chatIsProgrammaticScroll &&
+          state.chatRunId &&
+          state.chatToolMessages?.length &&
+          state.chatUserNearBottom &&
+          !state.chatFollowLocked &&
+          !c.readerLocked &&
+          thread.scrollTop < (state.chatLastScrollTop ?? 0);
+        if (pending || nativeTarget || mixedClamp) {
           programmaticPosition(c, thread.scrollTop);
           c.lastTop = thread.scrollTop;
         }
