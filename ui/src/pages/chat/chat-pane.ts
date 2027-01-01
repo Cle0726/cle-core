@@ -1072,6 +1072,7 @@ class ChatPane extends LitElement {
         return client.request(method, params);
       },
       onChange: () => this.syncPlanCard(),
+      onRunStopped: () => planCardDom.halt(),
     });
     this.planController = planController;
     this.planCardDom = planCardDom;
@@ -1414,7 +1415,11 @@ class ChatPane extends LitElement {
     // before the live status / final output), never floating on the composer layer.
     const thread = this.querySelector(".chat-thread-inner");
     if (thread) {
-      dom.paint(thread, controller.getPlan());
+      // Nothing spins unless somebody is actually working on the list.
+      const busy =
+        state.connected &&
+        (hasAbortableSessionRun(state) || state.chatStream != null || controller.runActive());
+      dom.paint(thread, controller.getPlan(), Date.now(), busy);
     }
   }
 

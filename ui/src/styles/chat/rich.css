@@ -853,6 +853,10 @@ html:not(#p1):not(#p2):not(#p3) .pk-plan__bar i {
 html:not(#p1):not(#p2):not(#p3) .pk-plan__bar i[data-status="completed"] {
   background: var(--pk-accent);
 }
+/* 停下了（被打断、出错、重启）：同一段、同一个圈，只是不动了 */
+html:not(#p1):not(#p2):not(#p3) .pk-plan__bar i[data-status="paused"] {
+  background: var(--pk-on-line);
+}
 html:not(#p1):not(#p2):not(#p3) .pk-plan__bar i[data-status="in_progress"] {
   background: linear-gradient(
       90deg,
@@ -974,6 +978,20 @@ html:not(#p1):not(#p2):not(#p3)
   to {
     transform: rotate(360deg);
   }
+}
+html:not(#p1):not(#p2):not(#p3) .pk-plan__item[data-status="paused"] .pk-plan__mark svg circle {
+  stroke: var(--pk-on-line);
+}
+html:not(#p1):not(#p2):not(#p3)
+  .pk-plan__item[data-status="paused"]
+  .pk-plan__mark
+  svg
+  .pk-plan__arc {
+  stroke: var(--pk-mute);
+  stroke-dasharray: 11 40;
+}
+html:not(#p1):not(#p2):not(#p3) .pk-plan__item[data-status="paused"] .pk-plan__text {
+  font-weight: 600;
 }
 html:not(#p1):not(#p2):not(#p3) .pk-plan__item[data-status="in_progress"] .pk-plan__text {
   font-weight: 600;

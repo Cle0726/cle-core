@@ -17,6 +17,8 @@ export const PLANS_DONE_SUFFIX = "项都完成了";
 export const PLAN_STATUSES = ["completed", "in_progress", "pending"] as const;
 
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
+/** What a row shows: a step still marked in progress after the work stopped is "paused". */
+export type PlanRowStatus = PlanStatus | "paused";
 
 export type PlanItem = {
   id?: string;
@@ -37,13 +39,15 @@ export type PlanState = {
   folded: boolean;
   userFolded: boolean;
   painted: boolean;
+  /** False once nothing is working through this list any more. */
+  live?: boolean;
 };
 
 export type PlanCardView = {
-  state: "done" | "running";
+  state: "done" | "running" | "paused";
   title: string;
   count: string;
-  statuses: PlanStatus[];
+  statuses: PlanRowStatus[];
   marks: string[];
   folded: boolean;
   done: number;
@@ -73,11 +77,16 @@ export function planCardView(plan: PlanData, viewState: PlanState): PlanCardView
     ? `${named ? `${named} · ` : ""}${total} ${PLANS_DONE_SUFFIX}`
     : named || `这次要做的 ${total} 件事`;
   const folded = viewState.userFolded ? viewState.folded : finished;
-  const statuses = items.map((item) => normalizeStatus(item.status));
+  const live = viewState.live !== false;
+  const statuses = items.map((item): PlanRowStatus => {
+    const status = normalizeStatus(item.status);
+    return status === "in_progress" && !live ? "paused" : status;
+  });
+  const progress = `${done} / ${total}`;
   return {
-    state: finished ? "done" : "running",
+    state: finished ? "done" : live ? "running" : "paused",
     title,
-    count: finished ? "" : `${done} / ${total}`,
+    count: finished ? "" : live ? progress : `停在 ${progress}`,
     statuses,
     marks: statuses.map((status) => MARK_IDS[status]),
     folded,
@@ -88,10 +97,11 @@ export function planCardView(plan: PlanData, viewState: PlanState): PlanCardView
   };
 }
 
-const MARK_IDS: Record<PlanStatus, string> = {
+const MARK_IDS: Record<PlanRowStatus, string> = {
   completed: "pk-plan__mark--completed",
   in_progress: "pk-plan__mark--in_progress",
   pending: "pk-plan__mark--pending",
+  paused: "pk-plan__mark--paused",
 };
 
 /** Content signature used to avoid re-painting an unchanged plan card. */

@@ -12,6 +12,11 @@
 import { areUiSessionKeysEquivalent } from "../../lib/sessions/session-key.ts";
 import { isPlanGatewayEvent, type PlanData } from "./plan-helpers.ts";
 
+/** The plan continuation starts about a second after a turn ends: do not call that stopped. */
+export const PLAN_GRACE_MS = 2_500;
+/** A run that has said nothing for this long lost its end event. */
+const PLAN_QUIET_MS = 900_000;
+
 function sameSessionKey(a: string, b: string): boolean {
   return a === b || areUiSessionKeysEquivalent(a, b);
 }
@@ -35,6 +40,8 @@ export interface PlanControllerOptions {
   legacyActive?: () => boolean;
   /** Called after a fetch stores a plan, or a session switch clears it (the card repaints). */
   onChange?: (plan: PlanData | null) => void;
+  /** A run in this conversation was stopped or failed. */
+  onRunStopped?: () => void;
 }
 
 export interface PlanController {
@@ -43,6 +50,11 @@ export interface PlanController {
   recentPlan: (key: string) => PlanData | null | undefined;
   handleGatewayEvent: (payload: unknown) => void;
   handleSessionChange: (sessionKey: string) => void;
+  /**
+   * True while a run in this conversation is showing signs of life, including runs
+   * the composer did not start (the plan continuation), and shortly after one ends.
+   */
+  runActive: () => boolean;
   isLegacyActive: () => boolean;
   dispose: () => void;
 }
@@ -72,6 +84,8 @@ type PlanEvent = {
   name?: string;
   toolName?: string;
   sessionKey?: string;
+  runId?: string;
+  data?: { phase?: unknown; name?: unknown; toolName?: unknown } | null;
 };
 
 /**
@@ -90,6 +104,52 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
   // A plan_update starts and finishes within one fetch: without a second pass
   // the card would keep showing the plan from before the step was ticked.
   let again = false;
+  const running = new Map<string, number>();
+  const over = new Set<string>();
+  let graceUntil = 0;
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const forgetRuns = () => {
+    running.clear();
+    graceUntil = 0;
+    clearTimeout(graceTimer);
+  };
+
+  const trackRun = (event: PlanEvent): void => {
+    const { runId, state, stream } = event;
+    if (!runId) {
+      return;
+    }
+    const chat = event.event === "chat";
+    const phase = stream === "lifecycle" ? event.data?.phase : undefined;
+    if ((chat && (state === "aborted" || state === "error")) || phase === "error") {
+      running.delete(runId);
+      over.add(runId);
+      graceUntil = 0;
+      clearTimeout(graceTimer);
+      options.onRunStopped?.();
+      options.onChange?.(plan);
+      return;
+    }
+    if ((chat && state === "final") || phase === "end") {
+      over.add(runId);
+      if (running.delete(runId) && running.size === 0) {
+        graceUntil = Date.now() + PLAN_GRACE_MS;
+        clearTimeout(graceTimer);
+        graceTimer = setTimeout(() => options.onChange?.(plan), PLAN_GRACE_MS + 50);
+      }
+      return;
+    }
+    // Late events of a finished run must not bring it back.
+    const alive = (chat && state === "delta") || stream === "tool" || stream === "assistant";
+    if ((alive || phase === "start") && !over.has(runId)) {
+      const wasIdle = running.size === 0;
+      running.set(runId, Date.now());
+      if (wasIdle) {
+        options.onChange?.(plan);
+      }
+    }
+  };
 
   const refresh = async (): Promise<void> => {
     if (disposed || legacyActive() || pending || !options.isConnected() || !isHostConnected()) {
@@ -136,6 +196,9 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
       return;
     }
     const event = payload as PlanEvent;
+    if (event.sessionKey && sameSessionKey(event.sessionKey, currentKey)) {
+      trackRun(event);
+    }
     if (!isPlanGatewayEvent(event)) {
       return;
     }
@@ -159,6 +222,7 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     plan = null;
     pending = null;
     again = false;
+    forgetRuns();
     if (!disposed) {
       options.onChange?.(null);
     }
@@ -186,10 +250,20 @@ export function createPlanController(options: PlanControllerOptions): PlanContro
     },
     handleGatewayEvent,
     handleSessionChange,
+    runActive() {
+      const now = Date.now();
+      for (const [runId, seen] of running) {
+        if (now - seen > PLAN_QUIET_MS) {
+          running.delete(runId);
+        }
+      }
+      return options.isConnected() && (running.size > 0 || now < graceUntil);
+    },
     isLegacyActive: legacyActive,
     dispose: () => {
       disposed = true;
       plan = null;
+      forgetRuns();
     },
   };
 }

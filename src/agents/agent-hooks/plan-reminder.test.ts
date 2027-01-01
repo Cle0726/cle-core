@@ -1,7 +1,12 @@
 // Super Pinkie plan-list reminder: when it speaks, where, and for which sessions.
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "../runtime/index.js";
-import { addPlanReminders, PLAN_REMINDER_TEXT, wantsPlanReminder } from "./plan-reminder.js";
+import {
+  addPlanReminders,
+  PLAN_REMINDER_TEXT,
+  PLAN_UNFINISHED_REMINDER_TEXT,
+  wantsPlanReminder,
+} from "./plan-reminder.js";
 
 const user = (text = "帮我改一下登录页") =>
   ({ role: "user", content: text, timestamp: 1 }) as unknown as AgentMessage;
@@ -75,5 +80,56 @@ describe("wantsPlanReminder", () => {
     ]) {
       expect(wantsPlanReminder({ toolNames, sessionKey })).toBe(false);
     }
+  });
+});
+
+describe("a follow-up over an unfinished list", () => {
+  const items = (second: string) => [
+    { id: "1", text: "读代码", status: "completed" },
+    { id: "2", text: "改登录页", status: second },
+  ];
+  // Replayed history has `details` stripped and keeps the JSON the tool returned.
+  const listed = (second: string, details = false) =>
+    ({
+      ...result("plan_update"),
+      content: [{ type: "text", text: JSON.stringify({ items: items(second) }) }],
+      ...(details ? { details: { items: items(second) } } : {}),
+    }) as unknown as AgentMessage;
+  const textAt = (messages: AgentMessage[] | undefined, index: number) =>
+    (messages?.[index] as { content: Array<{ text: string }> } | undefined)?.content.at(-1)?.text;
+
+  it.each([true, false])("speaks at the first tool call (details: %s)", (details) => {
+    const messages = [
+      user(),
+      listed("in_progress", details),
+      user("顺便把注册页也改了"),
+      ...work(2),
+    ];
+    const next = addPlanReminders(messages);
+    expect(reminded(next)).toEqual([3]);
+    expect(textAt(next, 3)).toBe(PLAN_UNFINISHED_REMINDER_TEXT);
+  });
+
+  it("says nothing early once the list is finished or rewritten first", () => {
+    expect(
+      addPlanReminders([user(), listed("completed"), user("谢谢"), ...work(2)]),
+    ).toBeUndefined();
+    const rewritten = [
+      user(),
+      listed("in_progress"),
+      user("加一步"),
+      listed("in_progress"),
+      ...work(2),
+    ];
+    expect(addPlanReminders(rewritten)).toBeUndefined();
+  });
+
+  it("looks past a rejected update for the list on screen", () => {
+    const rejected = {
+      ...result("plan_update"),
+      content: [{ type: "text", text: '{"error":"x"}' }],
+    } as unknown as AgentMessage;
+    const next = addPlanReminders([user(), listed("pending"), rejected, user("继续"), ...work(1)]);
+    expect(reminded(next)).toEqual([4]);
   });
 });
