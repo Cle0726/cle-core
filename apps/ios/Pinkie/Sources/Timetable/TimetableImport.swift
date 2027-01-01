@@ -65,7 +65,9 @@ enum SchoolScripts {
             || lower.range(of: #"^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/.*)?$"#, options: .regularExpression) != nil
     }
 
-    /// Finds a dedicated school script whose configured host matches the currently open webpage.
+    /// Finds a dedicated school script whose configured host (or unique institutional root domain)
+    /// matches the currently open webpage, so logging into a school's `authserver.*` SSO still
+    /// discovers the school's academic system URL and adapter.
     static func matchAdapter(for urlString: String, in schools: [School]) -> (school: School, adapter: SchoolAdapter)? {
         guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
         for school in schools where !school.id.hasSuffix("_jiaowu") {
@@ -74,7 +76,21 @@ enum SchoolScripts {
                 if adapterHost == host { return (school, adapter) }
             }
         }
-        return nil
+        guard let root = SchoolSite.rootDomain(of: host) else { return nil }
+        var byRoot: [(school: School, adapter: SchoolAdapter)] = []
+        for school in schools where !school.id.hasSuffix("_jiaowu") {
+            let matchingAdapters = school.adapters.filter { adapter in
+                guard !adapter.url.isEmpty,
+                      let adapterHost = URL(string: adapter.url)?.host?.lowercased(),
+                      let adapterRoot = SchoolSite.rootDomain(of: adapterHost) else { return false }
+                return adapterRoot == root
+            }
+            guard !matchingAdapters.isEmpty else { continue }
+            let preferred = matchingAdapters.first { $0.readsAnywhere && !$0.readsByModel } ?? matchingAdapters[0]
+            byRoot.append((school, preferred))
+            if byRoot.count > 1 { return nil }
+        }
+        return byRoot.first
     }
 
     static func fallbackAnySchool(in schools: [School]) -> (school: School, adapter: SchoolAdapter) {
@@ -159,7 +175,8 @@ final class TimetableImport {
     @ObservationIgnored private(set) var notices: [String] = []
     @ObservationIgnored private var asking = Asking.everything
     @ObservationIgnored var answer: (String) -> Void = { _ in }
-    @ObservationIgnored private let school: String
+    @ObservationIgnored private var school: String
+    @ObservationIgnored private var usesModel: Bool
     @ObservationIgnored private let store: TimetableStore
     @ObservationIgnored private var courses = 0
     @ObservationIgnored private var knowsStart = false
@@ -169,6 +186,7 @@ final class TimetableImport {
 
     init(school: String, store: TimetableStore, answers: [String: String] = [:], model: TableModel? = nil, watch: TableWatch? = nil, readLimit: Duration = .seconds(75)) {
         self.school = school
+        self.usesModel = model != nil
         self.store = store
         self.answers = answers
         self.model = model
@@ -176,8 +194,10 @@ final class TimetableImport {
         self.readLimit = readLimit
     }
 
-    func begin(_ asking: Asking = .everything) {
+    func begin(_ asking: Asking = .everything, school: String? = nil, usesModel: Bool? = nil) {
         self.cancel()
+        if let school { self.school = school }
+        self.usesModel = (usesModel ?? (self.model != nil)) && self.model != nil
         self.trouble = nil
         self.confirmed = false
         self.asking = asking
@@ -363,7 +383,7 @@ final class TimetableImport {
         self.running = false
         self.question = nil
         // A page the model reads never says when the semester starts; what the user said before still holds.
-        let startMissing = !self.knowsStart && (self.model == nil || self.store.timetable.semesterStart == nil)
+        let startMissing = !self.knowsStart && (!self.usesModel || self.store.timetable.semesterStart == nil)
         if self.courses > 0 { self.needsSetup = startMissing || (!self.knowsSlots && self.store.timetable.needsSlots) }
     }
 
@@ -392,7 +412,7 @@ final class TimetableImport {
     private func keepCourses(_ text: String) throws {
         guard let found = Self.parse(text) as? [[String: Any]] else { throw Unreadable() }
         // A page the model read is kept only after the user looked at it.
-        if self.model != nil, !self.confirmed { return }
+        if self.usesModel, !self.confirmed { return }
         let kept = Self.courses(found)
         guard !kept.isEmpty else { return }
         try self.store.update { _ = self.merge(kept, into: &$0) }

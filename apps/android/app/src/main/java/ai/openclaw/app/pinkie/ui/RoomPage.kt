@@ -4,11 +4,16 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,16 +127,22 @@ internal fun RoomPage(
 internal fun RoomTitle(
   name: String,
   state: String?,
+  busy: Boolean = false,
+  liveState: String? = null,
   onBack: () -> Unit,
-) = LetterType { RoomName(name, state, onBack) }
+) = LetterType { RoomName(name, state, busy, liveState, onBack) }
 
 @Composable
 private fun RoomName(
   name: String,
   state: String?,
+  busy: Boolean,
+  liveState: String?,
   onBack: () -> Unit,
 ) {
   val colors = LocalGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  val subtitle = liveState?.takeIf { it.isNotBlank() } ?: state
   val press = remember { MutableInteractionSource() }
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,6 +154,18 @@ private fun RoomName(
         .padding(horizontal = 12.dp, vertical = 4.dp),
   ) {
     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = colors.ink)
-    Text(if (state == null) "‹ 主对话" else "‹ 主对话 · $state", maxLines = 1, fontFamily = songti, fontSize = 12.sp, lineHeight = 16.sp, color = colors.inkSoft)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+      if (busy) {
+        CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 1.6.dp, color = accent)
+      }
+      Text(
+        if (subtitle == null) "‹ 主对话" else "‹ 主对话 · $subtitle",
+        maxLines = 1,
+        fontFamily = songti,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = if (busy) accent else colors.inkSoft,
+      )
+    }
   }
 }

@@ -12,8 +12,10 @@ import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieMemory
+import ai.openclaw.app.pinkie.PinkiePlanStore
 import ai.openclaw.app.pinkie.PinkieRooms
 import ai.openclaw.app.pinkie.PinkieShareInbox
+import ai.openclaw.app.pinkie.phoneChatFile
 import ai.openclaw.app.pinkie.phoneDirectory
 import ai.openclaw.app.pinkie.timetable.ClassReminders
 import ai.openclaw.app.pinkie.timetable.NoticeReader
@@ -58,6 +60,9 @@ class NodeApp : Application() {
   /** Isolated phone-only long-term memory and saved computer playbooks on the connected computer. */
   val pinkieMemory: PinkieMemory by lazy { PinkieMemory { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
+  /** Live work plan for the active conversation on the connected computer. */
+  val pinkiePlan: PinkiePlanStore by lazy { PinkiePlanStore { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
 
@@ -66,39 +71,67 @@ class NodeApp : Application() {
 
   inner class PhoneData(
     val directory: File,
-    username: String?,
   ) {
     val todos = PhoneTodos(File(directory, "todos.json"), onChange = { todoReminders.schedule() })
     val briefing = PhoneBriefing(this@NodeApp, directory)
     val memories = LocalMemory(File(directory, "memory.json"))
-    val chat = PinkieDirectChat(File(directory, "direct-chat.json"), pinkie::chatStream, todos = todos, memories = memories).also { it.bind(username) }
   }
 
   @Volatile private var activeData: PhoneData? = null
+  @Volatile private var activeChatUser: String? = null
+  @Volatile private var accountChat: PinkieDirectChat? = null
   val phoneData: PhoneData get() = activeData ?: selectPhone(null)
-  val directChat: PinkieDirectChat get() = phoneData.chat
+  val directChat: PinkieDirectChat get() = accountChat ?: selectChatFor(pinkie.session.value?.username)
   val todos: PhoneTodos get() = phoneData.todos
   val todoReminders: TodoReminders by lazy { TodoReminders(this) { if (pinkie.session.value == null) emptyList() else todos.all() } }
+
+  @Synchronized
+  private fun selectChatFor(user: String?): PinkieDirectChat {
+    val clean = user?.trim().orEmpty()
+    val existing = accountChat
+    if (existing != null && activeChatUser == clean) return existing
+    existing?.stop()
+    val chatFile = if (clean.isEmpty()) File(filesDir, "signed-out/direct-chat.json") else phoneChatFile(this, clean)
+    if (clean.isNotEmpty() && !chatFile.isFile) {
+      val candidates =
+        listOfNotNull(
+          activeData?.directory?.let { File(it, "direct-chat.json") },
+          File(phoneDirectory(this, clean, null), "direct-chat.json"),
+          File(filesDir, "direct-chat.json"),
+        )
+      candidates.firstOrNull { it.isFile }?.let { legacy ->
+        chatFile.parentFile?.mkdirs()
+        runCatching { legacy.copyTo(chatFile, overwrite = false) }
+      }
+    }
+    return PinkieDirectChat(
+      file = chatFile,
+      stream = pinkie::chatStream,
+      todosProvider = { activeData?.todos },
+      memoriesProvider = { activeData?.memories },
+    ).also {
+      it.bind(clean.ifEmpty { null })
+      activeChatUser = clean
+      accountChat = it
+    }
+  }
 
   @Synchronized
   fun selectPhone(computer: String?): PhoneData {
     val user = pinkie.session.value?.username
     val directory = if (user == null) File(filesDir, "signed-out") else phoneDirectory(this, user, computer)
     activeData?.let {
-      if (it.directory == directory) return it
-      it.chat.stop()
+      if (it.directory == directory) {
+        selectChatFor(user)
+        return it
+      }
       it.briefing.dismiss()
       todoReminders.dismiss()
     }
-    // Migrate the previous single-account transcript only for its recorded owner.
-    val old = File(filesDir, "direct-chat.json")
-    if (user != null && old.isFile && !directory.exists()) {
-      directory.mkdirs()
-      old.renameTo(File(directory, "direct-chat.json"))
-    }
-    return PhoneData(directory, user).also {
+    return PhoneData(directory).also {
       activeData = it
       pinkieCards.bindBriefing(it.briefing)
+      selectChatFor(user)
     }
   }
 

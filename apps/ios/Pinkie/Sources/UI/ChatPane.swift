@@ -12,7 +12,39 @@ func isBlank(_ chat: OpenClawChatViewModel) -> Bool {
 
 @MainActor
 private func shown(_ chat: OpenClawChatViewModel) -> [OpenClawChatMessage] {
-    chat.messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty || !sentFiles($0).isEmpty) }
+    visibleChatMessages(chat.messages)
+}
+
+/// Filters internal/empty records and collapses adjacent exact-duplicate assistant replies within the same turn.
+func visibleChatMessages(_ messages: [OpenClawChatMessage]) -> [OpenClawChatMessage] {
+    let filtered = messages.filter { ["user", "assistant"].contains($0.role.lowercased()) && !isInternal($0) && (!words($0).isEmpty || !pictures($0).isEmpty || !sentFiles($0).isEmpty) }
+    var collapsed: [OpenClawChatMessage] = []
+    collapsed.reserveCapacity(filtered.count)
+    for message in filtered {
+        if message.role.lowercased() == "assistant",
+           let previous = collapsed.last,
+           previous.role.lowercased() == "assistant",
+           pictures(message).isEmpty, pictures(previous).isEmpty,
+           sentFiles(message).isEmpty, sentFiles(previous).isEmpty
+        {
+            let currentText = words(message)
+            if !currentText.isEmpty, currentText == words(previous) {
+                continue
+            }
+        }
+        collapsed.append(message)
+    }
+    return collapsed
+}
+
+/// Places the mobile work plan card right before live progress while running, or right before the final reply once done.
+func planInsertionIndex(rows: [OpenClawChatMessage], hasPlan: Bool, hasLiveTail: Bool) -> Int? {
+    guard hasPlan else { return nil }
+    if hasLiveTail { return rows.count }
+    if let last = rows.last, last.role.lowercased() == "assistant" {
+        return rows.count - 1
+    }
+    return rows.count
 }
 
 /// The conversation fills the page; bar and composer float over it. A blank chat links back to sessions.
@@ -20,6 +52,8 @@ struct ChatPane: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
     let memory: PinkieMemory
+    var plan: PinkiePlanStore? = nil
+    var connected = true
     var member: PinkieMembership?
     var onPlans: (GrowFrom) -> Void = { _ in }
     let onOpen: (PinkieCard) -> Void
@@ -40,6 +74,7 @@ struct ChatPane: View {
     @State private var folded = false
     @State private var scrolling = false
     @State private var lastStreamScroll = Date.distantPast
+    @State private var runStartedAt: Date?
     @FocusState private var composing: Bool
 
     @Environment(\.accessibilityReduceMotion) private var still
@@ -142,13 +177,28 @@ struct ChatPane: View {
                 if !self.scrolling, abs(self.covering - next) >= 2 { self.covering = next }
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button { self.dismissInput() } label: {
-                    Label("收起键盘", systemImage: "keyboard.chevron.compact.down")
-                        .labelStyle(.titleAndIcon)
-                        .font(.subheadline.weight(.medium))
+        .task(id: "\(self.connected):\(self.chat.sessionKey)") {
+            self.plan?.select(sessionKey: self.chat.sessionKey)
+            guard self.connected else { return }
+            await self.plan?.refresh(sessionKey: self.chat.sessionKey)
+        }
+        .onChange(of: self.chat.pendingToolCalls) { oldCalls, newCalls in
+            self.plan?.applyLiveToolCalls(newCalls, sessionKey: self.chat.sessionKey)
+            let hadPlanTool = oldCalls.contains { $0.name == "plan_update" }
+            let hasPlanTool = newCalls.contains { $0.name == "plan_update" }
+            if hadPlanTool && !hasPlanTool, self.connected {
+                let key = self.chat.sessionKey
+                Task { await self.plan?.refresh(sessionKey: key) }
+            }
+        }
+        .onChange(of: self.chat.pendingRunCount, initial: true) { _, count in
+            if count > 0 {
+                if self.runStartedAt == nil { self.runStartedAt = Date() }
+            } else {
+                self.runStartedAt = nil
+                if self.connected {
+                    let key = self.chat.sessionKey
+                    Task { await self.plan?.refresh(sessionKey: key) }
                 }
             }
         }
@@ -188,31 +238,42 @@ struct ChatPane: View {
             page.scrollTo(Self.end, anchor: .bottom)
         }
         return ScrollView {
+            let currentRows = self.rows
+            let streaming = liveReply(self.chat.streamingAssistantText, after: currentRows)
+            let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel)
+            let activePlan = self.plan?.plan.flatMap { $0.items.isEmpty ? nil : $0 }
+            let planSlot = planInsertionIndex(rows: currentRows, hasPlan: activePlan != nil, hasLiveTail: streaming != nil || status != nil || self.chat.pendingRunCount > 0)
             LazyVStack(spacing: 10) {
                 // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
-                ForEach(self.rows) { message in
+                ForEach(Array(currentRows.enumerated()), id: \.element.id) { index, message in
+                    if planSlot == index, let activePlan {
+                        MobilePlanCard(plan: activePlan, running: self.chat.pendingRunCount > 0)
+                            .transition(self.rise)
+                    }
                     MessageRow(message: message, flights: self.flights)
                         .id(message.id)
                         // A message that flew in is already in place.
                         .transition(message.role.lowercased() == "user" && !self.flights.flying ? self.rise : .identity)
                 }
-                if let text = liveReply(self.chat.streamingAssistantText, after: self.rows) { RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise) }
-                if let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel) {
-                    ReplyPaper {
-                        HStack(spacing: 8) {
-                            if !self.chat.pendingToolCalls.isEmpty {
-                                Circle().fill(Glass.good).frame(width: 7, height: 7)
-                            }
-                            Text(status).foregroundStyle(Glass.inkSoft)
-                        }
-                    }
+                if planSlot == currentRows.count, let activePlan {
+                    MobilePlanCard(plan: activePlan, running: self.chat.pendingRunCount > 0)
+                        .transition(self.rise)
+                }
+                if let text = streaming { RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise) }
+                if let status {
+                    LiveWorkPill(
+                        status: status,
+                        startedAt: self.runStartedAt,
+                        activeTool: !self.chat.pendingToolCalls.isEmpty
+                    )
                     .bubbleRow(mine: false)
                     .transition(self.still ? .opacity : .scale(scale: 0.88, anchor: UnitPoint(x: 0.15, y: 0)).combined(with: .opacity))
                 }
             }
             .scrollTargetLayout()
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 22)
             Color.clear.frame(height: 1).id(Self.end)
         }
         .task(id: self.chat.pendingRunCount > 0) {
@@ -261,6 +322,30 @@ struct ChatPane: View {
             }
         }
         .onChange(of: self.chat.pendingRunCount) {
+            if !self.reading && !self.scrolling {
+                self.lastStreamScroll = Date()
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+        .onChange(of: self.composing) { _, up in
+            guard up, !self.reading else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                if !self.reading { page.scrollTo(Self.end, anchor: .bottom) }
+            }
+        }
+        .onChange(of: self.covering) {
+            if !self.reading && !self.scrolling {
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+        .onChange(of: self.chat.pendingToolCalls.count) {
+            if !self.reading && !self.scrolling {
+                self.lastStreamScroll = Date()
+                page.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+        .onChange(of: self.plan?.plan) {
             if !self.reading && !self.scrolling {
                 self.lastStreamScroll = Date()
                 page.scrollTo(Self.end, anchor: .bottom)
@@ -316,7 +401,7 @@ struct ChatPane: View {
             .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
         }
         .defaultScrollAnchor(.bottom)
-        .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
+        .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
         .contentMargins(.top, self.underBar, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.always)
@@ -470,6 +555,7 @@ func toolLabel(_ name: String?) -> String {
     case "phone_card": "正在写确认卡"
     case "daily_briefing": "正在写早晚报"
     case "school_timetable": "正在看课表"
+    case "plan_update": "正在更新计划"
     default: "正在干活"
     }
 }
@@ -509,6 +595,9 @@ func toolStatusLabel(_ call: OpenClawChatPendingToolCall?) -> String {
 
 func toolStatusLabel(name: String?, args: Any?) -> String {
     guard let name else { return "正在想" }
+    if let dict = argDict(args), let custom = argText(dict, "pinkieStatus", limit: 48) {
+        return custom
+    }
     if name == "clekk_memory", let args = argDict(args), let action = argText(args, "action"),
        action == "search" || action == "list" { return "正在回忆" }
     let base = toolLabel(name)
@@ -530,10 +619,10 @@ private func argCount(_ value: Any?) -> Int? {
     return nil
 }
 
-private func argText(_ dict: [String: Any], _ key: String) -> String? {
+private func argText(_ dict: [String: Any], _ key: String, limit: Int = 20) -> String? {
     guard let raw = dict[key] as? String else { return nil }
     let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    return clean.isEmpty ? nil : String(clean.prefix(20))
+    return clean.isEmpty ? nil : String(clean.prefix(limit))
 }
 
 private func toolDetail(_ name: String, args: [String: Any]) -> String? {
@@ -702,6 +791,21 @@ private struct Composer: View {
                 .disabled(self.preparing)
                 TextField("让 Pinkie 做点什么", text: self.$chat.input, axis: .vertical).focused(self.composing).lineLimit(1...6).padding(.vertical, 12)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { self.flights.field = $0 }
+                if self.composing.wrappedValue {
+                    Button {
+                        self.composing.wrappedValue = false
+                        dismissPinkieKeyboard()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Glass.inkSoft)
+                            .frame(width: 36, height: 46)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(Jelly(down: 0.88))
+                    .accessibilityLabel("收起键盘")
+                    .transition(.opacity)
+                }
                 SendButton(stopping: stopping, ready: available && !empty && !self.preparing && !self.chat.isSending) { if stopping { self.chat.abort() } else { self.send() } }
             }
         }
@@ -793,6 +897,45 @@ struct SendButton: View {
         .poke(!self.stopping)
         .disabled(!live)
         .accessibilityLabel(self.stopping ? "停止" : "发送")
+    }
+}
+
+private struct LiveWorkPill: View {
+    let status: String
+    let startedAt: Date?
+    let activeTool: Bool
+
+    var body: some View {
+        ReplyPaper {
+            HStack(spacing: 8) {
+                if self.activeTool {
+                    Circle().fill(Glass.good).frame(width: 7, height: 7)
+                } else {
+                    ProgressView().controlSize(.mini).tint(Glass.accent)
+                }
+                Text(self.status)
+                    .font(.subheadline)
+                    .foregroundStyle(Glass.inkSoft)
+                if let startedAt = self.startedAt {
+                    TimelineView(.periodic(from: startedAt, by: 1)) { tick in
+                        let seconds = max(0, Int(tick.date.timeIntervalSince(startedAt)))
+                        if seconds >= 3 {
+                            Text(Self.elapsedLabel(seconds))
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Glass.inkSoft.opacity(0.75))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func elapsedLabel(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)秒" }
+        let mins = seconds / 60
+        let rem = seconds % 60
+        return rem > 0 ? "\(mins)分\(rem)秒" : "\(mins)分"
     }
 }
 

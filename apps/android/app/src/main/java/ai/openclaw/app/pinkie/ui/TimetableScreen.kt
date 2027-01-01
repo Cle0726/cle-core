@@ -127,7 +127,7 @@ internal fun TimetableScreen(
   onClose: () -> Unit,
 ) {
   var choosing by remember { mutableStateOf(false) }
-  var source by remember { mutableStateOf<Pair<School, SchoolAdapter>?>(null) }
+  var source by remember { mutableStateOf<Triple<School, SchoolAdapter, String?>?>(null) }
   var panel by remember { mutableStateOf<TimetablePanel?>(null) }
   val chosen = source
   when {
@@ -136,6 +136,7 @@ internal fun TimetableScreen(
         app = app,
         school = chosen.first,
         adapter = chosen.second,
+        initialUrl = chosen.third,
         onBack = { source = null },
         onDone = { needsSetup ->
           source = null
@@ -143,14 +144,14 @@ internal fun TimetableScreen(
           panel = if (needsSetup) TimetablePanel.Setup else null
         },
       )
-    choosing -> SchoolsScreen(app = app, onBack = { choosing = false }, onPick = { school, adapter -> source = school to adapter })
+    choosing -> SchoolsScreen(app = app, onBack = { choosing = false }, onPick = { school, adapter, initialUrl -> source = Triple(school, adapter, initialUrl) })
     else ->
       WeekScreen(app = app, panel = panel, onPanel = { panel = it }, onImport = { choosing = true }, onClose = onClose, onReview = {
         // Straight to the school the change came from.
         val last = app.schools.last
         val found =
           SchoolScripts(app.assets).schools().firstOrNull { it.id == last?.id }?.let { school ->
-            school.adapters.firstOrNull { it.script == last?.script }?.let { school to it }
+            school.adapters.firstOrNull { it.script == last?.script }?.let { Triple(school, it, null as String?) }
           }
         if (found != null) source = found else choosing = true
       })

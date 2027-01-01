@@ -154,7 +154,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
 /** The one thing waiting for a yes: a command or a card. */
-private data class Waiting(
+internal data class Waiting(
   val id: String,
   val command: GatewayExecApprovalSummary? = null,
   val card: PinkieCard? = null,
@@ -465,6 +465,31 @@ private fun Messages(
       if (landed) places.leave(sessionKey, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, line?.let { spoken[it] })
     }
   }
+  val app = LocalContext.current.applicationContext as NodeApp
+  val connection by viewModel.gatewayConnectionDisplay.collectAsState()
+  val activePlan by app.pinkiePlan.plan.collectAsState()
+  var hadPlanTool by remember(sessionKey) { mutableStateOf(false) }
+  LaunchedEffect(sessionKey, connection.isConnected) {
+    app.pinkiePlan.select(sessionKey)
+    if (connection.isConnected) app.pinkiePlan.refresh(sessionKey)
+  }
+  LaunchedEffect(tools, sessionKey, connection.isConnected) {
+    app.pinkiePlan.applyLiveToolCalls(tools, sessionKey)
+    val hasPlanTool = tools.any { it.name == "plan_update" }
+    if (hadPlanTool && !hasPlanTool && connection.isConnected) app.pinkiePlan.refresh(sessionKey)
+    hadPlanTool = hasPlanTool
+  }
+  LaunchedEffect(running, sessionKey, connection.isConnected) {
+    if (running == 0 && connection.isConnected) app.pinkiePlan.refresh(sessionKey)
+  }
+  val planAfterIndex =
+    if (activePlan == null) {
+      -1
+    } else if (timeline.items.firstOrNull().let { it == ChatTimelineItem.Thinking || it is ChatTimelineItem.StreamingAssistant || it is ChatTimelineItem.PendingTools || (it as? ChatTimelineItem.Message)?.message?.role == "assistant" }) {
+      0
+    } else {
+      -2
+    }
   val prompt =
     timeline.items
       .filterIsInstance<ChatTimelineItem.Message>()
@@ -485,37 +510,45 @@ private fun Messages(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
     ) {
+      if (planAfterIndex == -2 && activePlan != null) {
+        item(key = "pinkie-plan-card") { MobilePlanCard(activePlan!!, running = running > 0) }
+      }
       itemsIndexed(timeline.items, key = { index, _ -> rowKeys[index] }) { index, item ->
         saidAt(item)?.let { at -> spoken[rowKeys[index]] = at }
         val moved = (item as? ChatTimelineItem.Message)?.message?.idempotencyKey
         val flight = flights[moved]
-        Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
-          val final =
-            (item as? ChatTimelineItem.Message)?.message?.takeIf {
-              index == 0 && it.role == "assistant" && it.content.all { part -> part.type == "text" }
-            }
-          if (item == ChatTimelineItem.Thinking || item is ChatTimelineItem.StreamingAssistant || final != null) {
-            val text =
-              (item as? ChatTimelineItem.StreamingAssistant)?.text ?: final
-                ?.content
-                ?.mapNotNull { it.text }
-                ?.joinToString("\n")
-                ?.trim()
-            // One slot whether or not the words are here yet, so it keeps its place as they arrive.
-            ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
-          } else {
-            when (item) {
-              is ChatTimelineItem.Message -> {
-                val post = posts.firstOrNull { it.userKey == moved && it.failed }
-                MessageRow(item.message, flight, post?.let { { retry(it) } })
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (planAfterIndex == index && activePlan != null) {
+            MobilePlanCard(activePlan!!, running = running > 0)
+          }
+          Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
+            val final =
+              (item as? ChatTimelineItem.Message)?.message?.takeIf {
+                index == 0 && it.role == "assistant" && it.content.all { part -> part.type == "text" }
               }
+            if (item == ChatTimelineItem.Thinking || item is ChatTimelineItem.StreamingAssistant || final != null) {
+              val text =
+                (item as? ChatTimelineItem.StreamingAssistant)?.text ?: final
+                  ?.content
+                  ?.mapNotNull { it.text }
+                  ?.joinToString("\n")
+                  ?.trim()
+              // One slot whether or not the words are here yet, so it keeps its place as they arrive.
+              ReplySlot(text, controlLabel ?: "正在落笔构思…", active = controlLabel == null, streaming = final == null, flight = flights[prompt?.idempotencyKey])
+            } else {
+              when (item) {
+                is ChatTimelineItem.Message -> {
+                  val post = posts.firstOrNull { it.userKey == moved && it.failed }
+                  MessageRow(item.message, flight, post?.let { { retry(it) } })
+                }
 
-              is ChatTimelineItem.PendingTools -> {
-                Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
-              }
+                is ChatTimelineItem.PendingTools -> {
+                  Working(toolStatusLabel(item.toolCalls, controlLabel), active = true)
+                }
 
-              is ChatTimelineItem.OutboxCommand -> {
-                OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
+                is ChatTimelineItem.OutboxCommand -> {
+                  OutboxRow(item.item, onRetry = { viewModel.retryChatOutboxCommand(item.item.id) }, onDelete = { viewModel.deleteChatOutboxCommand(item.item.id) })
+                }
               }
             }
           }
@@ -1028,6 +1061,7 @@ internal fun toolLabel(calls: List<ChatPendingToolCall>): String =
     "phone_card" -> "正在写确认卡"
     "daily_briefing" -> "正在写早晚报"
     "school_timetable" -> "正在看课表"
+    "plan_update" -> "正在更新计划"
     else -> "正在干活"
   }
 
@@ -1044,6 +1078,8 @@ internal fun toolStatusLabel(
 ): String {
   val call = calls.lastOrNull() ?: return "正在想"
   controlForTool(call.name, controlLabel)?.let { return it }
+  val customStatus = (call.args?.get("pinkieStatus") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.take(48)
+  if (customStatus != null) return customStatus
   if (memoryAction(call) in listOf("search", "list")) return "正在回忆"
   val base = toolLabel(calls)
   val args = call.args ?: return base

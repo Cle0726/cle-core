@@ -57,11 +57,22 @@ extension OpenClawChatViewModel {
     }
 
     static func finalMessageContentFingerprint(for message: OpenClawChatMessage) -> String {
-        message.content.map { item in
+        let visibleTexts = message.content.compactMap { item -> String? in
+            let type = (item.type ?? "text").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard type.isEmpty || type == "text" || type == "output_text" || type == "input_text" else {
+                return nil
+            }
+            let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+        if !visibleTexts.isEmpty {
+            return ["text", visibleTexts.joined(separator: "\n")].joined(separator: "\u{001F}")
+        }
+        return message.content.map { item in
             let type = (item.type ?? "text").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return [type, text].joined(separator: "\\u{001F}")
-        }.joined(separator: "\\u{001E}")
+            return [type, text].joined(separator: "\u{001F}")
+        }.joined(separator: "\u{001E}")
     }
 
     static func messageIdentityKey(for message: OpenClawChatMessage) -> String? {
@@ -225,17 +236,19 @@ extension OpenClawChatViewModel {
         in messages: [OpenClawChatMessage]) -> Bool
     {
         guard let latestUserTurn else { return false }
-        if let idempotencyKey = latestUserTurn.idempotencyKey {
-            return messages.contains { message in
-                message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "user" &&
-                    Self.normalizedIdempotencyKey(message.idempotencyKey) == idempotencyKey
-            }
+        if let idempotencyKey = latestUserTurn.idempotencyKey,
+           messages.contains(where: { message in
+               message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "user" &&
+                   Self.normalizedIdempotencyKey(message.idempotencyKey) == idempotencyKey
+           })
+        {
+            return true
         }
         if let refreshKey = latestUserTurn.refreshKey {
             let occurrenceCount = messages.count { Self.userRefreshIdentityKey(for: $0) == refreshKey }
             return occurrenceCount >= latestUserTurn.occurrence
         }
-        guard let timestamp = latestUserTurn.timestamp else { return false }
+        guard latestUserTurn.idempotencyKey == nil, let timestamp = latestUserTurn.timestamp else { return false }
         return messages.contains { message in
             message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "user" &&
                 message.timestamp == timestamp
@@ -255,7 +268,8 @@ extension OpenClawChatViewModel {
            })
         {
             return messages.index(after: index)
-        } else if let refreshKey = latestUserTurn.refreshKey {
+        }
+        if let refreshKey = latestUserTurn.refreshKey {
             var occurrence = 0
             for index in messages.indices {
                 guard self.userRefreshIdentityKey(for: messages[index]) == refreshKey else { continue }
@@ -264,11 +278,12 @@ extension OpenClawChatViewModel {
                     return messages.index(after: index)
                 }
             }
-        } else if let timestamp = latestUserTurn.timestamp,
-                  let index = messages.lastIndex(where: { message in
-                      message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "user" &&
-                          message.timestamp == timestamp
-                  })
+        }
+        if let timestamp = latestUserTurn.timestamp,
+           let index = messages.lastIndex(where: { message in
+               message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "user" &&
+                   message.timestamp == timestamp
+           })
         {
             return messages.index(after: index)
         }

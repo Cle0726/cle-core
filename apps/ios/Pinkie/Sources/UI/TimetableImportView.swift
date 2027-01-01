@@ -127,6 +127,9 @@ struct SchoolSiteView: View {
     @State private var signedIn = false
     @State private var scanning = false
     @State private var trouble: String?
+    @State private var statusNote: String?
+    @State private var autoNavigatedURLs: Set<String> = []
+    @State private var portalProbeTask: Task<Void, Never>?
     @State private var addressText = ""
     @FocusState private var editingAddress: Bool
 
@@ -146,6 +149,9 @@ struct SchoolSiteView: View {
 
     private func navigateAddress() {
         self.editingAddress = false
+        self.portalProbeTask?.cancel()
+        self.portalProbeTask = nil
+        self.statusNote = nil
         let target = self.addressText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return }
         self.site.go(target)
@@ -153,20 +159,61 @@ struct SchoolSiteView: View {
     }
 
     private var rememberedEntrance: String {
+        if !self.activeAdapter.url.isEmpty,
+           !SchoolSite.isSSOLanding(self.activeAdapter.url),
+           SchoolSite.isSSOLanding(self.site.address) {
+            return self.activeAdapter.url
+        }
         if !self.site.entrance.isEmpty, !SchoolSite.isSearchEngine(self.site.entrance) {
             return self.site.entrance
         }
         return self.site.address
     }
 
+    private func redirectKnownPortalIfNeeded(from currentAddress: String) -> Bool {
+        let target = self.activeAdapter.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty,
+              !SchoolSite.isSSOLanding(target),
+              URL(string: target)?.host?.lowercased() != URL(string: currentAddress)?.host?.lowercased(),
+              !self.autoNavigatedURLs.contains(target) else { return false }
+        self.autoNavigatedURLs.insert(target)
+        self.statusNote = "已登录，正在自动进入教务系统…"
+        self.site.go(target)
+        return true
+    }
+
+    private func handleNeedPortal(from currentAddress: String) {
+        self.syncMatchedSchool(for: currentAddress)
+        if self.redirectKnownPortalIfNeeded(from: currentAddress) { return }
+        guard self.portalProbeTask == nil else { return }
+        let candidates = SchoolSite.portalCandidates(for: currentAddress).filter { !self.autoNavigatedURLs.contains($0) }
+        guard !candidates.isEmpty else {
+            self.statusNote = "已登录，请从页面菜单打开教务系统或输入教务网址"
+            return
+        }
+        for candidate in candidates { self.autoNavigatedURLs.insert(candidate) }
+        self.statusNote = "已登录，正在自动寻找教务系统…"
+        self.portalProbeTask = Task {
+            let reachable = await SchoolSite.probeFirstReachablePortal(candidates)
+            guard !Task.isCancelled else { return }
+            self.portalProbeTask = nil
+            if let reachable {
+                self.statusNote = "找到教务入口，正在进入…"
+                self.site.go(reachable)
+            } else {
+                self.statusNote = "已登录，请从页面菜单打开教务系统或输入教务网址"
+            }
+        }
+    }
+
     private func syncMatchedSchool(for address: String) {
-        guard self.adapter.readsByModel, !self.allSchools.isEmpty else { return }
+        guard self.adapter.readsByModel || self.adapter.url.isEmpty, !self.allSchools.isEmpty else { return }
         if let matched = SchoolScripts.matchAdapter(for: address, in: self.allSchools) {
-            if self.activeAdapter.script != matched.adapter.script {
+            if self.activeSchool.id != matched.school.id || self.activeAdapter != matched.adapter {
                 self.activeSchool = matched.school
                 self.activeAdapter = matched.adapter
             }
-        } else if self.activeAdapter.script != self.adapter.script {
+        } else if self.activeSchool.id != self.school.id || self.activeAdapter != self.adapter {
             self.activeSchool = self.school
             self.activeAdapter = self.adapter
         }
@@ -296,15 +343,18 @@ struct SchoolSiteView: View {
                 case "form":
                     self.signedIn = false
                     self.scanning = false
+                    self.statusNote = nil
                     self.site.recordSchoolEntrance(self.site.address)
                 case "qr":
                     self.signedIn = false
                     self.scanning = true
+                    self.statusNote = nil
                     self.site.recordSchoolEntrance(self.site.address)
                 case "clear":
                     if SchoolSite.isSearchEngine(self.site.address) {
                         self.signedIn = false
                         self.scanning = false
+                        self.statusNote = nil
                         return
                     }
                     self.signedIn = true
@@ -318,7 +368,14 @@ struct SchoolSiteView: View {
                         page: self.site.address,
                         desktop: self.site.desktop,
                         answers: self.importing.answers))
+                    if SchoolSite.isSSOLanding(self.site.address),
+                       self.redirectKnownPortalIfNeeded(from: self.site.address) {
+                        return
+                    }
+                    self.statusNote = nil
                     if self.importing.needsSetup == nil { self.read(.onlyNew) }
+                case "needPortal":
+                    self.handleNeedPortal(from: self.site.address)
                 default: break
                 }
             }
@@ -340,6 +397,8 @@ struct SchoolSiteView: View {
             self.syncMatchedSchool(for: next)
         }
         .onDisappear {
+            self.portalProbeTask?.cancel()
+            self.portalProbeTask = nil
             self.importing.cancel()
             self.site.close()
             self.site.onMessage = { _, _ in }
@@ -376,6 +435,7 @@ struct SchoolSiteView: View {
         if self.importing.needsSetup != nil { return "已导入" }
         if SchoolSite.isSearchEngine(self.site.address) { return "找到你的学校教务入口并登录，碧琪会自动记住登录并定时更新" }
         if self.site.address.isEmpty, !self.site.loading { return "输入学校网址或搜学校名，登录后自动保存并定时更新" }
+        if let statusNote = self.statusNote { return statusNote }
         if self.signedIn { return self.importing.message ?? "正在读取课表…" }
         return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
     }
@@ -393,7 +453,7 @@ struct SchoolSiteView: View {
 
     private func read(_ asking: TimetableImport.Asking) {
         self.syncMatchedSchool(for: self.site.address)
-        self.importing.begin(asking)
+        self.importing.begin(asking, school: self.activeSchool.name, usesModel: self.activeAdapter.readsByModel)
         if let script = try? SchoolScripts.runnable(self.activeAdapter) { self.site.run(script) }
     }
 

@@ -90,13 +90,13 @@ struct HomeView: View {
     @State private var expandedSince: Int64 = 0
     @State private var takeOnOpen = false
     @State private var arrived = false
-    @State private var preferPhoneChat = false
+    @State private var preferPhoneChat = true
     @Environment(TimetableStore.self) private var timetable
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.covered) private var covered
 
     private var connected: Bool { self.model.connection == .on }
-    private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat }
+    private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat || (!self.connected && self.model.chat == nil) }
     private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && self.plans == nil && self.profile == nil && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
     var body: some View {
@@ -154,25 +154,33 @@ struct HomeView: View {
             .animation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87), value: activeDesk)
             .sensoryFeedback(.selection, trigger: self.expandedSince)
         }
-        .onChange(of: self.connected) { _, isConnected in
-            if isConnected { self.preferPhoneChat = false }
-        }
         .onChange(of: self.covered) { _, isCovered in
             if isCovered {
                 dismissPinkieKeyboard()
-            } else if self.connected {
-                self.preferPhoneChat = false
             }
         }
         .onChange(of: self.deck.tab) { dismissPinkieKeyboard() }
         .onChange(of: self.sheet != nil) { _, open in if open { dismissPinkieKeyboard() } }
         .onChange(of: self.model.front.isOpen) { _, open in if open { dismissPinkieKeyboard() } }
-        // If the paired computer stays offline on launch, switch to standalone phone chat instead of spinning forever.
-        .task(id: self.model.computerId != nil && self.model.chat == nil && !self.connected && !self.preferPhoneChat) {
-            guard self.model.computerId != nil, self.model.chat == nil, !self.connected, !self.preferPhoneChat else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled, self.model.chat == nil, !self.connected {
-                self.preferPhoneChat = true
+        .onChange(of: self.model.chat?.pendingRunCount) {
+            self.model.reconcileComputerTask()
+            if self.connected, let chat = self.model.chat, chat.pendingRunCount == 0 {
+                let key = chat.sessionKey
+                Task { await self.model.plan.refresh(sessionKey: key) }
+            }
+        }
+        .onChange(of: self.model.chat?.messages.count) {
+            self.model.reconcileComputerTask()
+        }
+        .onChange(of: self.model.chat?.pendingToolCalls) { oldCalls, newCalls in
+            guard let chat = self.model.chat else { return }
+            let calls = newCalls ?? []
+            self.model.plan.applyLiveToolCalls(calls, sessionKey: chat.sessionKey)
+            let hadPlan = (oldCalls ?? []).contains { $0.name == "plan_update" }
+            let hasPlan = calls.contains { $0.name == "plan_update" }
+            if hadPlan && !hasPlan, self.connected {
+                let key = chat.sessionKey
+                Task { await self.model.plan.refresh(sessionKey: key) }
             }
         }
         .onChange(of: self.directMode, initial: true) { _, direct in self.model.front.directMode = direct }
@@ -187,7 +195,10 @@ struct HomeView: View {
         .sheet(item: self.$sheet) { sheet in
             switch sheet {
             case .chats:
-                ChatsSheet(model: self.model, directMode: self.directMode, onUseComputer: {
+                ChatsSheet(model: self.model, directMode: self.directMode, onUsePhone: {
+                    self.preferPhoneChat = true
+                    self.sheet = nil
+                }, onUseComputer: {
                     self.preferPhoneChat = false
                     self.sheet = nil
                 }, onComputers: {
@@ -326,27 +337,39 @@ struct HomeView: View {
 
     @ViewBuilder private func conversation(topInset: CGFloat) -> some View {
         if self.directMode {
-            RoomPage(room: self.model.computerId != nil && self.model.chat != nil ? "direct-phone" : nil, onBack: {
-                dismissPinkieKeyboard()
-                self.preferPhoneChat = false
-            }, bothEdges: true, allowPull: self.watching) {
-                DirectChatPane(
-                    direct: self.model.directChat,
-                    timetable: self.timetable.timetable,
-                    member: self.model.membership,
-                    onPlans: { self.plans = $0 },
-                    onSchedule: { dismissPinkieKeyboard(); self.timetable.shown = true },
-                    onComputers: { dismissPinkieKeyboard(); self.onComputers() })
-            }
+            let computerStatus: String? = {
+                guard let chat = self.model.chat else { return nil }
+                return activeWorkLabel(
+                    pendingRunCount: max(chat.pendingRunCount, self.model.activeComputerTask != nil ? 1 : 0),
+                    pendingTools: chat.pendingToolCalls,
+                    streamingText: chat.streamingAssistantText,
+                    controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil
+                )
+            }()
+            DirectChatPane(
+                direct: self.model.directChat,
+                timetable: self.timetable.timetable,
+                member: self.model.membership,
+                cards: self.model.cards,
+                plan: self.model.plan,
+                computerConnected: self.connected,
+                activeTask: self.model.activeComputerTask,
+                computerStatus: computerStatus,
+                onPlans: { self.plans = $0 },
+                onOpenCard: { self.card = $0 },
+                onOpenScreen: { self.full = true },
+                onStopComputerTask: { self.model.stopComputerTask() },
+                onSchedule: { dismissPinkieKeyboard(); self.timetable.shown = true },
+                onComputers: { dismissPinkieKeyboard(); self.onComputers() })
         } else if let chat = self.model.chat {
             RoomPage(room: self.model.roomHere == nil ? nil : chat.sessionKey, onBack: { self.model.leaveRoom() }) {
-                ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, member: self.model.membership, onPlans: { self.plans = $0 }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
+                ChatPane(chat: chat, cards: self.model.cards, memory: self.model.memory, plan: self.model.plan, connected: self.connected, member: self.model.membership, onPlans: { self.plans = $0 }, onOpen: { self.card = $0 }, onChats: { self.sheet = .chats }, onSchedule: { self.timetable.shown = true }, operating: self.model.live.state.working != nil, controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil)
                     .overlay(alignment: .top) {
                         if !self.connected || self.model.memory.routing == .failed || self.model.memory.routing == .unsupported {
                             Button {
                                 self.preferPhoneChat = true
                             } label: {
-                                Text(self.connected ? "手机记忆暂不可用 · 点此手机直连" : "电脑未在线 · 点此先用手机直连聊天")
+                                Text(self.connected ? "返回手机对话" : "电脑未在线 · 返回手机对话")
                                     .font(.song(13, .medium, relativeTo: .caption))
                                     .foregroundStyle(Glass.ink)
                                     .padding(.horizontal, 14)
@@ -360,11 +383,13 @@ struct HomeView: View {
             }
         } else {
             VStack(spacing: 14) {
-                ProgressView("正在连接电脑…").font(.subheadline).foregroundStyle(Glass.inkSoft)
+                Text("电脑当前未在线")
+                    .font(.subheadline)
+                    .foregroundStyle(Glass.inkSoft)
                 Button {
                     self.preferPhoneChat = true
                 } label: {
-                    Text("先在手机上直接聊天")
+                    Text("返回手机对话")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Glass.ink)
                         .padding(.horizontal, 16)
@@ -430,12 +455,29 @@ struct HomeView: View {
     private var inkState: InkState {
         if self.directMode {
             let direct = self.model.directChat
-            return .choose(
-                pending: direct.sending,
-                operating: false,
-                controlled: false,
-                connected: true,
-                replying: direct.streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            if direct.sending {
+                return .choose(
+                    pending: true,
+                    operating: false,
+                    controlled: false,
+                    connected: true,
+                    replying: direct.streamingText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            }
+            if self.connected, let chat = self.model.chat {
+                let waiting = !self.model.cards.commands.isEmpty || !self.model.cards.waiting.isEmpty
+                if self.model.activeComputerTask != nil || chat.pendingRunCount > 0 || waiting {
+                    return .choose(
+                        pending: self.model.activeComputerTask != nil || chat.pendingRunCount > 0,
+                        operating: self.model.live.state.working != nil,
+                        controlled: self.model.live.state.control != nil,
+                        connected: true,
+                        waiting: waiting,
+                        tool: chat.pendingToolCalls.last?.name,
+                        action: memoryAction(chat.pendingToolCalls.last),
+                        replying: false)
+                }
+            }
+            return .name
         }
         let live = self.model.live.state
         let chat = self.model.chat
@@ -457,15 +499,17 @@ struct HomeView: View {
             }
             Spacer(minLength: 8)
             let key = self.directMode ? "direct-phone" : (self.model.chat?.sessionKey ?? phoneMain(self.model.mainKey))
-            let scope = self.directMode ? "手机直连" : chatScope(key)
-            let statusWord = self.connected ? "，电脑在线" : (self.directMode ? "，手机直连" : "，正在连接电脑")
-            if self.deck.tab == .chat, let here = self.model.roomHere {
-                RoomTitle(name: here.name, state: here.state, statusWord: statusWord) { self.model.leaveRoom() }
+            let scope = self.directMode ? "手机对话" : chatScope(key)
+            let statusWord = self.connected ? "，电脑在线" : ""
+            if self.deck.tab == .chat, !self.directMode, let here = self.model.roomHere {
+                let liveCaption = self.inkState.busy ? self.inkState.caption(scope: scope, tool: self.model.chat?.pendingToolCalls.last?.name) : nil
+                RoomTitle(name: here.name, state: here.state, statusWord: statusWord, busy: self.inkState.busy, liveState: liveCaption) { self.model.leaveRoom() }
                     .transition(.opacity)
             } else if self.deck.tab == .chat {
+                let activeTool = self.directMode ? (self.model.activeComputerTask != nil ? self.model.chat?.pendingToolCalls.last?.name : nil) : self.model.chat?.pendingToolCalls.last?.name
                 Button { self.sheet = .chats } label: {
                     SessionRibbon(
-                        cue: key, state: self.inkState, tool: self.directMode ? nil : self.model.chat?.pendingToolCalls.last?.name,
+                        cue: key, state: self.inkState, tool: activeTool,
                         event: self.directMode ? nil : self.model.chat?.lastRunEnding,
                         directEnding: self.directMode ? self.model.directChat.lastEnding : nil,
                         scope: scope)
@@ -475,7 +519,7 @@ struct HomeView: View {
                 .accessibilityLabel("Pinkie，" + scope + statusWord)
                 .buttonStyle(Jelly(down: 0.96))
                 .modifier(Landing(letter: self.letter))
-                .accessibilityValue(self.directMode ? "手机直连对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
+                .accessibilityValue(self.directMode ? "手机对话" : sessionTitle(self.model.chat?.sessionKey ?? self.model.mainKey, mainKey: self.model.mainKey, sessions: self.model.chat?.sessions ?? []))
                 .accessibilityHint("对话列表")
                 .transition(.opacity)
             } else if self.deck.tab == .memory {
@@ -486,6 +530,16 @@ struct HomeView: View {
             Spacer(minLength: 8)
             RoundButton(icon: "desktopcomputer", label: self.connected ? "看电脑" : "连电脑") {
                 if self.connected { self.full = true } else { self.onComputers() }
+            }
+            .overlay(alignment: .topTrailing) {
+                if self.connected {
+                    Circle()
+                        .fill(Glass.good)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Glass.paper, lineWidth: 1.5))
+                        .offset(x: -2, y: 2)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -556,6 +610,7 @@ private struct ChatsSheet: View {
 
     let model: PinkieModel
     var directMode = false
+    var onUsePhone: () -> Void = {}
     var onUseComputer: () -> Void = {}
     var onComputers: () -> Void = {}
     let onClose: () -> Void
@@ -604,25 +659,27 @@ private struct ChatsSheet: View {
     }
 
     @ViewBuilder private var directList: some View {
-        Row(title: "手机直连对话 · 无需电脑", selected: true) { self.onClose() }
-        Text("当前在手机上直接和碧琪聊天；连接电脑后可同步查看电脑上的历史对话。")
+        Row(title: "手机对话 · 随时可用", selected: true) { self.onClose() }
+        Text(self.model.connection == .on
+             ? "电脑已在线：日常聊天由手机直接快速回复，需要操作电脑时会自动派给电脑执行。"
+             : "日常聊天直接在手机进行，后台会自动检测电脑连接状态。")
             .font(.footnote)
             .foregroundStyle(Glass.inkSoft)
             .frame(maxWidth: .infinity, alignment: .leading)
         if self.model.connection == .on {
-            Button(action: self.onUseComputer) { Text("切回电脑对话").frame(maxWidth: .infinity) }
-                .buttonStyle(MainPill())
+            Button(action: self.onUseComputer) { Text("查看电脑对话记录").frame(maxWidth: .infinity) }
+                .buttonStyle(QuietPill())
         }
         Button {
             self.model.directChat.reset()
             self.onClose()
-        } label: { Text("开始新对话").frame(maxWidth: .infinity) }
+        } label: { Text("开始新手机对话").frame(maxWidth: .infinity) }
             .buttonStyle(MainPill())
             .disabled(self.model.directChat.sending)
         Button {
             self.onClose()
             self.onComputers()
-        } label: { Text("连接电脑").frame(maxWidth: .infinity) }
+        } label: { Text(self.model.connection == .on ? "管理电脑连接" : "连接电脑").frame(maxWidth: .infinity) }
             .buttonStyle(QuietPill())
     }
 
@@ -632,6 +689,7 @@ private struct ChatsSheet: View {
         let rows = searchSessions(self.all, found: self.found, query: self.query, mainKey: mainKey).filter { $0.key != phone && $0.key != mainKey }
         let showPhone = self.words.isEmpty || "手机主对话 · 手机记忆".contains(self.words)
         let showDesktop = self.words.isEmpty || "电脑主对话 · 电脑记忆".contains(self.words) || sessionTitle(mainKey, mainKey: mainKey, sessions: self.all).localizedCaseInsensitiveContains(self.words)
+        Row(title: "返回手机对话", selected: false) { self.onUsePhone() }
         Field(label: "搜索", text: self.$query)
         if self.searching { ProgressView("正在搜索对话…").font(.caption).controlSize(.small) }
         ScrollView {

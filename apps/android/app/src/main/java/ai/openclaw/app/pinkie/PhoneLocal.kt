@@ -4,6 +4,15 @@ import android.content.Context
 import java.io.File
 import java.security.MessageDigest
 
+/** Account-scoped standalone phone chat file, never wiped when computers connect, disconnect or switch. */
+internal fun phoneChatFile(
+  context: Context,
+  username: String,
+): File {
+  val account = MessageDigest.getInstance("SHA-256").digest(username.toByteArray()).joinToString("") { "%02x".format(it) }
+  return File(context.filesDir, "phone/$account/direct-chat.json")
+}
+
 /** A phone-only account keeps its original directory when it pairs for the first time. */
 internal fun phoneDirectory(
   context: Context,

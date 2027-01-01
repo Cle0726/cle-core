@@ -188,4 +188,56 @@ struct DirectChatTests {
         #expect(memories.records.map(\.text) == ["每周五下午有例会"])
         #expect(todos.items.map(\.title) == ["交实验报告"])
     }
+
+    @MainActor @Test func computerTaskDispatchSeparatesPhoneChatAndPreservesLegacyHistory() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "dispatch-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "direct-chat.json")
+
+        // Verify raw <computer_task> tags are stripped during streaming and parsed cleanly.
+        #expect(PhoneLocal.visible("好的，我派给电脑去查。\n<computer_ta", streaming: true) == "好的，我派给电脑去查。")
+        let rawReply = """
+        好的，马上派给电脑上的碧琪去查学习通。
+        <computer_task>{"title":"查学习通","prompt":"打开学习通查看未完成任务点"}</computer_task>
+        """
+        #expect(PhoneLocal.visible(rawReply) == "好的，马上派给电脑上的碧琪去查学习通。")
+        let parsed = try #require(PhoneLocal.computerTask(from: rawReply))
+        #expect(parsed.title == "查学习通")
+        #expect(parsed.prompt == "打开学习通查看未完成任务点")
+
+        // Online prompt instructs <computer_task>; offline prompt tells user computer is disconnected.
+        #expect(buildDirectSystemPrompt(timetable: Timetable(), computerOnline: true).contains("<computer_task>"))
+        #expect(buildDirectSystemPrompt(timetable: Timetable(), computerOnline: false).contains("当前未连接"))
+
+        // Dispatch fires when computer is online and result appends idempotently.
+        var dispatched: [ComputerTaskRequest] = []
+        var online = true
+        let chat = PinkieDirectChat(file: file, transport: { _, _ in rawReply })
+        chat.setComputerBridge(isOnline: { online }, onDispatch: { req in
+            dispatched.append(req)
+            return online
+        })
+        chat.bind(username: "alice")
+        #expect(chat.send("帮我查电脑上的学习通", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(dispatched == [parsed])
+        #expect(chat.messages.last?.text == "好的，马上派给电脑上的碧琪去查学习通。")
+
+        chat.appendComputerResult(title: "查学习通", text: "还有 2 个任务点未完成。", runKey: "run-1")
+        chat.appendComputerResult(title: "查学习通", text: "还有 2 个任务点未完成。", runKey: "run-1")
+        #expect(chat.messages.filter { $0.fromComputer == true }.count == 1)
+
+        // When computer is offline, user is explicitly told instead of silently failing.
+        online = false
+        #expect(chat.send("再查一次电脑文件", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.last?.text.contains("电脑现在还没连上") == true)
+
+        // Legacy username|hostHash owner migrates cleanly without wiping offline history.
+        let legacyJSON = #"{"username":"alice|deadbeef","messages":[{"id":"m1","role":"user","text":"保留历史","timestampMs":1}]}"#
+        try legacyJSON.write(to: file, atomically: true, encoding: .utf8)
+        let migrated = PinkieDirectChat(file: file)
+        migrated.bind(username: "alice")
+        #expect(migrated.messages.map(\.text) == ["保留历史"])
+    }
 }

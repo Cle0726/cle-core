@@ -232,15 +232,30 @@ final class SchoolWatch {
         let importing = TimetableImport(school: school, store: self.store, answers: last.answers, model: adapter.readsByModel ? self.tableModel : nil, watch: watch)
         // The script for any page of the system need not be at the page the user was on; a page read by the model does.
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
+        var redirectedSSO = false
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
             importing.receive(message)
             if importing.needsSetup != nil { end.yield(.read) }
             if let fill = signIn.receive(origin, message) { site?.run(fill) }
+            let currentAddress = site?.address ?? ""
+            let ssoTarget: String = {
+                if !last.page.isEmpty, !SchoolSite.isSSOLanding(last.page) { return last.page }
+                if !adapter.url.isEmpty, !SchoolSite.isSSOLanding(adapter.url) { return adapter.url }
+                return ""
+            }()
             switch pageSays(message) {
             case "form" where signIn.stuck: end.yield(.signIn)
             case "qr": end.yield(.signIn)
+            case "clear" where !redirectedSSO && SchoolSite.isSSOLanding(currentAddress) && !ssoTarget.isEmpty && URL(string: ssoTarget)?.host?.lowercased() != URL(string: currentAddress)?.host?.lowercased():
+                redirectedSSO = true
+                there = true
+                site?.go(ssoTarget)
+            case "needPortal" where !redirectedSSO && !ssoTarget.isEmpty && URL(string: ssoTarget)?.host?.lowercased() != URL(string: currentAddress)?.host?.lowercased():
+                redirectedSSO = true
+                there = true
+                site?.go(ssoTarget)
             case "clear" where there:
                 importing.begin(.nothing)
                 site?.run(script)

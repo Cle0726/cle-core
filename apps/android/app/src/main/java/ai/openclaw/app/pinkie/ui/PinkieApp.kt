@@ -61,6 +61,7 @@ fun PinkieApp(viewModel: MainViewModel) {
             app.pinkieShare.pending.value
               ?.let(app.pinkieShare::consume)
             app.directChat.clear()
+            app.pinkiePlan.clear()
             app.pinkieCards.invalidateTrust()
             app.pinkieMemory.invalidate()
             showComputers = false
@@ -106,6 +107,7 @@ fun PinkieApp(viewModel: MainViewModel) {
                 runCatching { local.briefing.sync(computer, request) }
                 runCatching { local.todos.sync(computer, request) }
                 runCatching { local.memories.sync(request) }
+                runCatching { app.pinkieCards.syncTimetable(app.timetable.state.value) }
                 delay(30_000)
               }
             }
@@ -119,6 +121,7 @@ fun PinkieApp(viewModel: MainViewModel) {
           }
           LaunchedEffect(host, connection.isConnected) {
             app.pinkieMemory.invalidateComputer()
+            app.pinkiePlan.clear()
             if (connection.isConnected) {
               app.pinkieMemory.checkRouting()
             } else {

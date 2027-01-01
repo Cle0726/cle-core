@@ -181,11 +181,16 @@ class SchoolPage(
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(view, everyPage, setOf("*"))
   }
 
+  fun recordSchoolEntrance(urlString: String) {
+    val (normalized, _) = normalizeSchoolUrl(urlString) ?: return
+    if (!isSearchEngineUrl(normalized)) entrance = normalized
+  }
+
   fun go(typed: String) {
-    val wanted = typed.trim()
-    if (wanted.isEmpty()) return
-    entrance = if (wanted.startsWith("http://") || wanted.startsWith("https://")) wanted else "https://$wanted"
-    view.loadUrl(entrance)
+    val (target, _) = resolveSchoolInput(typed) ?: return
+    if (!isSearchEngineUrl(target)) entrance = target
+    address = target
+    view.loadUrl(target)
   }
 
   /** The code on the page goes to the photos: a phone cannot scan its own screen. */

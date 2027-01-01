@@ -79,23 +79,23 @@ private struct OnPage: ViewModifier {
 }
 
 extension View {
-    /// Lines scrolled past the top thin out instead of being cut: gone above `clear`, whole again a
-    /// long curve below it. At the other end they are gone before the composer lying `covering` high.
-    func fadeEdges(clear: CGFloat = 0, covering: CGFloat) -> some View {
-        // How solid a line is on its way out, along a curve with no visible start or end.
+    /// Lines scrolled past the top bar vanish cleanly below `clear` instead of bleeding behind header controls.
+    /// At the bottom, the mask stays aligned to the safe area above the composer and keyboard (never eating into
+    /// visible replies when the keyboard rises) with a gentle 14pt feather at the composer lip.
+    func fadeEdges(clear: CGFloat = 0, covering _: CGFloat = 0) -> some View {
         let curve: [Double] = [0, 0.156, 0.5, 0.844, 1]
         let coming = curve.enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: Double($0.offset) / 4) }
         let going = curve.reversed().enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: Double($0.offset) / 4) }
+        let topClear = max(0, clear)
         return self.mask {
             VStack(spacing: 0) {
-                Color.clear.frame(height: clear)
-                LinearGradient(stops: coming, startPoint: .top, endPoint: .bottom).frame(height: 56)
+                if topClear > 0 {
+                    Color.clear.frame(height: topClear)
+                    LinearGradient(stops: coming, startPoint: .top, endPoint: .bottom).frame(height: 22)
+                }
                 Color.black
-                LinearGradient(stops: going, startPoint: .top, endPoint: .bottom).frame(height: 56)
-                // The band under the composer, down to the physical edge of the phone.
-                Color.clear.frame(height: max(0, covering + 24))
+                LinearGradient(stops: going, startPoint: .top, endPoint: .bottom).frame(height: 14)
             }
-            .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 }

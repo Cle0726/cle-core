@@ -77,6 +77,16 @@ class SchoolWatch(
   private val _status = MutableStateFlow(SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn, changed = memory.changed))
   val status: StateFlow<SchoolStatus> = _status.asStateFlow()
 
+  /** Records a school platform right after sign-in so scheduled background updates still work. */
+  fun rememberSignedInSite(school: LastSchool) {
+    if (!memory.keep || !school.address.startsWith("http")) return
+    if (isSearchEngineUrl(school.address) || (school.page.isNotBlank() && isSearchEngineUrl(school.page))) return
+    if (memory.last != school) {
+      memory.last = school
+      SchoolWatchJob.keep(app)
+    }
+  }
+
   /** After an import by hand: everything there is known to the user, and watching begins. */
   fun begin(
     school: LastSchool,
@@ -167,6 +177,13 @@ class SchoolWatch(
         .toSet()
     }
     if (classes(old) == classes(proposed)) return memory.read(print)
+    if (old.courses.isEmpty() && proposed.courses.isNotEmpty()) {
+      store.update { proposed }
+      memory.read(print)
+      settle(read = true)
+      weekAhead()
+      return
+    }
     val changes = changesBetween(old, proposed, LocalDate.now())
     remember(changes)
     if (memory.differs(print)) {
@@ -213,6 +230,7 @@ class SchoolWatch(
     val importing = TimetableImport(school, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
     // The script for any page of the system need not be at the page the user was on; a page read by the model does.
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
+    var redirectedSso = false
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
@@ -222,16 +240,33 @@ class SchoolWatch(
       page.listen(scripts.signIn()) { origin, message ->
         importing.receive(message)
         signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
+        val currentAddress = page.address
+        val ssoTarget =
+          when {
+            last.page.isNotBlank() && !isSsoLandingUrl(last.page) -> last.page
+            adapter.url.isNotBlank() && !isSsoLandingUrl(adapter.url) -> adapter.url
+            else -> ""
+          }
         when (pageSays(message)) {
           "form" -> if (signIn.stuck) ended.complete(Visit.SignIn)
           "qr" -> ended.complete(Visit.SignIn)
           "clear" ->
-            if (there) {
+            if (!redirectedSso && isSsoLandingUrl(currentAddress) && ssoTarget.isNotBlank() && hostOfUrl(ssoTarget) != hostOfUrl(currentAddress)) {
+              redirectedSso = true
+              there = true
+              page.go(ssoTarget)
+            } else if (there) {
               importing.begin(TimetableImport.Asking.Nothing)
               page.view.evaluateJavascript(scripts.runnable(adapter), null)
             } else {
               there = true
               page.go(last.page)
+            }
+          "needPortal" ->
+            if (!redirectedSso && ssoTarget.isNotBlank() && hostOfUrl(ssoTarget) != hostOfUrl(currentAddress)) {
+              redirectedSso = true
+              there = true
+              page.go(ssoTarget)
             }
         }
       }

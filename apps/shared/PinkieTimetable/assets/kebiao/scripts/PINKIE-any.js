@@ -139,23 +139,111 @@
 
   const look = () => fromTables(weekTable) || fromBoxes() || fromTables(listTable);
 
-  // Menus call it many things. Each is tried once a visit, the plainest first.
-  function door() {
-    const tried = JSON.parse(sessionStorage.getItem('pinkieDoors') || '[]');
-    const doors = [];
+  const isSSOPage = () =>
+    /(?:^|\.)(?:authserver|ids|cas|sso|pass|login|iam|oauth|unified)\./i.test(location.hostname)
+    || /\/(?:personalInfo|personCenter|authserver)(?:\/|$)/i.test(location.pathname);
+
+  function clickDoor(node) {
+    if (node.tagName === 'A' && node.getAttribute('target') === '_blank') node.removeAttribute('target');
+    node.click();
+  }
+
+  function findBestDoor(tried) {
+    const timetableDoors = [];
+    const portalDoors = [];
     for (const page of pages()) {
-      for (const node of page.querySelectorAll('a, button, li, span, div, td, [role=menuitem], [role=tab]')) {
+      for (const node of page.querySelectorAll('a, button, li, span, div, td, [role=menuitem], [role=tab], [role=link]')) {
         const name = bare(node.textContent);
-        if (name.length > 14 || !/课表|课程表/.test(name) || /教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name) || tried.includes(name)) continue;
-        if ([...node.children].some((child) => bare(child.textContent) === name)) continue;
-        doors.push({ node, name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1) });
+        const href = String((node.getAttribute && node.getAttribute('href')) || '');
+        const onclick = String((node.getAttribute && node.getAttribute('onclick')) || '');
+        if (name.length > 20) continue;
+        if (name && [...node.children].some((child) => bare(child.textContent) === name)) continue;
+        if (name.length <= 14 && /课表|课程表/.test(name) && !/教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name)) {
+          if (!tried.includes(name)) {
+            timetableDoors.push({ node, name, key: name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1), announce: false });
+          }
+          continue;
+        }
+        if (/退出|注销|修改密码|忘记密码|绑定|换绑|账号管理|个人资料|安全设置|成绩|考务|选课|评教|教材|教室|教师|班级|打印|导出|下载|帮助|反馈/.test(name)) continue;
+        const isAcademic = /教务系统|教务管理|教学管理|综合教务|本科教务|研究生教务|教务处|教务平台/.test(name)
+          || (node.tagName === 'A' && name.length > 0 && /(?:\/jwglxt|\/xtgl\/|jwxt|zfjw|jwgl|kbcx|xskbcx)/i.test(`${href} ${onclick}`));
+        const isPortal = /信息门户|融合门户|网上办事大厅|办事大厅|服务大厅|一站式|智慧校园|应用中心|我的应用|全部应用|学生服务|教学服务|综合服务|校园门户/.test(name)
+          || (node.tagName === 'A' && name.length > 0 && /ehall/i.test(href));
+        if (!isAcademic && !isPortal) continue;
+        const key = `${location.pathname}|${name || href}`;
+        if (tried.includes(key)) continue;
+        portalDoors.push({
+          node,
+          name: name || '教务系统',
+          key,
+          rank: (isAcademic ? 10 : 12) + (visible(node) ? 0 : 1),
+          announce: true,
+        });
       }
     }
-    doors.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
-    if (!doors.length) return false;
-    sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, doors[0].name]));
-    doors[0].node.click();
-    return true;
+    const list = timetableDoors.length ? timetableDoors : portalDoors;
+    list.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
+    return list[0] || null;
+  }
+
+  function findMenuToggle() {
+    const menus = JSON.parse(sessionStorage.getItem('pinkieMenus') || '[]');
+    if (menus.includes(location.href)) return null;
+    const candidates = [];
+    for (const node of document.querySelectorAll('button, a, [role=button], i, span, div')) {
+      if (!visible(node)) continue;
+      const box = node.getBoundingClientRect();
+      if (box.width < 16 || box.width > 72 || box.height < 16 || box.height > 72 || box.top < 0 || box.top > 160) continue;
+      const text = bare(node.textContent);
+      if (text.length > 4) continue;
+      const hint = [node.id, node.getAttribute('class'), node.getAttribute('aria-label'), node.getAttribute('title'), text].join(' ');
+      if (/close|关闭|back|返回|logout|退出|user|avatar|头像|search|搜索|lang|语言|help|帮助/i.test(hint)) continue;
+      const explicit = /^(?:☰|≡|菜单|导航|应用)$/.test(text)
+        || /菜单|导航|展开|侧栏/i.test(hint)
+        || /(?:^|[\s_-])(?:hamburger|menu[-_]?btn|menu[-_]?toggle|nav[-_]?toggle|navbar[-_]?toggle|sidebar[-_]?toggle|drawer[-_]?toggle|icon[-_]?menu|el-icon-s-unfold|icon-caidan|toggle-menu|s-unfold|menu-icon|nav-menu-btn)(?:$|[\s_-])/i.test(hint);
+      if (!explicit) continue;
+      if ([...node.children].some((child) => visible(child) && /(?:hamburger|menu|unfold|caidan)/i.test([child.id, child.getAttribute('class')].join(' ')))) continue;
+      candidates.push({ node, left: box.left });
+    }
+    candidates.sort((a, b) => a.left - b.left);
+    if (!candidates.length) return null;
+    sessionStorage.setItem('pinkieMenus', JSON.stringify([...menus, location.href]));
+    return candidates[0].node;
+  }
+
+  // Menus call it many things. Each is tried once a visit, the plainest first.
+  async function door() {
+    const tried = JSON.parse(sessionStorage.getItem('pinkieDoors') || '[]');
+    if (tried.length >= 8) return false;
+    const hit = findBestDoor(tried);
+    if (hit) {
+      sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, hit.key]));
+      if (hit.announce) bridge.showToast(`正在进入「${hit.name}」…`);
+      clickDoor(hit.node);
+      return true;
+    }
+    const toggle = findMenuToggle();
+    if (toggle) {
+      toggle.click();
+      await wait(450);
+      const revealed = findBestDoor(tried);
+      if (revealed) {
+        sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, revealed.key]));
+        if (revealed.announce) bridge.showToast(`正在进入「${revealed.name}」…`);
+        clickDoor(revealed.node);
+      }
+      return true;
+    }
+    if (isSSOPage() && bridge.needPortal) {
+      const portals = JSON.parse(sessionStorage.getItem('pinkiePortals') || '[]');
+      if (!portals.includes(location.origin)) {
+        sessionStorage.setItem('pinkiePortals', JSON.stringify([...portals, location.origin]));
+        bridge.showToast('已登录，正在查找教务系统…');
+        bridge.needPortal(location.href);
+        return true;
+      }
+    }
+    return false;
   }
 
   // "1-16周", "1-15(单周)", "2,4-8双"; nothing said means every week.
@@ -253,10 +341,12 @@
       const last = Math.max(0, ...found.courses.map((course) => course.endSection || 0));
       if (found.slots.length >= last && last && found.slots.every((slot, i) => slot.number === i + 1)) await ask.savePresetTimeSlots(found.slots);
       sessionStorage.removeItem('pinkieDoors');
+      sessionStorage.removeItem('pinkieMenus');
+      sessionStorage.removeItem('pinkiePortals');
       return bridge.notifyTaskCompletion();
     }
     // Give a page time to bring its own table before pressing anything on it.
-    if (!week && ++quiet % 4 === 2 && !door() && quiet > 8) bridge.showToast('打开有课表的那一页，会自动读出来');
+    if (!week && ++quiet % 4 === 2 && !(await door()) && quiet > 8) bridge.showToast('打开有课表的那一页，会自动读出来');
     await wait(800);
   }
 })();

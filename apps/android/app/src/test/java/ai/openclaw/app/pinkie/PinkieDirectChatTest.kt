@@ -321,5 +321,48 @@ class PinkieDirectChatTest {
     assertTrue(prompt.contains("课前 15 分钟本地提醒"))
     assertTrue(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
     assertTrue(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
+    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computerOnline = true).contains("<computer_task>"))
+    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computerOnline = false).contains("当前未连接"))
   }
+
+  @Test
+  fun computerTaskDispatchHonorsOnlineStateDeduplicatesResultsAndMigratesLegacyOwner() =
+    runTest {
+      val file = File(folder.root, "dispatch-chat.json")
+      val rawReply =
+        "好的，马上派给电脑上的碧琪去查学习通。\n" +
+          """<computer_task>{"title":"查学习通","prompt":"打开学习通查看未完成任务点"}</computer_task>"""
+      val parsed = parseComputerTask(rawReply)
+      assertEquals(ComputerTaskRequest("查学习通", "打开学习通查看未完成任务点"), parsed)
+
+      val dispatched = mutableListOf<ComputerTaskRequest>()
+      var online = true
+      val chat = PinkieDirectChat(file = file, stream = { _, _ -> rawReply }, scope = this)
+      chat.setComputerBridge(
+        isOnline = { online },
+        onDispatch = { req ->
+          dispatched += req
+          online
+        },
+      )
+      chat.bind("alice")
+      assertTrue(chat.send("帮我查电脑上的学习通", Timetable()))
+      advanceUntilIdle()
+      assertEquals(listOf(parsed), dispatched)
+      assertEquals("好的，马上派给电脑上的碧琪去查学习通。", chat.state.value.messages.last().text)
+
+      chat.appendComputerResult("查学习通", "还有 2 个任务点未完成。", "run-1")
+      chat.appendComputerResult("查学习通", "还有 2 个任务点未完成。", "run-1")
+      assertEquals(1, chat.state.value.messages.count { it.fromComputer })
+
+      online = false
+      assertTrue(chat.send("再查一次电脑文件", Timetable()))
+      advanceUntilIdle()
+      assertTrue(chat.state.value.messages.last().text.contains("电脑现在还没连上"))
+
+      file.writeText("""{"username":"alice|deadbeef","messages":[{"id":"m1","role":"user","text":"保留历史","timestampMs":1}]}""")
+      val migrated = PinkieDirectChat(file = file, stream = { _, _ -> "" }, scope = this)
+      migrated.bind("alice")
+      assertEquals(listOf("保留历史"), migrated.state.value.messages.map { it.text })
+    }
 }
