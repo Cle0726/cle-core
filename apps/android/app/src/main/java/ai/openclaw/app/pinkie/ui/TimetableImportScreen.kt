@@ -320,16 +320,18 @@ private fun SchoolBrowser(
           scanning = false
           trouble = null
           syncMatchedSchool(page.address)
-          app.schoolWatch.rememberSignedInSite(
-            LastSchool(
-              id = activeSchool.id,
-              script = activeAdapter.script,
-              address = rememberedEntrance(),
-              page = page.address,
-              desktop = page.desktop,
-              answers = answers.toMap(),
-            ),
-          )
+          if (activeAdapter.url.isNotBlank()) {
+            app.schoolWatch.rememberSignedInSite(
+              LastSchool(
+                id = activeSchool.id,
+                script = activeAdapter.script,
+                address = rememberedEntrance(),
+                page = page.address,
+                desktop = page.desktop,
+                answers = answers.toMap(),
+              ),
+            )
+          }
           if (isSsoLandingUrl(page.address) && redirectKnownPortalIfNeeded(page.address)) return@listen
           statusNote = null
           if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
@@ -338,10 +340,13 @@ private fun SchoolBrowser(
       }
     }
     val last = app.schools.last
+    val hasCourses =
+      app.timetable.state.value.courses
+        .isNotEmpty()
     // The model starts from the page it read; the other scripts from where the user went in.
     val start =
       initialUrl
-        ?: if (last?.id == school.id && last.script == adapter.script && (adapter.url.isNotBlank() || app.timetable.state.value.courses.isNotEmpty())) {
+        ?: if (last?.id == school.id && last.script == adapter.script && (adapter.url.isNotBlank() || hasCourses)) {
           last.page.takeIf { adapter.readsByModel && it.isNotBlank() } ?: last.address
         } else {
           adapter.url

@@ -210,7 +210,12 @@ private fun WeekScreen(
                 "正在后台自动找课表，找到后会自动导入并提醒你",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalGlass.current.inkSoft,
-                modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell).padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .clip(Radii.cell)
+                    .background(LocalGlass.current.cell)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
               )
             }
             MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)

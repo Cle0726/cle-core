@@ -272,26 +272,37 @@ struct SchoolSiteView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 6)
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Button { self.site.goBack() } label: {
-                    Image(systemName: "chevron.backward").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                    Image(systemName: "chevron.backward").font(.footnote.weight(.medium)).frame(width: 28, height: 26).contentShape(.rect)
                 }
                 .buttonStyle(.plain).disabled(!self.site.canGoBack).opacity(self.site.canGoBack ? 1 : 0.35).accessibilityLabel("后退")
                 Button { self.site.goForward() } label: {
-                    Image(systemName: "chevron.forward").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).frame(width: 28, height: 26).contentShape(.rect)
                 }
                 .buttonStyle(.plain).disabled(!self.site.canGoForward).opacity(self.site.canGoForward ? 1 : 0.35).accessibilityLabel("前进")
                 Button { self.site.stopOrReload() } label: {
-                    Image(systemName: self.site.loading ? "xmark" : "arrow.clockwise").font(.body.weight(.medium)).frame(width: 34, height: 30).contentShape(.rect)
+                    Image(systemName: self.site.loading ? "xmark" : "arrow.clockwise").font(.footnote.weight(.medium)).frame(width: 28, height: 26).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityLabel(self.site.loading ? "停止加载" : "刷新网页")
-                Spacer()
-                if self.activeAdapter.script != self.adapter.script {
+                Spacer(minLength: 4)
+                if !self.site.address.isEmpty, !SchoolSite.isSearchEngine(self.site.address), !self.site.unreachable, self.importing.needsSetup == nil, !self.importing.reading, !self.scanning, self.importing.trouble == nil {
+                    Button { self.finishLoginInBackground() } label: {
+                        Text("登录完成，找课表")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Glass.onPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Glass.accent, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(self.site.loading)
+                } else if self.activeAdapter.script != self.adapter.script {
                     Text("已匹配：\(self.activeSchool.name)").font(.caption).foregroundStyle(Glass.accent).lineLimit(1)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
             if self.site.loading {
                 ProgressView(value: min(1, max(0.08, self.site.progress)))
                     .tint(Glass.accent)
@@ -327,8 +338,8 @@ struct SchoolSiteView: View {
                     }
                 }
                 .overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(self.line).font(.subheadline).foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red).lineLimit(2)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(self.line).font(.footnote).foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red).lineLimit(1)
                 if self.importing.reading {
                     ProgressView().frame(maxWidth: .infinity)
                     Button { self.importing.cancel("已取消") } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
@@ -339,20 +350,16 @@ struct SchoolSiteView: View {
                 }
                 Toggle("保持登录", isOn: self.$keep)
                     .onChange(of: self.keep) { _, keep in self.watch.memory.keep = keep }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
                     .cell()
                 if self.scanning, !self.site.unreachable {
                     Button { self.scan() } label: { Text("存二维码，去微信扫").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
-                if !self.site.address.isEmpty, !SchoolSite.isSearchEngine(self.site.address), !self.site.unreachable, self.importing.needsSetup == nil, !self.importing.reading, !self.scanning, self.importing.trouble == nil {
-                    Button { self.finishLoginInBackground() } label: { Text("登录完成，后台找课表").frame(maxWidth: .infinity) }
-                        .buttonStyle(MainPill()).disabled(self.site.loading)
-                }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
         }
         .onAppear {
             self.allSchools = (try? SchoolScripts.schools()) ?? []
@@ -381,13 +388,15 @@ struct SchoolSiteView: View {
                     self.scanning = false
                     self.trouble = nil
                     self.syncMatchedSchool(for: self.site.address)
-                    self.watch.rememberSignedInSite(LastSchool(
-                        id: self.activeSchool.id,
-                        script: self.activeAdapter.script,
-                        address: self.rememberedEntrance,
-                        page: self.site.address,
-                        desktop: self.site.desktop,
-                        answers: self.importing.answers))
+                    if !self.activeAdapter.url.isEmpty {
+                        self.watch.rememberSignedInSite(LastSchool(
+                            id: self.activeSchool.id,
+                            script: self.activeAdapter.script,
+                            address: self.rememberedEntrance,
+                            page: self.site.address,
+                            desktop: self.site.desktop,
+                            answers: self.importing.answers))
+                    }
                     if SchoolSite.isSSOLanding(self.site.address),
                        self.redirectKnownPortalIfNeeded(from: self.site.address) {
                         return
