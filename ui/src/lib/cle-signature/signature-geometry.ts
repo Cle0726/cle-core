@@ -178,13 +178,83 @@ function sampleCubicFallback(d: string): {
 // space asks again for the same fixed strokes. Callers only read the result.
 const sampledStrokes = new Map<string, CenterlineResult>();
 
+function strokeKey(stroke: PathStrokeSpec, step: number) {
+  return `${stroke.id}|${stroke.w}|${step}|${stroke.d}`;
+}
+
+// Yield at point boundaries so an idle slice and an immediate render can
+// use exactly the same native path samples, normals and pen pressure.
+function* sampleStroke(
+  stroke: PathStrokeSpec,
+  sampleStep: number,
+  totalLen: number,
+  getPoint: (s: number) => Point2D,
+): Generator<CenterlinePoint> {
+  const n = Math.max(24, Math.round(totalLen / sampleStep));
+  for (let i = 0; i <= n; i++) {
+    const s = (i / n) * totalLen;
+    const aRaw = getPoint(s);
+    const bRaw = getPoint(Math.min(totalLen, s + 0.7));
+    const cRaw = i === n ? getPoint(Math.max(0, s - 0.7)) : null;
+    const a = skewSignaturePoint(aRaw.x, aRaw.y);
+    const b = skewSignaturePoint(bRaw.x, bRaw.y);
+    const c = cRaw ? skewSignaturePoint(cRaw.x, cRaw.y) : null;
+    let tx = c ? a.x - c.x : b.x - a.x;
+    let ty = c ? a.y - c.y : b.y - a.y;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    yield {
+      x: a.x,
+      y: a.y,
+      nx: -ty,
+      ny: tx,
+      t: i / n,
+      w: signatureStrokeWidth(stroke.w, ty, i / n, stroke.id === "le"),
+    };
+  }
+}
+
+export function* prepareSignatureSamples(doc: Document): Generator<void> {
+  // Only the two resolutions used by outline() and CleSpace.buildSignature().
+  // Keep the measuring path detached: warming must never dirty chat layout.
+  for (const step of [0.8, 0.5]) {
+    for (const stroke of CLE_SIGNATURE_STROKES) {
+      if (stroke.dot) {
+        continue;
+      }
+      const key = strokeKey(stroke, step);
+      if (sampledStrokes.has(key)) {
+        continue;
+      }
+      const path = createPathElement(stroke.d, doc);
+      const len = path.getTotalLength?.();
+      if (!(len > 0) || !Number.isFinite(len) || !path.getPointAtLength) {
+        return;
+      }
+      const pts: CenterlinePoint[] = [];
+      for (const point of sampleStroke(stroke, step, len, (s) => path.getPointAtLength(s))) {
+        pts.push(point);
+        yield;
+        // A real request always wins. Never publish or overwrite a partial line.
+        if (sampledStrokes.has(key)) {
+          break;
+        }
+      }
+      if (!sampledStrokes.has(key)) {
+        sampledStrokes.set(key, { len, pts });
+      }
+    }
+  }
+}
+
 export function computeDomCenterline(
   stroke: PathStrokeSpec,
   host?: SVGElement | null,
   step = 0.8,
 ): CenterlineResult {
   const sampleStep = step || 0.8;
-  const key = host ? `${stroke.id}|${stroke.w}|${sampleStep}|${stroke.d}` : "";
+  const key = host ? strokeKey(stroke, sampleStep) : "";
   const known = key ? sampledStrokes.get(key) : undefined;
   if (known) {
     return known;
@@ -218,30 +288,7 @@ export function computeDomCenterline(
   }
 
   try {
-    const n = Math.max(24, Math.round(totalLen / sampleStep));
-    const pts: CenterlinePoint[] = [];
-    for (let i = 0; i <= n; i++) {
-      const s = (i / n) * totalLen;
-      const aRaw = getPoint(s);
-      const bRaw = getPoint(Math.min(totalLen, s + 0.7));
-      const cRaw = i === n ? getPoint(Math.max(0, s - 0.7)) : null;
-      const a = skewSignaturePoint(aRaw.x, aRaw.y);
-      const b = skewSignaturePoint(bRaw.x, bRaw.y);
-      const c = cRaw ? skewSignaturePoint(cRaw.x, cRaw.y) : null;
-      let tx = c ? a.x - c.x : b.x - a.x;
-      let ty = c ? a.y - c.y : b.y - a.y;
-      const tl = Math.hypot(tx, ty) || 1;
-      tx /= tl;
-      ty /= tl;
-      pts.push({
-        x: a.x,
-        y: a.y,
-        nx: -ty,
-        ny: tx,
-        t: i / n,
-        w: signatureStrokeWidth(stroke.w, ty, i / n, stroke.id === "le"),
-      });
-    }
+    const pts = Array.from(sampleStroke(stroke, sampleStep, totalLen, getPoint));
     const result = { pts, len: totalLen };
     if (key && totalLen > 0) {
       sampledStrokes.set(key, result);
