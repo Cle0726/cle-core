@@ -1,0 +1,38 @@
+name: Contributor guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contributor-guard:
+    name: contributor-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.16.0"
+      - name: Check new commit identities
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            node scripts/contributor-guard.mjs "$BASE_SHA" "$HEAD_SHA"
+          else
+            node scripts/contributor-guard.mjs "0000000000000000000000000000000000000000" "$HEAD_SHA"
+          fi
+      - name: Run contributor-guard unit tests
+        run: node --test scripts/contributor-guard.test.mjs
