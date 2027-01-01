@@ -1078,7 +1078,12 @@ internal fun toolStatusLabel(
 ): String {
   val call = calls.lastOrNull() ?: return "正在想"
   controlForTool(call.name, controlLabel)?.let { return it }
-  val customStatus = (call.args?.get("pinkieStatus") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.take(48)
+  val customStatus =
+    (call.args?.get("pinkieStatus") as? JsonPrimitive)
+      ?.contentOrNull
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?.take(48)
   if (customStatus != null) return customStatus
   if (memoryAction(call) in listOf("search", "list")) return "正在回忆"
   val base = toolLabel(calls)

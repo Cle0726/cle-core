@@ -77,9 +77,14 @@ class NodeApp : Application() {
     val memories = LocalMemory(File(directory, "memory.json"))
   }
 
-  @Volatile private var activeData: PhoneData? = null
-  @Volatile private var activeChatUser: String? = null
-  @Volatile private var accountChat: PinkieDirectChat? = null
+  @Volatile
+  private var activeData: PhoneData? = null
+
+  @Volatile
+  private var activeChatUser: String? = null
+
+  @Volatile
+  private var accountChat: PinkieDirectChat? = null
   val phoneData: PhoneData get() = activeData ?: selectPhone(null)
   val directChat: PinkieDirectChat get() = accountChat ?: selectChatFor(pinkie.session.value?.username)
   val todos: PhoneTodos get() = phoneData.todos

@@ -108,8 +108,7 @@ private val private172Pattern = Regex("""^172\.(1[6-9]|2\d|3[0-1])\.""")
 
 internal const val DEFAULT_SCHOOL_SEARCH_HOME = "https://cn.bing.com/"
 
-internal fun hostOfUrl(urlString: String): String? =
-  runCatching { URI(urlString.trim()).host?.lowercase()?.takeIf { it.isNotEmpty() } }.getOrNull()
+internal fun hostOfUrl(urlString: String): String? = runCatching { URI(urlString.trim()).host?.lowercase()?.takeIf { it.isNotEmpty() } }.getOrNull()
 
 internal fun looksLikeSchoolUrl(typed: String): Boolean {
   val text = typed.trim()

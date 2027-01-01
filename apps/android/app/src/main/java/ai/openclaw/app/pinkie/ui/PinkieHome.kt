@@ -229,10 +229,17 @@ internal fun HomeScreen(
         if (!viewModel.gatewayConnectionDisplay.value.isConnected) {
           false
         } else {
-          val baseline = viewModel.chatMessages.value.lastOrNull { it.role.equals("assistant", ignoreCase = true) }?.id
+          val baseline =
+            viewModel.chatMessages.value
+              .lastOrNull { it.role.equals("assistant", ignoreCase = true) }
+              ?.id
+          val taskId =
+            java.util.UUID
+              .randomUUID()
+              .toString()
           activeComputerTask =
             DispatchedComputerTask(
-              id = java.util.UUID.randomUUID().toString(),
+              id = taskId,
               title = task.title,
               startedAtMs = System.currentTimeMillis(),
               baselineAssistantId = baseline,

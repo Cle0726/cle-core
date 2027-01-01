@@ -14,25 +14,26 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
+internal const val DEFAULT_PLAN_TITLE = "工作计划"
+private const val PLAN_TIMEOUT_MS = 12_000L
+
+internal fun normalizePlanStatus(raw: String?): String =
+  when (raw?.trim()) {
+    "completed" -> "completed"
+    "in_progress" -> "in_progress"
+    else -> "pending"
+  }
+
 @Serializable
 data class PinkiePlanItem(
   val id: String = "",
   val text: String = "",
   val status: String = "pending",
-) {
-  companion object {
-    fun normalizeStatus(raw: String?): String =
-      when (raw?.trim()) {
-        "completed" -> "completed"
-        "in_progress" -> "in_progress"
-        else -> "pending"
-      }
-  }
-}
+)
 
 @Serializable
 data class PinkiePlan(
-  val title: String = DEFAULT_TITLE,
+  val title: String = DEFAULT_PLAN_TITLE,
   val explanation: String = "",
   val items: List<PinkiePlanItem> = emptyList(),
   val sessionKey: String? = null,
@@ -47,77 +48,87 @@ data class PinkiePlan(
   val headline: String
     get() {
       val cleanTitle = title.trim()
-      val named = cleanTitle.takeIf { it.isNotEmpty() && it != DEFAULT_TITLE }.orEmpty()
+      val named = cleanTitle.takeIf { it.isNotEmpty() && it != DEFAULT_PLAN_TITLE }.orEmpty()
       return if (isFinished) {
-        if (named.isEmpty()) "${totalCount} 项都完成了" else "$named · ${totalCount} 项都完成了"
+        if (named.isEmpty()) "$totalCount 项都完成了" else "$named · $totalCount 项都完成了"
       } else {
-        if (named.isEmpty()) "这次要做的 ${totalCount} 件事" else named
+        if (named.isEmpty()) "这次要做的 $totalCount 件事" else named
       }
     }
+}
 
-  companion object {
-    const val DEFAULT_TITLE = "工作计划"
+@Serializable
+private data class PlanReply(
+  val plan: PinkiePlan? = null,
+)
 
-    fun normalized(raw: PinkiePlan?): PinkiePlan? {
-      if (raw == null) return null
-      val items =
-        raw.items.mapIndexedNotNull { index, item ->
-          val text = item.text.trim()
-          if (text.isEmpty()) return@mapIndexedNotNull null
-          PinkiePlanItem(
-            id = item.id.trim().ifEmpty { "${index + 1}" },
-            text = text,
-            status = PinkiePlanItem.normalizeStatus(item.status),
-          )
-        }
-      if (items.isEmpty()) return null
-      return PinkiePlan(
-        title = raw.title.trim().ifEmpty { DEFAULT_TITLE },
-        explanation = raw.explanation.trim(),
-        items = items,
-        sessionKey = raw.sessionKey,
-        runId = raw.runId,
-        updatedAt = raw.updatedAt,
+internal fun normalizePlan(raw: PinkiePlan?): PinkiePlan? {
+  if (raw == null) return null
+  val items =
+    raw.items.mapIndexedNotNull { index, item ->
+      val text = item.text.trim()
+      if (text.isEmpty()) return@mapIndexedNotNull null
+      PinkiePlanItem(
+        id = item.id.trim().ifEmpty { "${index + 1}" },
+        text = text,
+        status = normalizePlanStatus(item.status),
       )
     }
+  if (items.isEmpty()) return null
+  return PinkiePlan(
+    title = raw.title.trim().ifEmpty { DEFAULT_PLAN_TITLE },
+    explanation = raw.explanation.trim(),
+    items = items,
+    sessionKey = raw.sessionKey,
+    runId = raw.runId,
+    updatedAt = raw.updatedAt,
+  )
+}
 
-    /** Projects live `plan_update` tool arguments directly before `pinkie.plan.get` completes. */
-    fun fromToolArgs(
-      args: JsonObject?,
-      sessionKey: String,
-    ): PinkiePlan? {
-      if (args == null) return null
-      val array = args["items"] as? JsonArray ?: return null
-      val items =
-        array.mapIndexedNotNull { index, element ->
-          val obj = element as? JsonObject ?: return@mapIndexedNotNull null
-          val text = (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-          if (text.isEmpty()) return@mapIndexedNotNull null
-          val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifEmpty { "${index + 1}" }
-          val status = PinkiePlanItem.normalizeStatus((obj["status"] as? JsonPrimitive)?.contentOrNull)
-          PinkiePlanItem(id = id, text = text, status = status)
-        }
-      if (items.isEmpty()) return null
-      val title = (args["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifEmpty { DEFAULT_TITLE }
-      val explanation = (args["explanation"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-      return PinkiePlan(title = title, explanation = explanation, items = items, sessionKey = sessionKey)
+/** Projects live `plan_update` tool arguments directly before `pinkie.plan.get` completes. */
+internal fun planFromToolArgs(
+  args: JsonObject?,
+  sessionKey: String,
+): PinkiePlan? {
+  if (args == null) return null
+  val array = args["items"] as? JsonArray ?: return null
+  val items =
+    array.mapIndexedNotNull { index, element ->
+      val obj = element as? JsonObject ?: return@mapIndexedNotNull null
+      val text =
+        (obj["text"] as? JsonPrimitive)
+          ?.contentOrNull
+          ?.trim()
+          .orEmpty()
+      if (text.isEmpty()) return@mapIndexedNotNull null
+      val rawId =
+        (obj["id"] as? JsonPrimitive)
+          ?.contentOrNull
+          ?.trim()
+          .orEmpty()
+      val id = rawId.ifEmpty { "${index + 1}" }
+      val status = normalizePlanStatus((obj["status"] as? JsonPrimitive)?.contentOrNull)
+      PinkiePlanItem(id = id, text = text, status = status)
     }
-  }
+  if (items.isEmpty()) return null
+  val rawTitle =
+    (args["title"] as? JsonPrimitive)
+      ?.contentOrNull
+      ?.trim()
+      .orEmpty()
+  val title = rawTitle.ifEmpty { DEFAULT_PLAN_TITLE }
+  val explanation =
+    (args["explanation"] as? JsonPrimitive)
+      ?.contentOrNull
+      ?.trim()
+      .orEmpty()
+  return PinkiePlan(title = title, explanation = explanation, items = items, sessionKey = sessionKey)
 }
 
 /** Tracks the active conversation's work plan (`pinkie.plan.get` + live `plan_update` tool calls). */
 class PinkiePlanStore(
   private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
 ) {
-  private companion object {
-    const val TIMEOUT_MS = 12_000L
-  }
-
-  @Serializable
-  private data class PlanReply(
-    val plan: PinkiePlan? = null,
-  )
-
   private val json =
     Json {
       ignoreUnknownKeys = true
@@ -127,9 +138,14 @@ class PinkiePlanStore(
   private val _plan = MutableStateFlow<PinkiePlan?>(null)
   val plan: StateFlow<PinkiePlan?> = _plan.asStateFlow()
 
-  @Volatile private var currentSession = ""
-  @Volatile private var supported = true
-  @Volatile private var epoch = 0L
+  @Volatile
+  private var currentSession = ""
+
+  @Volatile
+  private var supported = true
+
+  @Volatile
+  private var epoch = 0L
 
   fun canonicalSessionKey(key: String): String {
     val trimmed = key.trim()
@@ -161,7 +177,7 @@ class PinkiePlanStore(
     if (canonical.isEmpty()) return
     if (canonical != currentSession) select(canonical)
     val latest = calls.lastOrNull { it.name == "plan_update" } ?: return
-    val parsed = PinkiePlan.fromToolArgs(latest.args, canonical) ?: return
+    val parsed = planFromToolArgs(latest.args, canonical) ?: return
     if (_plan.value != parsed) _plan.value = parsed
   }
 
@@ -173,8 +189,8 @@ class PinkiePlanStore(
     val askedEpoch = epoch
     try {
       val params = buildJsonObject { put("sessionKey", canonical) }.toString()
-      val payload = request("pinkie.plan.get", params, TIMEOUT_MS).ifBlank { "{}" }
-      val decoded = PinkiePlan.normalized(json.decodeFromString<PlanReply>(payload).plan)
+      val payload = request("pinkie.plan.get", params, PLAN_TIMEOUT_MS).ifBlank { "{}" }
+      val decoded = normalizePlan(json.decodeFromString<PlanReply>(payload).plan)
       synchronized(this) {
         if (epoch != askedEpoch || currentSession != canonical) return
         if (_plan.value != decoded) _plan.value = decoded

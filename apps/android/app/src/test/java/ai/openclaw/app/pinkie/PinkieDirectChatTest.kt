@@ -349,20 +349,24 @@ class PinkieDirectChatTest {
       assertTrue(chat.send("帮我查电脑上的学习通", Timetable()))
       advanceUntilIdle()
       assertEquals(listOf(parsed), dispatched)
-      assertEquals("好的，马上派给电脑上的碧琪去查学习通。", chat.state.value.messages.last().text)
+      val firstMsgs = chat.state.value.messages
+      assertEquals("好的，马上派给电脑上的碧琪去查学习通。", firstMsgs.last().text)
 
       chat.appendComputerResult("查学习通", "还有 2 个任务点未完成。", "run-1")
       chat.appendComputerResult("查学习通", "还有 2 个任务点未完成。", "run-1")
-      assertEquals(1, chat.state.value.messages.count { it.fromComputer })
+      val afterResult = chat.state.value.messages
+      assertEquals(1, afterResult.count { it.fromComputer })
 
       online = false
       assertTrue(chat.send("再查一次电脑文件", Timetable()))
       advanceUntilIdle()
-      assertTrue(chat.state.value.messages.last().text.contains("电脑现在还没连上"))
+      val offlineMsgs = chat.state.value.messages
+      assertTrue(offlineMsgs.last().text.contains("电脑现在还没连上"))
 
       file.writeText("""{"username":"alice|deadbeef","messages":[{"id":"m1","role":"user","text":"保留历史","timestampMs":1}]}""")
       val migrated = PinkieDirectChat(file = file, stream = { _, _ -> "" }, scope = this)
       migrated.bind("alice")
-      assertEquals(listOf("保留历史"), migrated.state.value.messages.map { it.text })
+      val restored = migrated.state.value.messages
+      assertEquals(listOf("保留历史"), restored.map { it.text })
     }
 }

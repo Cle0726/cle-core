@@ -51,7 +51,13 @@ data class DirectChatMessage(
 private val COMPUTER_TASK_TAG = Regex("""<computer_task>\s*(\{[\s\S]*?\})\s*</computer_task>""", RegexOption.IGNORE_CASE)
 
 internal fun parseComputerTask(reply: String): ComputerTaskRequest? {
-  val raw = COMPUTER_TASK_TAG.findAll(reply).lastOrNull()?.groupValues?.getOrNull(1) ?: return null
+  val raw =
+    COMPUTER_TASK_TAG
+      .findAll(reply)
+      .lastOrNull()
+      ?.groupValues
+      ?.getOrNull(1)
+      ?: return null
   val decoded = runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<ComputerTaskRequest>(raw) }.getOrNull() ?: return null
   val prompt = decoded.prompt.trim()
   if (prompt.isEmpty()) return null
@@ -291,6 +297,7 @@ class PinkieDirectChat(
     // Only a reply that arrived whole may write things down.
     val todoBook = activeTodos()
     val mem = activeMemories()
+
     fun settle(body: String) = todoBook?.keepFrom(body) ?: visibleReply(body)
     var text =
       when {
