@@ -11,7 +11,9 @@ import { CleInk, type CleInkSetOptions } from "./ink.ts";
 import { buildSignature, worldX, worldY, type BuiltSignature } from "./kit.ts";
 import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.ts";
 
-export const CLE_SPACE_FRAME_INTERVAL = 1 / 30; // 30 fps 足够小签名字形流畅，同时显著降低 WebGL 与 Windows GPU 合成负载
+// Only live, visible signatures run this clock. Cap high-refresh displays
+// without losing a whole vsync to a fractional timestamp (16.6 vs 16.67).
+export const CLE_SPACE_FRAME_INTERVAL = 1 / 60;
 
 export type CleSpacePaletteName = "cle" | "pinkie";
 
@@ -685,14 +687,19 @@ export class CleSpace implements CleSpaceInstance {
       return;
     }
     let last = performance.now();
+    const period = CLE_SPACE_FRAME_INTERVAL * 1000;
+    let next = last + period;
     let drawn = false;
     const tick = (now: number) => {
       this.raf = 0;
       if (this.disposed || !this.visible || this.doc.hidden) {
         return;
       }
-      const dt = (now - last) / 1000;
-      if (dt >= CLE_SPACE_FRAME_INTERVAL) {
+      if (now + 0.25 >= next) {
+        const dt = (now - last) / 1000;
+        // Carry the fractional part on 90/144 Hz panels, but never replay
+        // missed frames or schedule a burst after a main-thread stall.
+        next = now - next >= period ? now + period : next + period;
         last = now;
         const night = this.isNightFn();
         if (this.opt.night == null && night !== this.night) {

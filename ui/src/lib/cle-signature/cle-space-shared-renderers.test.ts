@@ -248,6 +248,58 @@ function createMockThree(options: { throwOnRenderer?: boolean } = {}) {
   };
 }
 
+it.each([60, 120, 144, 240])(
+  "paces active signatures at 60 fps on a %i Hz clock and stops when idle",
+  async (hz) => {
+    const { three, spies } = createMockThree();
+    const host = document.createElement("span");
+    document.body.append(host);
+    const queue = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    let time = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+    const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((fn) => {
+      queue.set(++id, fn);
+      return id;
+    });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((n) => {
+      queue.delete(n);
+    });
+    const advance = (ms: number) => {
+      time = ms;
+      const callbacks = [...queue.values()];
+      queue.clear();
+      callbacks.forEach((fn) => fn(ms));
+    };
+    const space = await createCleSpaceFactory(() => three)(host, { count: 60 });
+    try {
+      if (!space) {
+        throw new Error("no test stage");
+      }
+      space.set("think");
+      spies.renderSpy.mockClear();
+      for (let i = 1; i <= hz; i++) {
+        advance(Math.round((i * 10000) / hz) / 10);
+      }
+      expect(spies.renderSpy.mock.calls.length).toBe(60);
+      advance(1350);
+      expect(spies.renderSpy.mock.calls.length).toBe(61);
+      expect(space.clock).toBeCloseTo(1.05, 2);
+      space.set("idle");
+      for (let i = 1; i <= 180; i++) {
+        advance(1350 + (i * 1000) / 60);
+      }
+      expect(queue.size).toBe(0);
+    } finally {
+      space?.dispose();
+      host.remove();
+      clock.mockRestore();
+      request.mockRestore();
+      cancel.mockRestore();
+    }
+  },
+);
+
 it("shares Three modules but never shares a renderer or its disposal across stage and engine", async () => {
   const { createCleStageThreeLoader } = await import("./cle-stage-boot.ts");
   const first = document.createElement("div");
