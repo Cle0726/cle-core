@@ -96,6 +96,11 @@ export type EngineView = {
     status?: string;
     thread?: { modelOptions?: Record<string, string | boolean> };
   };
+  handoff?: {
+    synced?: number;
+    engine?: string;
+    engineName?: string;
+  };
   error?: string;
 };
 // The stage (2/3) reads the full summary shape from metre-engine-text.ts.
@@ -222,6 +227,8 @@ export interface EngineStoreDeps {
   sessionKey: () => string;
   /** `Pinkie.metreEngineUpstream.modelLabel`, resolved at call time. */
   modelLabel?: (slug: string) => string | undefined;
+  /** Label for the built-in self engine ("Metre" or "碧琪"). */
+  selfName?: () => string;
   now?: () => number;
 }
 
@@ -427,7 +434,15 @@ export function createEngineStore(deps: EngineStoreDeps): EngineStore {
           deps.toast(`这个会话交给 ${store.nameOf(patch.engine)}`);
         }
         if (patch.engine === "metre") {
-          deps.toast("回到 Metre 自己来做");
+          const self = deps.selfName?.() || "Metre";
+          const synced = Number(view?.handoff?.synced) || 0;
+          deps.toast(
+            synced > 0
+              ? `已切回${self}，带入 ${synced} 条对话继续`
+              : self === "Metre"
+                ? "回到 Metre 自己来做"
+                : `已切回${self}继续这个会话`,
+          );
         }
         if (patch.level) {
           deps.toast("放手程度：" + (LEVEL_SHORT[patch.level] || patch.level));

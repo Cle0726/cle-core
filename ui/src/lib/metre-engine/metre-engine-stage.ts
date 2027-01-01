@@ -1008,8 +1008,10 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     const del = changes.reduce((n, c) => n + c.deletions, 0);
     const counted = changes.some((c) => c.counted !== false);
     const ctx = current?.context;
+    const modeAttr = root.getAttribute("data-laolao-mode") || "";
     const rightSig = JSON.stringify([
       Boolean(current),
+      modeAttr,
       status,
       changes.length,
       add,
@@ -1076,7 +1078,15 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
           ctxBtn.addEventListener("click", () => openContextMenu(ctxBtn, ctx));
           parts.push(ctxBtn);
         }
-        parts.push(changesBtn, more);
+        const returnBtn = h(
+          "button",
+          "pk-eng-chip pk-eng-chip--return",
+          '<span class="pk-eng-chip__name">回 Metre</span>',
+        );
+        returnBtn.type = "button";
+        returnBtn.dataset.pinkieTooltip = "切回 Metre 原模型，并把这段对话带入继续";
+        returnBtn.addEventListener("click", () => void store.choose({ engine: "metre" }));
+        parts.push(returnBtn, changesBtn, more);
       }
       right.replaceChildren(...parts);
     }

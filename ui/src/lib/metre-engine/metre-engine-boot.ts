@@ -113,6 +113,7 @@ export function installMetreEngine(
     rpc,
     toast,
     sessionKey,
+    selfName: () => "Metre",
     modelLabel: (slug) => {
       const upstream = asObject(asObject(target.Pinkie)?.metreEngineUpstream);
       const label = upstream?.modelLabel;
@@ -224,10 +225,31 @@ export function installMetreEngine(
     schedule(stage.cadence());
   }
 
-  const unsubscribe = store.onChange((reason) => {
-    if (reason !== "engine") {
-      repaint();
+  const reloadNativeHistory = (key: string) => {
+    const pane = doc.querySelector("openclaw-chat-pane") as
+      | (Element & { state?: { sessionKey?: unknown } })
+      | null;
+    const actions = asObject(target["__pinkieMessageActions"]);
+    const paneKey = String(pane?.state?.sessionKey || key);
+    if (pane && paneKey && typeof actions?.reloadHistory === "function") {
+      void (actions.reloadHistory as (p: unknown, k: string) => Promise<void>).call(
+        actions,
+        pane,
+        paneKey,
+      );
     }
+    if (typeof win.dispatchEvent === "function") {
+      win.dispatchEvent(new Event("pinkie:session-selected"));
+    }
+  };
+  const unsubscribe = store.onChange((reason) => {
+    if (reason === "engine") {
+      if (!stage.external() && store.key) {
+        reloadNativeHistory(store.key);
+      }
+      return;
+    }
+    repaint();
   });
   const onSettings = (event: Event) => mountSettings((event as CustomEvent).detail?.host);
   const onChips = () => repaint();

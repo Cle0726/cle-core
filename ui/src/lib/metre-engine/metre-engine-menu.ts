@@ -79,6 +79,10 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   let focusGuard: AbortController | null = null;
 
   const pref = () => store.pref();
+  const defaultSelfNote = () =>
+    pref().engine && pref().engine !== "metre" && pref().threadId
+      ? "切回 Metre 继续这段对话"
+      : "默认";
   const outside = (event: Event) => {
     const target = event.target as Element | null;
     // Only the chip this menu hangs from keeps it open (its click toggles it).
@@ -774,7 +778,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     }
     type Option = { id: string; name: string; note: string; row?: EngineRow | null };
     const groups: Array<{ label: string; options: Option[] }> = [
-      { label: "", options: [{ id: "metre", name: "Metre", note: "默认" }] },
+      { label: "", options: [{ id: "metre", name: "Metre", note: defaultSelfNote() }] },
       { label: "能用", options: catalog.enabled ? external.filter((o) => setUp(o.row)) : [] },
       {
         label: catalog.enabled ? "还要设置一下" : "打开外部引擎以后能用",

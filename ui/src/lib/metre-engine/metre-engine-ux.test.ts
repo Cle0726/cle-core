@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installMetreEngine } from "./metre-engine-boot.ts";
 import { createEngineMenu } from "./metre-engine-menu.ts";
 import { createEngineStage } from "./metre-engine-stage.ts";
 import { createEngineStore, type EngineCatalog } from "./metre-engine-store.ts";
@@ -256,5 +257,65 @@ describe("metre-engine UX upgrades", () => {
     expect(atts).toHaveLength(1);
     expect(atts[0]?.name).toBe("demo.txt");
     expect(atob(atts[0]!.dataBase64)).toBe("hello world");
+  });
+  it("shows one-click 回 Metre button in external stage and reloads native history on switch back", async () => {
+    document.body.innerHTML =
+      '<div class="chat-main"><openclaw-chat-pane></openclaw-chat-pane><div class="agent-chat__composer-controls"></div></div>';
+    document.documentElement.setAttribute("data-laolao-mode", "metre");
+    history.replaceState(null, "", "/chat?session=agent:metre:dashboard:s1");
+    const pane = document.querySelector("openclaw-chat-pane") as HTMLElement & {
+      state?: { sessionKey: string };
+    };
+    pane.state = { sessionKey: "agent:metre:dashboard:s1" };
+    const reloadHistory = vi.fn(async () => {});
+    const toasts: string[] = [];
+    let currentEngine = "antigravity";
+    const target = {
+      document,
+      location: window.location,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window),
+      __laolaoToast: (t: string) => toasts.push(t),
+      __pinkieMessageActions: { reloadHistory },
+      __laolaoSidebar: {
+        gwRequest: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+          if (method === "pinkie.engines.session") {
+            return {
+              sessionKey: "agent:metre:dashboard:s1",
+              pref: { engine: currentEngine, model: "gemini-4-neon", threadId: "th-ant-1" },
+              summary: {
+                thread: { id: "th-ant-1", title: "Metre 会话" },
+                status: "done",
+                items: [],
+                changes: [],
+              },
+            };
+          }
+          if (method === "pinkie.engines.choose") {
+            currentEngine = String(params?.engine || "metre");
+            return {
+              sessionKey: "agent:metre:dashboard:s1",
+              pref: { engine: currentEngine, model: "gemini-4-neon", threadId: "th-ant-1" },
+              summary: null,
+              handoff: { synced: 4, engine: "antigravity", engineName: "Antigravity" },
+            };
+          }
+          if (method === "pinkie.engines.sessions") return { sessions: {} };
+          return { enabled: true, running: true, engines: [], levels: [], source: "live" };
+        }),
+      },
+    } as Record<string, unknown>;
+
+    const boot = installMetreEngine(target)!;
+    await boot.refresh();
+    const backBtn = document.querySelector<HTMLButtonElement>(".pk-eng-chip--return");
+    expect(backBtn?.textContent).toBe("回 Metre");
+    backBtn!.click();
+    await flush();
+
+    expect(document.querySelector(".pk-eng-stage")).toBeNull();
+    expect(reloadHistory).toHaveBeenCalledWith(pane, "agent:metre:dashboard:s1");
+    expect(toasts.at(-1)).toBe("已切回Metre，带入 4 条对话继续");
+    boot.dispose();
   });
 });
