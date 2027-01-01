@@ -99,60 +99,73 @@ struct HomeView: View {
     private var directMode: Bool { self.model.computerId == nil || self.preferPhoneChat || (!self.connected && self.model.chat == nil) }
     private var watching: Bool { self.phase == .active && !self.covered && self.deck.tab == .chat && !self.full && self.plans == nil && self.profile == nil && !self.menu && self.todos == nil && self.post == nil && self.sheet == nil && self.card == nil && !self.model.front.isOpen }
 
-    var body: some View {
-        GeometryReader { space in
-            let waiting = !self.model.cards.waiting.isEmpty || !self.model.cards.commands.isEmpty
-            let room = space.size.height >= 490
-            let activeDesk = self.model.live.state.showWorkWindow(connected: self.connected, hidden: self.hiddenSince)
-            let expanded = activeDesk && showDesk(folded: self.expandedSince != self.model.live.state.since, waiting: waiting, room: room)
-            ZStack(alignment: .top) {
-                VStack(spacing: 0) {
-                    if activeDesk {
-                        Color.clear.frame(height: self.barHeight).allowsHitTesting(false)
-                        self.desk(expanded: expanded, flexible: room && !waiting)
-                            .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                    }
-                    MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
-                        if room && !waiting { self.fold(expanded) } else { self.full = true }
-                    }) {
-                        self.conversation(topInset: activeDesk ? 0 : self.barHeight)
-                    }
-                        .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        // The conversation runs up under the top bar and fades there.
-                        .environment(\.underBar, activeDesk ? 0 : self.barHeight)
-                        .opacity(self.arrived || self.still ? 1 : 0)
-                        .offset(y: self.arrived || self.still ? 0 : 48)
-                        .overlay(alignment: .topTrailing) {
-                            let since = self.model.live.state.since
-                            if activeDesk, !expanded, self.watching {
-                                GeometryReader { bounds in
-                                    if bounds.size.height >= 210 {
-                                        MiniWindow(live: self.model.live, onOpen: { self.full = true }, onClose: { self.hiddenSince = since }, room: bounds.size)
-                                            .padding(.top, 8)
-                                            .padding(.trailing, 14)
-                                            .frame(maxWidth: .infinity, alignment: .trailing)
-                                    }
-                                }
-                            }
-                        }
+    @ViewBuilder
+    private func miniWindowOverlay(activeDesk: Bool, expanded: Bool) -> some View {
+        let since = self.model.live.state.since
+        if activeDesk, !expanded, self.watching {
+            GeometryReader { bounds in
+                if bounds.size.height >= 210 {
+                    MiniWindow(
+                        live: self.model.live,
+                        onOpen: { self.full = true },
+                        onClose: { self.hiddenSince = since },
+                        room: bounds.size)
+                        .padding(.top, 8)
+                        .padding(.trailing, 14)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                // Keep the bar after the scroll view in view-tree order so scrolled messages never steal top-bar taps.
-                self.bar
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.barHeight = $0 }
             }
-            .frame(width: space.size.width, height: space.size.height)
-            .environment(self.deck)
-            .onChange(of: space.size.width, initial: true) { _, width in self.deck.width = width }
-            .task(id: self.deck.tab) {
-                try? await Task.sleep(for: .milliseconds(600))
-                if !Task.isCancelled { self.deck.settle() }
+        }
+    }
+
+    private func homeStage(space: GeometryProxy) -> some View {
+        let waiting = !self.model.cards.waiting.isEmpty || !self.model.cards.commands.isEmpty
+        let room = space.size.height >= 490
+        let activeDesk = self.model.live.state.showWorkWindow(connected: self.connected, hidden: self.hiddenSince)
+        let expanded = activeDesk && showDesk(folded: self.expandedSince != self.model.live.state.since, waiting: waiting, room: room)
+        return ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                if activeDesk {
+                    Color.clear.frame(height: self.barHeight).allowsHitTesting(false)
+                    self.desk(expanded: expanded, flexible: room && !waiting)
+                        .transition(self.still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
+                MistTray(activeDesk: activeDesk, expanded: expanded, wordy: self.wordy, onFold: {
+                    if room && !waiting { self.fold(expanded) } else { self.full = true }
+                }) {
+                    self.conversation(topInset: activeDesk ? 0 : self.barHeight)
+                }
+                .overlay { self.pages.padding(.top, activeDesk ? 0 : self.barHeight) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The conversation runs up under the top bar and fades there.
+                .environment(\.underBar, activeDesk ? 0 : self.barHeight)
+                .opacity(self.arrived || self.still ? 1 : 0)
+                .offset(y: self.arrived || self.still ? 0 : 48)
+                .overlay(alignment: .topTrailing) {
+                    self.miniWindowOverlay(activeDesk: activeDesk, expanded: expanded)
+                }
             }
-            .onAppear {
-                withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
-            }
-            .animation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87), value: activeDesk)
-            .sensoryFeedback(.selection, trigger: self.expandedSince)
+            // Keep the bar after the scroll view in view-tree order so scrolled messages never steal top-bar taps.
+            self.bar
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.barHeight = $0 }
+        }
+        .frame(width: space.size.width, height: space.size.height)
+        .environment(self.deck)
+        .onChange(of: space.size.width, initial: true) { _, width in self.deck.width = width }
+        .task(id: self.deck.tab) {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { self.deck.settle() }
+        }
+        .onAppear {
+            withAnimation(self.still ? nil : .spring(response: 0.52, dampingFraction: 0.81).delay(0.12)) { self.arrived = true }
+        }
+        .animation(self.still ? nil : .spring(response: 0.33, dampingFraction: 0.87), value: activeDesk)
+        .sensoryFeedback(.selection, trigger: self.expandedSince)
+    }
+
+    private var stageWithStateSync: some View {
+        GeometryReader { space in
+            self.homeStage(space: space)
         }
         .onChange(of: self.covered) { _, isCovered in
             if isCovered {
@@ -192,80 +205,88 @@ struct HomeView: View {
                 self.expandedSince = 0
             }
         }
-        .sheet(item: self.$sheet) { sheet in
-            switch sheet {
-            case .chats:
-                ChatsSheet(model: self.model, directMode: self.directMode, onUsePhone: {
-                    self.preferPhoneChat = true
-                    self.sheet = nil
-                }, onUseComputer: {
-                    self.preferPhoneChat = false
-                    self.sheet = nil
-                }, onComputers: {
-                    self.sheet = nil
-                    self.onComputers()
-                }) { self.sheet = nil }.presentationDetents([.medium, .large])
+    }
+
+    private var stageWithPresentations: some View {
+        self.stageWithStateSync
+            .sheet(item: self.$sheet) { sheet in
+                switch sheet {
+                case .chats:
+                    ChatsSheet(model: self.model, directMode: self.directMode, onUsePhone: {
+                        self.preferPhoneChat = true
+                        self.sheet = nil
+                    }, onUseComputer: {
+                        self.preferPhoneChat = false
+                        self.sheet = nil
+                    }, onComputers: {
+                        self.sheet = nil
+                        self.onComputers()
+                    }) { self.sheet = nil }.presentationDetents([.medium, .large])
+                }
             }
-        }
-        .overlay {
-            SideDrawer(open: self.$menu) {
-                MenuSheet(model: self.model, onProfile: { from in
-                    self.menu = false
-                    self.profile = from
-                }, onTodos: { from in
-                    self.menu = false
-                    self.todos = TodosAt(from: from)
-                }, onBriefing: { from in
-                    self.menu = false
-                    self.post = from
-                }, onMemory: {
-                    self.menu = false
-                    self.deck.select(.memory)
-                }, onPlans: { from in
-                    self.menu = false
-                    self.plans = from
-                }, onComputers: {
-                    self.menu = false
-                    self.onComputers()
-                }, onClose: { self.menu = false })
+            .overlay {
+                SideDrawer(open: self.$menu) {
+                    MenuSheet(model: self.model, onProfile: { from in
+                        self.menu = false
+                        self.profile = from
+                    }, onTodos: { from in
+                        self.menu = false
+                        self.todos = TodosAt(from: from)
+                    }, onBriefing: { from in
+                        self.menu = false
+                        self.post = from
+                    }, onMemory: {
+                        self.menu = false
+                        self.deck.select(.memory)
+                    }, onPlans: { from in
+                        self.menu = false
+                        self.plans = from
+                    }, onComputers: {
+                        self.menu = false
+                        self.onComputers()
+                    }, onClose: { self.menu = false })
+                }
             }
-        }
-        .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, profile: self.$profile, onComputers: self.onComputers))
-        .modifier(GiftLetters(model: self.model, eligible: self.watching && !self.timetable.shown, letter: self.$giftLetter))
-        .onChange(of: self.model.computerId) { self.postbox = Postbox() }
-        .sheet(item: self.$card, onDismiss: {
-            if let asked = self.askedTodos {
-                self.askedTodos = nil
-                self.todos = asked
+            .modifier(LetterPages(model: self.model, box: self.postbox, todos: self.$todos, post: self.$post, plans: self.$plans, profile: self.$profile, onComputers: self.onComputers))
+            .modifier(GiftLetters(model: self.model, eligible: self.watching && !self.timetable.shown, letter: self.$giftLetter))
+            .onChange(of: self.model.computerId) { self.postbox = Postbox() }
+            .sheet(item: self.$card, onDismiss: {
+                if let asked = self.askedTodos {
+                    self.askedTodos = nil
+                    self.todos = asked
+                }
+            }) { card in
+                CardSheet(cards: self.model.cards, card: card, onTodos: self.toTodos(card)) { self.card = nil }.presentationDetents([.medium, .large])
             }
-        }) { card in
-            CardSheet(cards: self.model.cards, card: card, onTodos: self.toTodos(card)) { self.card = nil }.presentationDetents([.medium, .large])
-        }
-        .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
-        .task(id: self.connected ? self.model.computerId : nil) {
-            if self.connected { await self.model.memory.checkRouting() }
-        }
-        .task(id: self.connected) {
-            guard self.connected else { return }
-            await self.model.live.followState()
-        }
-        .task(id: self.connected) {
-            while self.connected, !Task.isCancelled {
-                try? await self.model.cards.refresh()
-                try? await Task.sleep(for: .seconds(4))
+            .fullScreenCover(isPresented: self.$full) { LiveView(live: self.model.live, takeOnOpen: self.takeOnOpen) { self.full = false; self.takeOnOpen = false } }
+    }
+
+    var body: some View {
+        self.stageWithPresentations
+            .task(id: self.connected ? self.model.computerId : nil) {
+                if self.connected { await self.model.memory.checkRouting() }
             }
-        }
-        .onChange(of: self.phase == .active && !self.model.directChat.sending, initial: true) { _, ready in if ready { self.takeShares() } }
-        .task {
-            await PinkieReminders.ask()
-        }
-        // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
-        .task(id: (self.model.chat?.pendingRunCount ?? 0) == 0) {
-            while !Task.isCancelled {
-                await self.model.refreshMembership()
-                try? await Task.sleep(for: .seconds(120))
+            .task(id: self.connected) {
+                guard self.connected else { return }
+                await self.model.live.followState()
             }
-        }
+            .task(id: self.connected) {
+                while self.connected, !Task.isCancelled {
+                    try? await self.model.cards.refresh()
+                    try? await Task.sleep(for: .seconds(4))
+                }
+            }
+            .onChange(of: self.phase == .active && !self.model.directChat.sending, initial: true) { _, ready in if ready { self.takeShares() } }
+            .task {
+                await PinkieReminders.ask()
+            }
+            // Usage moves when work runs: ask again as soon as the computer goes idle, and now and then.
+            .task(id: (self.model.chat?.pendingRunCount ?? 0) == 0) {
+                while !Task.isCancelled {
+                    await self.model.refreshMembership()
+                    try? await Task.sleep(for: .seconds(120))
+                }
+            }
     }
 
     /// What other apps shared goes into the message being written, with whatever covered it out of the way.

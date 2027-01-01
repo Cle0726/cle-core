@@ -278,6 +278,7 @@ struct SchoolSiteView: View {
             }
             SiteView(site: self.site)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 .overlay {
                     if self.site.unreachable {
                         Glass.base

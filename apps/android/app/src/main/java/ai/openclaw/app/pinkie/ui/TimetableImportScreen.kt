@@ -343,7 +343,7 @@ private fun SchoolBrowser(
         GlassField(
           value = page.address,
           onValueChange = { page.address = it },
-          label = "搜索或输入学校网址",
+          label = "教务网址",
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
           keyboardActions =
             KeyboardActions(

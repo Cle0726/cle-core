@@ -6,13 +6,22 @@ extension PinkieLiveState {
     }
 }
 
-/// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel.
+/// A fast throw must reach the outer lane; a slow drag needs deliberate overtravel past the edge.
 func parkSide(x: CGFloat, left: CGFloat, dx: CGFloat, dy: CGFloat, speed: CGFloat) -> Int {
     guard left < 0, abs(dx) > abs(dy) * 1.15 else { return 0 }
     let direction: CGFloat = dx > 0 ? 1 : -1
     let beyond = direction > 0 ? x : left - x
-    let flick = beyond > -40 && speed * direction > 1050 && abs(dx) > 28
-    return beyond >= 42 || flick ? Int(direction) : 0
+    let flick = beyond > -40 && speed * direction > 900 && abs(dx) > 20
+    return beyond >= 24 || flick ? Int(direction) : 0
+}
+
+/// Keeps the mini-window sliding smoothly into the left or right screen edge while dragged past it,
+/// instead of hitting a hard wall before the finger can tuck it off-screen.
+func miniWindowDragX(base: CGFloat, drag: CGFloat, left: CGFloat) -> CGFloat {
+    let raw = base + drag
+    if raw > 0 { return min(96, raw * 0.65) }
+    if raw < left { return max(left - 96, left + (raw - left) * 0.65) }
+    return raw
 }
 
 /// Small picture of the computer floating over the chat while something is going on there.
@@ -49,7 +58,7 @@ struct MiniWindow: View {
         }
         .buttonStyle(Jelly())
         .accessibilityLabel("拉回电脑小窗")
-        .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+        .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .updating(self.$moving) { value, offset, _ in offset = value.translation }
             .onEnded { value in
                 if -CGFloat(self.parked) * value.translation.width > 17 { self.restore() }
@@ -67,7 +76,7 @@ struct MiniWindow: View {
             }
         }
         .frame(width: 184, height: 115, alignment: self.parked == -1 ? .leading : .trailing)
-        .offset(x: self.parked == -1 ? self.left : self.parked == 1 ? 0 : max(self.left, min(0, self.moved.width + self.moving.width)),
+        .offset(x: self.parked == -1 ? self.left : self.parked == 1 ? 0 : miniWindowDragX(base: self.moved.width, drag: self.moving.width, left: self.left),
                 y: max(0, min(self.bottom, self.moved.height + (self.parked == 0 ? self.moving.height : 0))))
         .sensoryFeedback(.selection, trigger: self.parked)
         .onChange(of: self.room) { old, _ in
@@ -111,18 +120,33 @@ struct MiniWindow: View {
         .scaleEffect(motionScale(self.held ? 1.05 : self.arrived ? 1 : 0.4, still: self.still), anchor: self.arrived ? .center : .topTrailing)
         .opacity(self.arrived ? 1 : 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: self.held)
-        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+        .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating(self.$moving) { value, position, _ in position = value.translation }
             .onEnded { value in
                 let left = self.left
                 let drift = (value.predictedEndTranslation.width - value.translation.width) * 0.36
-                let x = self.moved.width + value.translation.width + min(72, max(-72, drift))
-                let edge = parkSide(x: self.moved.width + value.translation.width, left: left,
-                                    dx: value.translation.width, dy: value.translation.height, speed: value.velocity.width)
+                let clampedDrift = min(72, max(-72, drift))
+                let x = self.moved.width + value.translation.width + clampedDrift
+                let edge = parkSide(
+                    x: self.moved.width + value.translation.width,
+                    left: left,
+                    dx: value.translation.width,
+                    dy: value.translation.height,
+                    speed: value.velocity.width)
+                let projectedEdge = edge != 0
+                    ? edge
+                    : parkSide(
+                        x: x,
+                        left: left,
+                        dx: value.translation.width,
+                        dy: value.translation.height,
+                        speed: value.velocity.width)
                 withAnimation(self.spring) {
-                    self.parked = edge
+                    self.parked = projectedEdge
                     // A quick throw can reach the far edge without crossing the entire phone.
-                    self.moved = CGSize(width: x < left / 2 ? left : 0, height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
+                    self.moved = CGSize(
+                        width: (projectedEdge == -1 || (projectedEdge == 0 && x < left / 2)) ? left : 0,
+                        height: min(self.bottom, max(0, self.moved.height + value.translation.height)))
                 }
             })
         .sensoryFeedback(.impact(weight: .light), trigger: self.held)

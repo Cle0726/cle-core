@@ -179,60 +179,73 @@ struct DirectChatPane: View {
         .buttonStyle(Jelly())
     }
 
-    private var thread: some View {
-        ScrollViewReader { page in
-            ScrollView {
-                let messages = self.direct.messages
-                let activePlan: PinkieWorkPlan? = {
-                    guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
-                    if self.activeTask != nil || messages.last?.fromComputer == true { return p }
-                    return nil
-                }()
-                let hasLiveTail = self.activeTask != nil || self.direct.sending || self.direct.streamingText?.isEmpty == false
-                let planSlot: Int? = {
-                    guard activePlan != nil else { return nil }
-                    if hasLiveTail { return messages.count }
-                    if messages.last?.fromComputer == true { return messages.count - 1 }
-                    return messages.count
-                }()
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        if planSlot == index, let activePlan {
-                            MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
-                        }
-                        self.row(message)
-                    }
-                    if planSlot == messages.count, let activePlan {
-                        MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
-                    }
-                    if let live = self.direct.streamingText, !live.isEmpty {
-                        Said(text: live, done: false)
-                    } else if self.direct.sending {
-                        ReplyPaper {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.mini).tint(Glass.accent)
-                                Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
-                            }
-                        }
-                        .bubbleRow(mine: false)
-                    }
-                    if let task = self.activeTask {
-                        self.computerTaskCard(task)
+    private var activeDirectPlan: PinkieWorkPlan? {
+        guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
+        if self.activeTask != nil || self.direct.messages.last?.fromComputer == true { return p }
+        return nil
+    }
+
+    private func directPlanSlot(messages: [DirectChatMessage], activePlan: PinkieWorkPlan?) -> Int? {
+        guard activePlan != nil else { return nil }
+        let hasLiveTail = self.activeTask != nil || self.direct.sending || self.direct.streamingText?.isEmpty == false
+        if hasLiveTail { return messages.count }
+        if messages.last?.fromComputer == true { return messages.count - 1 }
+        return messages.count
+    }
+
+    @ViewBuilder
+    private var directThreadRows: some View {
+        let messages = self.direct.messages
+        let activePlan = self.activeDirectPlan
+        let planSlot = self.directPlanSlot(messages: messages, activePlan: activePlan)
+        LazyVStack(spacing: 10) {
+            ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                if planSlot == index, let activePlan {
+                    MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+                }
+                self.row(message)
+            }
+            if planSlot == messages.count, let activePlan {
+                MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+            }
+            if let live = self.direct.streamingText, !live.isEmpty {
+                Said(text: live, done: false)
+            } else if self.direct.sending {
+                ReplyPaper {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.mini).tint(Glass.accent)
+                        Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 22)
-                Color.clear.frame(height: 1).id(Self.end)
+                .bubbleRow(mine: false)
             }
-            .defaultScrollAnchor(.bottom)
-            .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
-            .contentMargins(.top, self.underBar, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollBounceBehavior(.always)
-            .simultaneousGesture(TapGesture().onEnded {
-                if self.composing { self.dismissInput() }
-            })
+            if let task = self.activeTask {
+                self.computerTaskCard(task)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 22)
+        Color.clear.frame(height: 1).id(Self.end)
+    }
+
+    private var directScrollCanvas: some View {
+        ScrollView {
+            self.directThreadRows
+        }
+        .defaultScrollAnchor(.bottom)
+        .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always)
+        .simultaneousGesture(TapGesture().onEnded {
+            if self.composing { self.dismissInput() }
+        })
+    }
+
+    private var thread: some View {
+        ScrollViewReader { page in
+            self.directScrollCanvas
             .onChange(of: self.composing) { _, up in
                 guard up, !self.reading else { return }
                 Task { @MainActor in

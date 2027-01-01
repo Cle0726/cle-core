@@ -230,51 +230,59 @@ struct ChatPane: View {
         return handoffLabel(name, self.controlLabel) ?? toolLabel(name)
     }
 
-    private func lines(_ page: ScrollViewProxy) -> some View {
-        let toLatest = {
-            self.reading = false
-            self.touch.fraction = nil
-            self.folded = self.busy || self.composing
-            page.scrollTo(Self.end, anchor: .bottom)
-        }
-        return ScrollView {
-            let currentRows = self.rows
-            let streaming = liveReply(self.chat.streamingAssistantText, after: currentRows)
-            let status = activeWorkLabel(pendingRunCount: self.chat.pendingRunCount, pendingTools: self.chat.pendingToolCalls, streamingText: self.chat.streamingAssistantText, controlLabel: self.controlLabel)
-            let activePlan = self.plan?.plan.flatMap { $0.items.isEmpty ? nil : $0 }
-            let planSlot = planInsertionIndex(rows: currentRows, hasPlan: activePlan != nil, hasLiveTail: streaming != nil || status != nil || self.chat.pendingRunCount > 0)
-            LazyVStack(spacing: 10) {
-                // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
-                ForEach(Array(currentRows.enumerated()), id: \.element.id) { index, message in
-                    if planSlot == index, let activePlan {
-                        MobilePlanCard(plan: activePlan, running: self.chat.pendingRunCount > 0)
-                            .transition(self.rise)
-                    }
-                    MessageRow(message: message, flights: self.flights)
-                        .id(message.id)
-                        // A message that flew in is already in place.
-                        .transition(message.role.lowercased() == "user" && !self.flights.flying ? self.rise : .identity)
-                }
-                if planSlot == currentRows.count, let activePlan {
+    @ViewBuilder
+    private var threadRows: some View {
+        let currentRows = self.rows
+        let streaming = liveReply(self.chat.streamingAssistantText, after: currentRows)
+        let status = activeWorkLabel(
+            pendingRunCount: self.chat.pendingRunCount,
+            pendingTools: self.chat.pendingToolCalls,
+            streamingText: self.chat.streamingAssistantText,
+            controlLabel: self.controlLabel)
+        let activePlan = self.plan?.plan.flatMap { $0.items.isEmpty ? nil : $0 }
+        let planSlot = planInsertionIndex(
+            rows: currentRows,
+            hasPlan: activePlan != nil,
+            hasLiveTail: streaming != nil || status != nil || self.chat.pendingRunCount > 0)
+        LazyVStack(spacing: 10) {
+            // Pinkie's finished reply replaces the text that was streaming, so it does not rise twice.
+            ForEach(Array(currentRows.enumerated()), id: \.element.id) { index, message in
+                if planSlot == index, let activePlan {
                     MobilePlanCard(plan: activePlan, running: self.chat.pendingRunCount > 0)
                         .transition(self.rise)
                 }
-                if let text = streaming { RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise) }
-                if let status {
-                    LiveWorkPill(
-                        status: status,
-                        startedAt: self.runStartedAt,
-                        activeTool: !self.chat.pendingToolCalls.isEmpty
-                    )
-                    .bubbleRow(mine: false)
-                    .transition(self.still ? .opacity : .scale(scale: 0.88, anchor: UnitPoint(x: 0.15, y: 0)).combined(with: .opacity))
-                }
+                MessageRow(message: message, flights: self.flights)
+                    .id(message.id)
+                    // A message that flew in is already in place.
+                    .transition(message.role.lowercased() == "user" && !self.flights.flying ? self.rise : .identity)
             }
-            .scrollTargetLayout()
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 22)
-            Color.clear.frame(height: 1).id(Self.end)
+            if planSlot == currentRows.count, let activePlan {
+                MobilePlanCard(plan: activePlan, running: self.chat.pendingRunCount > 0)
+                    .transition(self.rise)
+            }
+            if let text = streaming {
+                RoomReply(text: text) { Said(text: $0, done: false) }.transition(self.rise)
+            }
+            if let status {
+                LiveWorkPill(
+                    status: status,
+                    startedAt: self.runStartedAt,
+                    activeTool: !self.chat.pendingToolCalls.isEmpty
+                )
+                .bubbleRow(mine: false)
+                .transition(self.still ? .opacity : .scale(scale: 0.88, anchor: UnitPoint(x: 0.15, y: 0)).combined(with: .opacity))
+            }
+        }
+        .scrollTargetLayout()
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 22)
+        Color.clear.frame(height: 1).id(Self.end)
+    }
+
+    private func scrollCanvas(_ page: ScrollViewProxy) -> some View {
+        ScrollView {
+            self.threadRows
         }
         .task(id: self.chat.pendingRunCount > 0) {
             let assistant = self.rows.last { $0.role == "assistant" }?.id
@@ -313,6 +321,16 @@ struct ChatPane: View {
             }
             self.returning = nil
         }
+    }
+
+    private func lines(_ page: ScrollViewProxy) -> some View {
+        let toLatest = {
+            self.reading = false
+            self.touch.fraction = nil
+            self.folded = self.busy || self.composing
+            page.scrollTo(Self.end, anchor: .bottom)
+        }
+        return self.scrollCanvas(page)
         // What was just said is always brought up; the rest only while the newest line is in sight.
         .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
         .onChange(of: self.rows.count) {

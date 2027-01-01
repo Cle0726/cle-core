@@ -75,11 +75,16 @@ import Testing
 
 @Test func miniWindowDistinguishesDockingFromStowing() {
     #expect(parkSide(x: 44, left: -180, dx: 44, dy: 6, speed: 0) == 1)
+    #expect(parkSide(x: 26, left: -180, dx: 26, dy: 4, speed: 0) == 1)
     #expect(parkSide(x: -230, left: -180, dx: -50, dy: 3, speed: 0) == -1)
+    #expect(parkSide(x: -206, left: -180, dx: -26, dy: 4, speed: 0) == -1)
     #expect(parkSide(x: -15, left: -180, dx: 60, dy: 7, speed: 1200) == 1)
     #expect(parkSide(x: -15, left: -180, dx: 60, dy: 7, speed: 800) == 0)
     #expect(parkSide(x: 50, left: -180, dx: 50, dy: 75, speed: 1800) == 0)
     #expect(parkSide(x: -80, left: -180, dx: -100, dy: 0, speed: -1900) == 0)
+    #expect(miniWindowDragX(base: 0, drag: 40, left: -180) > 0)
+    #expect(miniWindowDragX(base: -180, drag: -40, left: -180) < -180)
+    #expect(miniWindowDragX(base: -90, drag: 20, left: -180) == -70)
 }
 
 @Test func onlyCurrentComputerWorkOpensTheWindow() {
