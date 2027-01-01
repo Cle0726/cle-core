@@ -354,6 +354,10 @@ export function createChatTabs(
   function paint() {
     remember();
     const focus = strip.contains(doc.activeElement);
+    const previous = strip.querySelector(".is-current");
+    if (previous) {
+      observer?.unobserve(previous);
+    }
     strip.replaceChildren();
     const track = doc.createElement("div");
     track.className = "pinkie-tab-track";
@@ -436,7 +440,14 @@ export function createChatTabs(
     if (focus) {
       current?.querySelector("button")?.focus({ preventScroll: true });
     }
-    resize();
+    // paint() replaces every tab. Its first ResizeObserver delivery runs after
+    // layout, before paint, even if the strip itself has not changed size.
+    // Reading both rects here would flush the entire incoming conversation.
+    if (observer && current) {
+      observer.observe(current);
+    } else {
+      resize();
+    }
   }
 
   async function show(alreadyOpen = false) {

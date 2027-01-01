@@ -28,6 +28,59 @@ it("keeps the conversation pinned and de-duplicates by artifact identity", () =>
   expect(tabs.active).toBe("");
 });
 
+it("aligns replacement tabs after layout rather than flushing a session swap", () => {
+  document.body.innerHTML =
+    '<div class="shell--chat"><div class="dashboard-header"></div><div class="chat-main"><div class="chat-thread"></div></div></div>';
+  const pane = Object.assign(document.querySelector(".chat-main")!, {
+    state: { sessionKey: "one" },
+  });
+  const observed = new Set<Element>();
+  let deliver: () => void = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        deliver = callback;
+      }
+      observe(el: Element) {
+        observed.add(el);
+      }
+      unobserve(el: Element) {
+        observed.delete(el);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    },
+  );
+  const tabs = createChatTabs(
+    createArtifactHostContext({ win: scope, doc: document }),
+    vi.fn(async () => {}),
+    () => ({ key: pane.state.sessionKey, items: [] }),
+    () => pane,
+  );
+  try {
+    tabs.sync();
+    const strip = document.querySelector<HTMLElement>(".pinkie-tabs")!;
+    const previous = strip.querySelector(".is-current")!;
+    const measure = vi
+      .spyOn(strip, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 100, 20));
+    pane.state.sessionKey = "two";
+    tabs.sync();
+    const current = strip.querySelector(".is-current")!;
+    expect(observed.has(previous)).toBe(false);
+    expect(observed.has(current)).toBe(true);
+    expect(measure).not.toHaveBeenCalled();
+    vi.spyOn(current, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 130, 20));
+    deliver();
+    expect(strip.scrollLeft).toBe(30);
+  } finally {
+    tabs.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps a live conversation, unsent attachments, scroll and draft while previewing", async () => {
   document.body.innerHTML =
     '<div class="shell--chat"><div class="dashboard-header"></div><main class="content"><openclaw-router-outlet><div class="chat-main"><div class="chat-thread"><button class="markdown-file-link" data-file-path="/mock/one.html">打开</button></div><div class="agent-chat__composer-combobox"><textarea>没发</textarea></div></div></openclaw-router-outlet></main></div>';
