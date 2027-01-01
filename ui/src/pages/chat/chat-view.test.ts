@@ -2492,6 +2492,11 @@ describe("chat composer sizing", () => {
     try {
       root.dataset.laolaoModePending = "chat";
       root.dataset.cleLive = "1";
+      root.dataset.pinkieRunning = "";
+      root.dataset.pinkieAway = "";
+      root.dataset.pinkieRest = "";
+      root.dataset.laolaoModeEnter = "1";
+      root.dataset.laolaoStartupReady = "1";
       render(renderChat(props), container);
       await Promise.resolve();
       expect(reads).toBe(0);
@@ -2504,6 +2509,11 @@ describe("chat composer sizing", () => {
     } finally {
       delete root.dataset.laolaoModePending;
       delete root.dataset.cleLive;
+      delete root.dataset.pinkieRunning;
+      delete root.dataset.pinkieAway;
+      delete root.dataset.pinkieRest;
+      delete root.dataset.laolaoModeEnter;
+      delete root.dataset.laolaoStartupReady;
       if (previous === null) {
         delete root.dataset.laolaoMode;
       } else {
