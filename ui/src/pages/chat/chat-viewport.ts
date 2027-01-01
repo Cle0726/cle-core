@@ -481,28 +481,41 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
   const STREAM_SNAPSHOT_MS = 500;
   const SCROLL_SNAPSHOT_MS = 250;
 
-  function wakeNearby(c: Controller, forceMeasure = false, fromScroll = false): void {
-    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
+  function streamKind(c: Controller) {
+    // A command-only turn can emit hundreds of fragments without an assistant
+    // bubble. Throttle background snapshots, but don't measure Markdown.
+    if (c.inner.querySelector(".chat-bubble.streaming")) {
+      return "reply";
+    }
+    return c.inner.querySelector('.pinkie-process[data-live="1"]') ? "tools" : "idle";
+  }
+
+  function wakeNearby(
+    c: Controller,
+    kind: ReturnType<typeof streamKind>,
+    fromScroll = false,
+  ): void {
+    const streaming = kind === "reply";
     if (!streaming) {
       clearStreamingBlockHeights(c.inner);
       c.lastMeasureAt = 0;
     }
     const now = performance.now();
-    const scrollTop = c.thread.scrollTop;
+    // Even scrollTop flushes pending styles. Scroll events already update
+    // lastTop before entering here; don't poll the DOM to decide to do nothing.
     const shouldMeasure =
       streaming &&
-      (forceMeasure ||
-        now - c.lastMeasureAt >= STREAM_MEASURE_MS ||
-        Math.abs(scrollTop - c.lastMeasureTop) >= 200);
+      (now - c.lastMeasureAt >= STREAM_MEASURE_MS || Math.abs(c.lastTop - c.lastMeasureTop) >= 200);
     const shouldWakeParked =
       c.parked.size > 0 &&
       (fromScroll ||
-        !streaming ||
+        kind === "idle" ||
         c.rows.length !== c.lastWakeCount ||
-        Math.abs(scrollTop - c.lastWakeTop) >= 80);
+        Math.abs(c.lastTop - c.lastWakeTop) >= 80);
     if (!shouldMeasure && !shouldWakeParked) {
       return;
     }
+    const scrollTop = c.thread.scrollTop;
     const box = c.thread.getBoundingClientRect();
     if (shouldMeasure) {
       c.lastMeasureAt = now;
@@ -568,11 +581,17 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       return;
     }
     reconcileRows(c);
-    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
-    wakeNearby(c, !streaming);
+    const kind = streamKind(c);
+    wakeNearby(c, kind);
     if (!c.pendingSnapshot) {
       const now = performance.now();
-      if (!c.lastSnapshot || !streaming || now - c.lastSnapshotAt >= STREAM_SNAPSHOT_MS) {
+      if (
+        kind === "idle" ||
+        !c.lastSnapshot ||
+        c.lastSnapshot.session !== sessionFor(c) ||
+        c.lastSnapshot.intent !== c.intent ||
+        now - c.lastSnapshotAt >= STREAM_SNAPSHOT_MS
+      ) {
         c.lastSnapshot = captureController(c);
         c.lastSnapshotAt = now;
       }
@@ -724,7 +743,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         c.readerLocked = true;
       }
       c.lastTop = thread.scrollTop;
-      wakeNearby(c, false, true);
+      wakeNearby(c, streamKind(c), true);
       if (!c.pendingSnapshot) {
         const now = performance.now();
         if (!c.lastSnapshot || now - c.lastSnapshotAt >= SCROLL_SNAPSHOT_MS) {

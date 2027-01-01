@@ -110,6 +110,7 @@ function harness(state: ChatViewportScrollState = { chatUserNearBottom: false })
     get: () => Math.max(total(), CLIENT_HEIGHT),
   });
   Object.defineProperty(thread, "scrollTop", {
+    configurable: true,
     get: () => top,
     set: (value: number) => {
       top = Math.max(0, Math.min(value, Math.max(total(), CLIENT_HEIGHT) - CLIENT_HEIGHT));
@@ -707,6 +708,30 @@ describe("createChatViewport offscreen parking", () => {
     expect(vp.inspect()).toEqual([]);
   });
 
+  it("avoids forced layouts between live tool snapshots and refreshes on completion", async () => {
+    const h = harness({ chatUserNearBottom: true });
+    h.addRows(["a", "b", "c"]);
+    const process = document.createElement("details");
+    process.className = "pinkie-process";
+    process.dataset.live = "1";
+    h.inner.lastElementChild!.append(process);
+    const vp = start(h);
+    await h.flush();
+    const top = vi.spyOn(h.thread, "scrollTop", "get");
+    const box = vi.spyOn(h.thread, "getBoundingClientRect");
+    for (let i = 0; i < 5; i++) {
+      process.textContent = `step ${i}`;
+      vp.sync(h.pane);
+      await h.flush();
+    }
+    expect(top).not.toHaveBeenCalled();
+    expect(box).not.toHaveBeenCalled();
+    process.dataset.live = "0";
+    vp.sync(h.pane);
+    await h.flush();
+    expect(box).toHaveBeenCalled();
+  });
+
   it("skips per-row getBoundingClientRect reflows during repeated streaming syncs when nothing is parked", async () => {
     const h = harness({ chatUserNearBottom: true });
     h.addRows(["a", "b", "c", "d", "e"]);
@@ -728,6 +753,7 @@ describe("createChatViewport offscreen parking", () => {
     }
 
     // Repeated syncs within the streaming throttle window must not re-measure every row.
+    const top = vi.spyOn(h.thread, "scrollTop", "get");
     vp.sync(h.pane);
     await h.flush();
     vp.sync(h.pane);
@@ -735,6 +761,7 @@ describe("createChatViewport offscreen parking", () => {
     vp.sync(h.pane);
     await h.flush();
     expect(rectReads).toBe(0);
+    expect(top).not.toHaveBeenCalled();
   });
 });
 
