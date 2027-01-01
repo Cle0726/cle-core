@@ -4,13 +4,17 @@
 }
 
 /* Style & layout isolation: keep streaming text and tool-row updates from invalidating
-   sibling history groups, the sidebar, or the outer shell. Neither layout nor style
-   containment clips box-shadows, tooltips, or hover toolbars (no paint clipping here). */
+   sibling history groups, the sidebar, or the outer shell. Use style-only containment on
+   top-level .chat-group rows so sibling margin collapsing stays pixel-identical to the
+   uncontained layout; keep layout+style containment on inner streaming and tool regions. */
 .chat-thread {
   contain: layout style;
 }
 
-.chat-thread-inner > .chat-group,
+.chat-thread-inner > .chat-group {
+  contain: style;
+}
+
 .pinkie-process__rows,
 .pinkie-process .chat-group--timeline-step,
 .chat-bubble.streaming {

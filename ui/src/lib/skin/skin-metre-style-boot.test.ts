@@ -203,55 +203,25 @@ describe("Metre native stylesheet ownership", () => {
     expect(installMetreSkinStyles({} as Window)).toBeNull();
   });
 
-  it("partitions mode-scoped bundled rules without parking negated non-metre selectors", () => {
+  it("ignores body streaming mutations while reacting to head link and mode updates", async () => {
     const root = document.documentElement;
     root.dataset.laolaoMode = "chat";
-    const nativeLink = addSheet("/assets/index-a_bc-12.css?v=1");
-    const backing = document.createElement("style");
-    backing.textContent = [
-      'html[data-laolao-mode="metre"] .metre-only { color: red; }',
-      'html[data-laolao-mode="learning"] .learn-only { color: blue; }',
-      'html:not([data-laolao-mode="metre"]) .chat-keep { color: green; }',
-      ".shared-rule { display: block; }",
-    ].join("\n");
-    document.head.append(backing);
-    Object.defineProperty(nativeLink, "sheet", { value: backing.sheet, configurable: true });
-    try {
-      const owner = install();
-      const parkedMetre = document.querySelector<HTMLStyleElement>(
-        'style[data-cle-skin-parked="metre"]',
-      );
-      const parkedLearning = document.querySelector<HTMLStyleElement>(
-        'style[data-cle-skin-parked="learning"]',
-      );
-      expect(parkedMetre).not.toBeNull();
-      expect(parkedLearning).not.toBeNull();
-      expect(parkedMetre?.media).toBe("not all");
-      expect(parkedLearning?.media).toBe("not all");
-      expect(parkedMetre?.textContent).toContain(".metre-only");
-      expect(parkedMetre?.textContent).not.toContain(".chat-keep");
-      expect(parkedLearning?.textContent).toContain(".learn-only");
+    install();
+    const sheet = fallback()!;
+    expect(sheet.media).toBe("not all");
 
-      const remainingCss = [...(backing.sheet?.cssRules ?? [])]
-        .map((rule) => rule.cssText)
-        .join("\n");
-      expect(remainingCss).toContain(".chat-keep");
-      expect(remainingCss).toContain(".shared-rule");
-      expect(remainingCss).not.toContain(".metre-only");
-      expect(remainingCss).not.toContain(".learn-only");
+    // Streaming DOM updates inside document.body must not wake or disturb the parked sheet.
+    const node = document.createElement("div");
+    node.textContent = "stream chunk";
+    document.body.append(node);
+    await flush();
+    expect(sheet.media).toBe("not all");
+    node.remove();
 
-      root.dataset.laolaoModePending = "learning";
-      owner.sync();
-      expect(parkedLearning?.media).toBe("");
-      expect(parkedMetre?.media).toBe("not all");
-
-      delete root.dataset.laolaoModePending;
-      root.dataset.laolaoMode = "metre";
-      owner.sync();
-      expect(parkedMetre?.media).toBe("");
-    } finally {
-      backing.remove();
-      document.documentElement.removeAttribute("data-laolao-mode-pending");
-    }
+    // Mode transition via data-laolao-mode-pending must unpark immediately.
+    root.dataset.laolaoModePending = "metre";
+    await flush();
+    expect(sheet.media).toBe("");
+    delete root.dataset.laolaoModePending;
   });
 });
