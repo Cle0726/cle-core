@@ -254,12 +254,20 @@ function initialHistoryWindow(props: ChatThreadProps): number {
   if (!pane?.state || pane.state.chatFollowLocked) {
     return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
   }
+  // The cached tail may still end with the prompt: the live reply and its
+  // tools are replayed separately, after the route change. Start with a few
+  // turns of context and let the normal underfill/scroll logic fetch more.
+  const tail = props.messages.at(-1) as { role?: string } | undefined;
+  const unfinished = props.isPaneBusy || props.stream != null || tail?.role === "user";
   let chars = 0;
   for (let n = 1; n < INITIAL_CHAT_HISTORY_RENDER_WINDOW; n++) {
     const row = props.messages.at(-n) as { role?: string } | undefined;
     if (row?.role === "assistant") {
       chars += extractTextCached(row)?.length ?? 0;
-    } else if (row?.role === "user" && chars >= MODE_RETURN_REPLY_CHARS) {
+    } else if (
+      row?.role === "user" &&
+      (chars >= MODE_RETURN_REPLY_CHARS || (unfinished && n >= 5))
+    ) {
       return n;
     }
   }
