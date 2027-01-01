@@ -11,6 +11,76 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([
+  { locked: false, long: true, pending: true, narrow: true },
+  { locked: true, long: true, pending: true, narrow: false },
+  { locked: false, long: false, pending: true, narrow: false },
+  { locked: false, long: true, pending: false, narrow: false },
+])(
+  "narrows only a long bottom-following mode return ($locked, $long, $pending)",
+  ({ locked, long, pending, narrow }) => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    const sessionKey = "agent:main:mode-return";
+    const messages = Array.from({ length: 150 }, (_, index) => ({
+      role: index % 2 ? "assistant" : "user",
+      timestamp: index + 1,
+      content: "message-" + index + (long && index === 149 ? "a".repeat(8000) : ""),
+    }));
+    const state = { sessionKey, chatMessages: messages.slice(-100), chatFollowLocked: locked };
+    const pane = Object.assign(document.createElement("openclaw-chat-pane"), { state });
+    const root = document.documentElement;
+    const platform = root.getAttribute("data-pinkie-platform");
+    document.body.append(pane);
+    root.dataset.pinkiePlatform = "windows";
+    if (pending) {
+      root.dataset.laolaoModePending = "chat";
+    }
+    const repaint = () =>
+      render(
+        renderChatThread({
+          paneId: "reply-keys",
+          sessionKey,
+          assistantName: "Assistant",
+          assistantAvatar: null,
+          loading: false,
+          messages: state.chatMessages,
+          toolMessages: [],
+          streamSegments: [],
+          stream: null,
+          streamStartedAt: null,
+          queue: [],
+          showThinking: false,
+          showToolCalls: false,
+          sessions: null,
+          onDraftChange: vi.fn(),
+          onSend: vi.fn(),
+          onRequestUpdate: repaint,
+        }),
+        pane,
+      );
+    try {
+      repaint();
+      expect(pane.textContent).toContain("message-148");
+      expect(pane.textContent).toContain("message-149");
+      expect(pane.textContent?.includes("message-147")).toBe(!narrow);
+      delete root.dataset.laolaoModePending;
+      state.chatMessages = messages;
+      repaint();
+      expect(pane.textContent?.includes("message-147")).toBe(!narrow);
+      pane.querySelector(".chat-thread")!.dispatchEvent(new Event("scroll"));
+      expect(pane.textContent).toContain("message-147");
+      expect(state.chatMessages).toHaveLength(150);
+    } finally {
+      delete root.dataset.laolaoModePending;
+      if (platform === null) {
+        delete root.dataset.pinkiePlatform;
+      } else {
+        root.dataset.pinkiePlatform = platform;
+      }
+    }
+  },
+);
+
 function openReplyMenu() {
   // Deliver the first input before the next paint, as with a held shortcut.
   vi.stubGlobal("requestAnimationFrame", () => 1);

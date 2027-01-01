@@ -31,6 +31,7 @@ import {
 } from "../chat-thread.ts";
 import {
   pinkieEarlierHistory,
+  pinkieHistoryPane,
   pinkieLegacyHistoryView,
   pinkieTimelineViewVersion,
 } from "../chat-timeline-view.ts";
@@ -65,6 +66,7 @@ import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-sid
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
 const INITIAL_CHAT_HISTORY_RENDER_WINDOW = 30;
+const MODE_RETURN_REPLY_CHARS = 4000;
 const CHAT_HISTORY_RENDER_WINDOW_BATCH = 30;
 const CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX = 48;
 
@@ -235,9 +237,36 @@ function shouldRenderFullChatHistoryWindow(state: ChatThreadState, messageCount:
   );
 }
 
-function resolveChatHistoryRenderWindow(
-  props: Pick<ChatThreadProps, "paneId" | "sessionKey" | "messages">,
-) {
+// A single long reply can fill many screens. During a covered mode return,
+// avoid laying out older turns twice (under the outgoing and incoming themes).
+// Only narrow the initial, bottom-following window, never a reader's anchor.
+function initialHistoryWindow(props: ChatThreadProps): number {
+  const root = globalThis.document?.documentElement;
+  if (
+    root?.dataset.pinkiePlatform !== "windows" ||
+    root.dataset.laolaoModePending !== "chat" ||
+    props.sideBySidePanel ||
+    pinkieLegacyHistoryView(props).browsing
+  ) {
+    return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+  }
+  const pane = pinkieHistoryPane(props);
+  if (!pane?.state || pane.state.chatFollowLocked) {
+    return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+  }
+  let chars = 0;
+  for (let n = 1; n < INITIAL_CHAT_HISTORY_RENDER_WINDOW; n++) {
+    const row = props.messages.at(-n) as { role?: string } | undefined;
+    if (row?.role === "assistant") {
+      chars += extractTextCached(row)?.length ?? 0;
+    } else if (row?.role === "user" && chars >= MODE_RETURN_REPLY_CHARS) {
+      return n;
+    }
+  }
+  return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+}
+
+function resolveChatHistoryRenderWindow(props: ChatThreadProps) {
   const state = getChatThreadState(props.paneId);
   const messages = Array.isArray(props.messages) ? props.messages : [];
   const cap = resolveChatHistoryRenderCap(messages.length);
@@ -266,19 +295,19 @@ function resolveChatHistoryRenderWindow(
   }
 
   if (sessionChanged || (refChanged && previousCount === 0)) {
-    state.historyRenderLimit = Math.min(INITIAL_CHAT_HISTORY_RENDER_WINDOW, cap);
+    const initial = state.searchOpen
+      ? INITIAL_CHAT_HISTORY_RENDER_WINDOW
+      : initialHistoryWindow(props);
+    state.historyRenderLimit = Math.min(initial, cap);
   } else if (refChanged) {
     const grewBy = messages.length - previousCount;
     if (state.historyRenderLimit >= previousCount) {
       state.historyRenderLimit = cap;
     } else if (grewBy > 0 && grewBy <= CHAT_HISTORY_RENDER_WINDOW_BATCH) {
       state.historyRenderLimit = Math.min(cap, state.historyRenderLimit + grewBy);
-    } else {
-      state.historyRenderLimit = Math.min(
-        Math.max(state.historyRenderLimit, INITIAL_CHAT_HISTORY_RENDER_WINDOW),
-        cap,
-      );
     }
+    // A history backfill replacing the cached tail must not widen the window.
+    // Scroll-up and underfill expand it through the existing paths below.
   }
 
   state.historyRenderSessionKey = props.sessionKey;
@@ -865,6 +894,7 @@ export function renderChatThread(input: ChatThreadProps) {
           () =>
             repeat(
               coalesceStreamRuns(chatItems),
+              // Prepending earlier turns must not remount the long reply at the tail.
               timelineDomKey(props.sessionKey),
               (item) => {
                 if (item.kind === "divider") {
