@@ -151,7 +151,6 @@ await captureShots({
   scenario,
   setup: async ({ page, gateway }) => {
     await runThenStop(page, gateway);
-    console.log(`stopped:\n${await describeThread(page)}`);
 
     // The user adds to the job. Until the list is rewritten it stays stopped above.
     const input = page.locator(".agent-chat__input textarea");
@@ -183,7 +182,6 @@ await captureShots({
     });
     // The new turn has to exist before the rewritten list can move into it.
     await answeredAfterUser(page);
-    console.log(`after follow-up:\n${await describeThread(page)}`);
     await assertStopped(page);
     assert.equal(await aboveLastUserMessage(page), true);
 

@@ -606,6 +606,22 @@ describe("stopped work", () => {
     expect(dom.card()!.dataset.state).toBe("running");
   });
 
+  it("goes back to its own turn after a re-render, not down to the newest reply", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, false);
+    speak(host, "g3");
+    q(host, "#g2 .chat-group-messages")!.replaceChildren(
+      Object.assign(document.createElement("div"), {
+        innerHTML: `<p data-message-id="msg:latest">`,
+      }),
+    );
+    expect(dom.card()!.isConnected).toBe(false);
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g2");
+    expect(dom.card()!.dataset.state).toBe("paused");
+  });
+
   it("keeps running when the follow-up is steered into the same run", () => {
     const host = thread();
     const dom = createPlanCardDom();

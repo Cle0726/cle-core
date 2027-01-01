@@ -80,6 +80,11 @@ function userSpokeBetween(host: ParentNode, card: Element, target: Element): boo
   );
 }
 
+const messageIds = (node: Element): string[] =>
+  [...node.querySelectorAll<HTMLElement>("[data-message-id]")]
+    .map((child) => child.dataset.messageId ?? "")
+    .filter(Boolean);
+
 function userSpokeAfter(host: ParentNode, node: Element): boolean {
   return [...host.querySelectorAll(".chat-group.user")].some((group) =>
     Boolean(node.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -152,6 +157,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let shownLive = true;
   /** Signature of a list seen with nobody working on it. */
   let idleSig = "";
+  /** Message ids of the turn the card sits in: how to find it again after a re-render. */
+  let home: string[] = [];
   let folded = false;
   let userFolded = false;
   let painted = false;
@@ -336,6 +343,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     sig = "";
     shownLive = true;
     idleSig = "";
+    home = [];
   };
 
   const isPlacedIn = (messages: Element, elCard: HTMLElement): boolean => {
@@ -392,6 +400,21 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     shownLive = live;
   };
 
+  const remember = (section: HTMLElement) => {
+    const turn = section.closest(".chat-group.assistant");
+    const ids = turn ? messageIds(turn) : [];
+    if (ids.length) {
+      home = ids;
+    }
+  };
+
+  const homeGroup = (host: ParentNode): Element | undefined => {
+    const node = [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((child) =>
+      home.includes(child.dataset.messageId ?? ""),
+    );
+    return outerAssistantGroup(node) ?? undefined;
+  };
+
   return {
     paint(host, plan, now = Date.now(), busy = true) {
       if (!plan || !plan.items?.length) {
@@ -401,13 +424,16 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       const matched = outerAssistantGroup(findPlanAnchor(host, plan));
       const browsing =
         host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
+      // The same list written again counts as new: it belongs to the turn that wrote it.
+      const nextSig = `${planSignature(plan)}|${plan.updatedAt ?? ""}`;
+      // An unchanged list goes back to the turn it was in: a re-render that drops
+      // the card must not carry it down to a newer reply.
       const target =
         matched ??
+        (sig === nextSig ? homeGroup(host) : undefined) ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
           ? latestOuterAssistantGroup(host)
           : undefined);
-      // The same list written again counts as new: it belongs to the turn that wrote it.
-      const nextSig = `${planSignature(plan)}|${plan.updatedAt ?? ""}`;
       if (!target) {
         if (browsing) {
           card?.remove();
@@ -427,6 +453,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       const movedOn = Boolean(stays && userSpokeBetween(host, card!, target));
       const live = liveness(host, stays ? card! : target, nextSig, busy);
       if (stays && shownLive === live && (movedOn || isPlacedIn(messages, card!))) {
+        remember(card!);
         return;
       }
       card ??= build();
@@ -445,6 +472,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
           focusHead(head);
         }
       }
+      remember(card);
     },
     halt() {
       idleSig = sig;
