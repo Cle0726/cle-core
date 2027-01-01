@@ -225,11 +225,15 @@ export function installMetreOutputs(
         };
       }
     } catch (error) {
-      if (!current()) return;
+      if (!current()) {
+        return;
+      }
       const message = (error as { message?: unknown } | null)?.message;
       s.error = String(message || error);
     } finally {
-      if (ticket === revision) s.busy = false;
+      if (ticket === revision) {
+        s.busy = false;
+      }
     }
     if (!current()) {
       return;
@@ -266,7 +270,9 @@ export function installMetreOutputs(
   };
 
   function render(box: HTMLElement): void {
-    if (disposed || !isMetre()) return;
+    if (disposed || !isMetre()) {
+      return;
+    }
     const page = el("div", "pk-wb-page pk-mout");
     page.append(el("h1", "pk-wb-page__title", PAGE_TITLE));
     const rows = rowsNow();
@@ -382,19 +388,28 @@ export function installMetreOutputs(
       repaint();
     }
   };
+  // The contribution is absent on both sides of a non-Metre mode switch.
+  // Repainting it would rebuild and synchronously size even a hidden workbench.
+  let wasMetre = isMetre();
   const onSessionSelected: EventListener = () => {
     attach();
     invalidate();
     if (pageOpen() && isMetre()) {
       void load();
-    } else {
+    } else if (isMetre() || wasMetre || pageOpen()) {
       repaint();
     }
   };
   const onModeChange: EventListener = () => {
     attach();
-    if (!isMetre()) invalidate();
-    repaint();
+    const metre = isMetre();
+    if (!metre) {
+      invalidate();
+    }
+    if (metre || wasMetre || pageOpen()) {
+      repaint();
+    }
+    wasMetre = metre;
   };
   const onReady: EventListener = () => attach();
 

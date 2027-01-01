@@ -147,7 +147,9 @@ describe("metre-outputs styles and source", () => {
     const selectors = css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g);
     let count = 0;
     for (const [, group] of selectors) {
-      if (group.trim().startsWith("@")) continue;
+      if (group.trim().startsWith("@")) {
+        continue;
+      }
       for (const selector of group.split(/,(?![^(]*\))/)) {
         expect(selector.trim()).toMatch(/^html\[data-laolao-mode="metre"\]\s/);
         expect(selector).toContain(".pk-mout");
@@ -279,6 +281,26 @@ describe("installMetreOutputs", () => {
     window.dispatchEvent(new Event("laolao:modechange"));
     expect(box.textContent).toBe("");
     expect(h.api.state.art).toBeNull();
+  });
+
+  it("repaints when leaving or entering Metre, not on unrelated mode tours", () => {
+    const { bench } = makeBench();
+    install(makeTarget({ [WORKBENCH_KEY]: bench }));
+    const switchMode = (mode: string) => {
+      document.documentElement.setAttribute("data-laolao-mode", mode);
+      window.dispatchEvent(new Event("laolao:modechange"));
+    };
+    bench.renderStatus.mockClear();
+    switchMode("project");
+    expect(bench.renderStatus).toHaveBeenCalledOnce();
+    bench.renderStatus.mockClear();
+    for (const mode of ["thinking", "chat", "project"]) {
+      switchMode(mode);
+      window.dispatchEvent(new Event("pinkie:session-selected"));
+    }
+    expect(bench.renderStatus).not.toHaveBeenCalled();
+    switchMode("metre");
+    expect(bench.renderStatus).toHaveBeenCalledOnce();
   });
 
   it("is Metre-only: no status item and no page outside Metre", async () => {
