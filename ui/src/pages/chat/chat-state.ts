@@ -1158,6 +1158,8 @@ export function createPageState(
 export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventFrame) {
   if (event.event === "chat") {
     const update = event.payload as ChatEventPayload | undefined;
+    const priorRun = state.chatRunId;
+    const priorStream = state.chatStream;
     if (
       typeof window !== "undefined" &&
       update?.sessionKey === state.sessionKey &&
@@ -1165,12 +1167,17 @@ export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventF
     ) {
       window.dispatchEvent(new CustomEvent("pinkie:work-reply", { detail: event }));
     }
-    handleChatGatewayEvent(
-      state as unknown as ChatState,
-      event.payload as ChatEventPayload | undefined,
-    );
-    replayPendingSessionMessageReload(state, event.payload as ChatEventPayload | undefined);
-    requestPageUpdate(state);
+    handleChatGatewayEvent(state as unknown as ChatState, update);
+    replayPendingSessionMessageReload(state, update);
+    // The gateway still owns session aliases and run-id matching. A background
+    // delta or a repeated snapshot can leave the current pane untouched.
+    if (
+      update?.state !== "delta" ||
+      priorRun !== state.chatRunId ||
+      priorStream !== state.chatStream
+    ) {
+      requestPageUpdate(state);
+    }
     return;
   }
   if (event.event === "chat.side_result") {

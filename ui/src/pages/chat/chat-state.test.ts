@@ -21,6 +21,29 @@ afterEach(() => {
 });
 
 describe("gateway tool output batching", () => {
+  it("does not repaint the foreground for another session's deltas or repeated snapshots", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "agent:main:current",
+      chatRunId: "run",
+      chatStream: "already visible",
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    const delta = (sessionKey: string, runId: string, content: string) =>
+      handlePageGatewayEvent(state, {
+        type: "event",
+        event: "chat",
+        payload: { sessionKey, runId, state: "delta", message: { role: "assistant", content } },
+      });
+    delta("agent:main:background", "other", "a different conversation");
+    delta(state.sessionKey, "run", "already visible");
+    expect(state.chatStream).toBe("already visible");
+    expect(requestUpdate).not.toHaveBeenCalled();
+    delta(state.sessionKey, "run", "already visible and more");
+    expect(state.chatStream).toBe("already visible and more");
+    expect(requestUpdate).toHaveBeenCalledOnce();
+  });
+
   it.each(["agent", "session.tool"])(
     "publishes only flushed %s snapshots and never loses a final result",
     (event) => {
