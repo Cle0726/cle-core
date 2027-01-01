@@ -40,6 +40,34 @@ afterEach(() => {
 });
 
 describe("Metre native stylesheet ownership", () => {
+  it("parks inactive rules and cancels parking on a quick return to Metre", () => {
+    vi.useFakeTimers();
+    try {
+      const root = document.documentElement;
+      root.dataset.laolaoMode = "chat";
+      const owner = install();
+      const sheet = fallback()!;
+      expect(sheet.media).toBe("not all");
+      root.dataset.laolaoMode = "metre";
+      owner.sync();
+      expect(sheet.media).toBe("");
+      root.dataset.laolaoMode = "chat";
+      owner.sync();
+      expect(sheet.media).toBe("");
+      root.dataset.laolaoMode = "metre";
+      owner.sync();
+      vi.advanceTimersByTime(3000);
+      expect(sheet.media).toBe("");
+      root.dataset.laolaoMode = "thinking";
+      owner.sync();
+      vi.advanceTimersByTime(3000);
+      expect(sheet.media).toBe("not all");
+      expect(fallback()).toBe(sheet);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("installs one full native sheet after the native entry and repeats idempotently", () => {
     const prelude = addSheet("/laolao-page-tools.css");
     const bundled = addSheet("/assets/index-a_bc-12.css?v=1");

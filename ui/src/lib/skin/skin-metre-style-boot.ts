@@ -66,6 +66,30 @@ export function installMetreSkinStyles(
   style.setAttribute("data-cle-skin", "metre");
   style.textContent = metreCss;
   let disposed = false;
+  let parkTimer: number | undefined;
+  // Keep the sheet in cascade order, but don't match thousands of Metre
+  // selectors against every streamed chat fragment in unrelated modes.
+  const syncMedia = () => {
+    const mode = doc.documentElement.dataset.laolaoMode;
+    if (!mode || mode === "metre") {
+      target.clearTimeout(parkTimer);
+      parkTimer = undefined;
+      if (style.media) {
+        style.removeAttribute("media");
+      }
+    } else if (!style.isConnected) {
+      style.media = "not all";
+    } else if (!style.media && parkTimer === undefined) {
+      // Let outgoing board and flying-note animations finish first.
+      parkTimer = target.setTimeout(() => {
+        parkTimer = undefined;
+        const current = doc.documentElement.dataset.laolaoMode;
+        if (!disposed && current && current !== "metre") {
+          style.media = "not all";
+        }
+      }, 2000);
+    }
+  };
   const sync = (): void => {
     if (disposed) {
       return;
@@ -74,6 +98,7 @@ export function installMetreSkinStyles(
       style.remove();
       return;
     }
+    syncMedia();
     // Keep the original bundled CSS position between Product's prelude and
     // its later stylesheets. The static native platform sheet's font rules
     // cannot outrank the more specific Metre rules.
@@ -141,6 +166,7 @@ export function installMetreSkinStyles(
         return;
       }
       disposed = true;
+      target.clearTimeout(parkTimer);
       observer?.disconnect();
       target.removeEventListener("laolao:modechange", sync);
       target.removeEventListener("pageshow", sync);
