@@ -52,7 +52,10 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.view.allowsBackForwardNavigationGestures = true
         self.progressObservation = self.view.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
             guard let next = change.newValue else { return }
-            Task { @MainActor [weak self] in self?.progress = next }
+            Task { @MainActor [weak self] in
+                guard let self, self.loading, abs(self.progress - next) >= 0.01 else { return }
+                self.progress = next
+            }
         }
     }
 

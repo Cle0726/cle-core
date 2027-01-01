@@ -22,11 +22,64 @@ struct School: Codable, Hashable, Identifiable, Sendable {
     var adapters: [SchoolAdapter]
 }
 
+/// Pre-indexed lookup from webpage host or unique institutional root domain to a dedicated school script.
+struct SchoolAdapterIndex: Sendable {
+    private struct Match: Sendable {
+        let school: School
+        let adapter: SchoolAdapter
+    }
+
+    private let byHost: [String: Match]
+    private let byRoot: [String: Match]
+
+    init(schools: [School]) {
+        var hosts: [String: Match] = [:]
+        var roots: [String: [Match]] = [:]
+        for school in schools where !school.id.hasSuffix("_jiaowu") {
+            var rootAdapters: [String: [SchoolAdapter]] = [:]
+            for adapter in school.adapters where !adapter.url.isEmpty {
+                guard let adapterHost = URL(string: adapter.url)?.host?.lowercased(), !adapterHost.isEmpty else { continue }
+                if hosts[adapterHost] == nil {
+                    hosts[adapterHost] = Match(school: school, adapter: adapter)
+                }
+                if let adapterRoot = SchoolSite.rootDomain(of: adapterHost) {
+                    rootAdapters[adapterRoot, default: []].append(adapter)
+                }
+            }
+            for (root, matchingAdapters) in rootAdapters {
+                let preferred = matchingAdapters.first { $0.readsAnywhere && !$0.readsByModel } ?? matchingAdapters[0]
+                roots[root, default: []].append(Match(school: school, adapter: preferred))
+            }
+        }
+        self.byHost = hosts
+        var uniqueRoots: [String: Match] = [:]
+        for (root, matches) in roots where matches.count == 1 {
+            uniqueRoots[root] = matches[0]
+        }
+        self.byRoot = uniqueRoots
+    }
+
+    func match(for urlString: String) -> (school: School, adapter: SchoolAdapter)? {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
+        if let exact = self.byHost[host] { return (exact.school, exact.adapter) }
+        guard let root = SchoolSite.rootDomain(of: host), let hit = self.byRoot[root] else { return nil }
+        return (hit.school, hit.adapter)
+    }
+}
+
 /// The scripts that ship with the app: from ShiGuangSchedule/shiguang_warehouse, and Pinkie's own.
 enum SchoolScripts {
     private struct Index: Codable { var schools: [School] }
 
-    static func schools() throws -> [School] { try JSONDecoder().decode(Index.self, from: Data(self.read("schools.json").utf8)).schools }
+    private static let cachedSchools: [School]? = try? JSONDecoder().decode(Index.self, from: Data(Self.read("schools.json").utf8)).schools
+    private static let cachedAdapterIndex: SchoolAdapterIndex = SchoolAdapterIndex(schools: Self.cachedSchools ?? [])
+
+    static func schools() throws -> [School] {
+        if let cached = Self.cachedSchools { return cached }
+        return try JSONDecoder().decode(Index.self, from: Data(self.read("schools.json").utf8)).schools
+    }
+
+    static func bundledAdapterIndex() -> SchoolAdapterIndex { Self.cachedAdapterIndex }
 
     /// The script in a scope of its own; the bridge can look up its check functions by name.
     static func runnable(_ adapter: SchoolAdapter) throws -> String {
@@ -69,28 +122,7 @@ enum SchoolScripts {
     /// matches the currently open webpage, so logging into a school's `authserver.*` SSO still
     /// discovers the school's academic system URL and adapter.
     static func matchAdapter(for urlString: String, in schools: [School]) -> (school: School, adapter: SchoolAdapter)? {
-        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
-        for school in schools where !school.id.hasSuffix("_jiaowu") {
-            for adapter in school.adapters where !adapter.url.isEmpty {
-                guard let adapterHost = URL(string: adapter.url)?.host?.lowercased(), !adapterHost.isEmpty else { continue }
-                if adapterHost == host { return (school, adapter) }
-            }
-        }
-        guard let root = SchoolSite.rootDomain(of: host) else { return nil }
-        var byRoot: [(school: School, adapter: SchoolAdapter)] = []
-        for school in schools where !school.id.hasSuffix("_jiaowu") {
-            let matchingAdapters = school.adapters.filter { adapter in
-                guard !adapter.url.isEmpty,
-                      let adapterHost = URL(string: adapter.url)?.host?.lowercased(),
-                      let adapterRoot = SchoolSite.rootDomain(of: adapterHost) else { return false }
-                return adapterRoot == root
-            }
-            guard !matchingAdapters.isEmpty else { continue }
-            let preferred = matchingAdapters.first { $0.readsAnywhere && !$0.readsByModel } ?? matchingAdapters[0]
-            byRoot.append((school, preferred))
-            if byRoot.count > 1 { return nil }
-        }
-        return byRoot.first
+        SchoolAdapterIndex(schools: schools).match(for: urlString)
     }
 
     static func fallbackAnySchool(in schools: [School]) -> (school: School, adapter: SchoolAdapter) {

@@ -227,8 +227,8 @@ struct SchoolSiteView: View {
     }
 
     private func syncMatchedSchool(for address: String) {
-        guard self.adapter.readsByModel || self.adapter.url.isEmpty, !self.allSchools.isEmpty else { return }
-        if let matched = SchoolScripts.matchAdapter(for: address, in: self.allSchools) {
+        guard self.adapter.readsByModel || self.adapter.url.isEmpty else { return }
+        if let matched = SchoolScripts.bundledAdapterIndex().match(for: address) {
             if self.activeSchool.id != matched.school.id || self.activeAdapter != matched.adapter {
                 self.activeSchool = matched.school
                 self.activeAdapter = matched.adapter
@@ -339,7 +339,11 @@ struct SchoolSiteView: View {
                 }
                 .overlay(alignment: .top) { if self.site.loading { ProgressView().padding(10).glass(.circle).padding(8) } }
             VStack(alignment: .leading, spacing: 6) {
-                Text(self.line).font(.footnote).foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red).lineLimit(1)
+                Text(self.line)
+                    .font(.footnote)
+                    .foregroundStyle(self.importing.trouble == nil && !self.site.unreachable ? Glass.inkSoft : Color.red)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("school-import-status")
                 if self.importing.reading {
                     ProgressView().frame(maxWidth: .infinity)
                     Button { self.importing.cancel("已取消") } label: { Text("取消").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())

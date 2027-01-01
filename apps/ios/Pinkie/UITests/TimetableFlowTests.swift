@@ -168,14 +168,35 @@ final class TimetableFlowTests: XCTestCase {
         return Int(answer.components(separatedBy: "asked=").last?.components(separatedBy: ";").first ?? "") ?? -1
     }
 
+    /// Reads the browser status bar by accessibility identifier so waiting across WKWebView navigation
+    /// does not repeatedly snapshot the entire cross-process web DOM accessibility tree.
+    private func seeStatus(_ text: String, _ seconds: TimeInterval = 120, line: UInt = #line) {
+        let status = self.app.staticTexts["school-import-status"]
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if status.exists, status.label.contains(text) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+        self.shot("failed")
+        XCTFail("没等到：\(text)", line: line)
+    }
+
     private func signInAtOtherSchool() {
-        _ = self.see("教务系统登录")
-        self.fill("学号", "20230001")
-        self.fill("密码", "pinkie-test")
-        self.dismissKeyboardTip()
-        let submit = self.app.webViews.buttons["登 录"]
-        XCTAssertTrue(submit.waitForExistence(timeout: 30), "没等到：登 录")
-        self.tap(submit) { self.app.webViews.textFields["学号"].waitForNonExistence(timeout: 20) }
+        for attempt in 0..<3 {
+            let userField = self.app.webViews.textFields["学号"]
+            if attempt > 0, !userField.exists { return }
+            if attempt == 0 { _ = self.see("教务系统登录") }
+            let needsFill = attempt == 0 || (userField.value as? String ?? "") != "20230001"
+            if needsFill {
+                self.fill("学号", "20230001")
+                self.fill("密码", "pinkie-test")
+            }
+            self.dismissKeyboardTip()
+            let submit = self.app.webViews.buttons["登 录"]
+            XCTAssertTrue(submit.waitForExistence(timeout: 30), "没等到：登 录")
+            submit.tap()
+            if userField.waitForNonExistence(timeout: 20) { return }
+        }
     }
 
     /// A school with no script of its own: found and read on its own, checked by the user, and watched.
@@ -194,9 +215,9 @@ final class TimetableFlowTests: XCTestCase {
         self.school("/model/refuse")
         address.typeText("http://127.0.0.1:28765/other/\n")
         self.signInAtOtherSchool()
-        _ = self.see("找到课表")
+        self.seeStatus("找到课表")
         self.shot("a1-reading")
-        _ = self.see("本周额度已用完")
+        self.seeStatus("本周额度已用完")
         self.shot("a2-refused")
         self.tap(self.app.buttons["重试"]) { self.element("核对一下").waitForExistence(timeout: 40) }
         _ = self.see("核对一下")
