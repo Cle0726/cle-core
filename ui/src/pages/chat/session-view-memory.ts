@@ -411,8 +411,9 @@ export class SessionViewKeeper {
       current.sessionKey === this.shown &&
       (!this.pending || this.pending.taken) &&
       target === this.thread() &&
-      target.clientHeight > 0 &&
-      target.scrollHeight - target.clientHeight - target.scrollTop <= BOTTOM_SLACK
+      (target.dataset?.pinkieProgrammaticScroll === "1" ||
+        (target.clientHeight > 0 &&
+          target.scrollHeight - target.clientHeight - target.scrollTop <= BOTTOM_SLACK))
     ) {
       const saved = views.get(this.viewKey(current));
       if (saved) {

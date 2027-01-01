@@ -202,4 +202,56 @@ describe("Metre native stylesheet ownership", () => {
   it("does not require a document when no page is available", () => {
     expect(installMetreSkinStyles({} as Window)).toBeNull();
   });
+
+  it("partitions mode-scoped bundled rules without parking negated non-metre selectors", () => {
+    const root = document.documentElement;
+    root.dataset.laolaoMode = "chat";
+    const nativeLink = addSheet("/assets/index-a_bc-12.css?v=1");
+    const backing = document.createElement("style");
+    backing.textContent = [
+      'html[data-laolao-mode="metre"] .metre-only { color: red; }',
+      'html[data-laolao-mode="learning"] .learn-only { color: blue; }',
+      'html:not([data-laolao-mode="metre"]) .chat-keep { color: green; }',
+      ".shared-rule { display: block; }",
+    ].join("\n");
+    document.head.append(backing);
+    Object.defineProperty(nativeLink, "sheet", { value: backing.sheet, configurable: true });
+    try {
+      const owner = install();
+      const parkedMetre = document.querySelector<HTMLStyleElement>(
+        'style[data-cle-skin-parked="metre"]',
+      );
+      const parkedLearning = document.querySelector<HTMLStyleElement>(
+        'style[data-cle-skin-parked="learning"]',
+      );
+      expect(parkedMetre).not.toBeNull();
+      expect(parkedLearning).not.toBeNull();
+      expect(parkedMetre?.media).toBe("not all");
+      expect(parkedLearning?.media).toBe("not all");
+      expect(parkedMetre?.textContent).toContain(".metre-only");
+      expect(parkedMetre?.textContent).not.toContain(".chat-keep");
+      expect(parkedLearning?.textContent).toContain(".learn-only");
+
+      const remainingCss = [...(backing.sheet?.cssRules ?? [])]
+        .map((rule) => rule.cssText)
+        .join("\n");
+      expect(remainingCss).toContain(".chat-keep");
+      expect(remainingCss).toContain(".shared-rule");
+      expect(remainingCss).not.toContain(".metre-only");
+      expect(remainingCss).not.toContain(".learn-only");
+
+      root.dataset.laolaoModePending = "learning";
+      owner.sync();
+      expect(parkedLearning?.media).toBe("");
+      expect(parkedMetre?.media).toBe("not all");
+
+      delete root.dataset.laolaoModePending;
+      root.dataset.laolaoMode = "metre";
+      owner.sync();
+      expect(parkedMetre?.media).toBe("");
+    } finally {
+      backing.remove();
+      document.documentElement.removeAttribute("data-laolao-mode-pending");
+    }
+  });
 });

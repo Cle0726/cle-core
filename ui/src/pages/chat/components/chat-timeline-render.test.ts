@@ -584,4 +584,46 @@ describe("a long running job", () => {
       host.remove();
     }
   });
+
+  it("virtualizes long process row lists inside native stage without dropping spacer geometry", () => {
+    const scope = globalThis as { Pinkie?: { cleStage?: unknown } };
+    const previousPinkie = scope.Pinkie;
+    scope.Pinkie = { ...previousPinkie, cleStage: {} };
+    const cardKey = `pinkie:process:${session}:run:virtual-tools`;
+    pinkieTimelineView(cardKey).processChoice = true;
+    const rows = Array.from({ length: 48 }, (_, index) => ({
+      kind: "group",
+      key: `step-${index}`,
+      role: "assistant",
+      messages: [],
+      pinkieThinkingAnchor: index,
+    }));
+    const card = {
+      kind: "group",
+      key: cardKey,
+      role: "assistant",
+      messages: [],
+      timestamp: 1,
+      isProcessCard: true,
+      processLive: true,
+      processRows: rows,
+      processRowCount: rows.length,
+    } as TimelineItem;
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      render(renderTimelineGroup(card, session, plain), host);
+      const rendered = host.querySelectorAll("[data-row]");
+      expect(rendered.length).toBeGreaterThan(0);
+      expect(rendered.length).toBeLessThan(rows.length);
+      expect(host.querySelector(".pinkie-process__virtual-spacer")).not.toBeNull();
+    } finally {
+      if (previousPinkie === undefined) {
+        delete scope.Pinkie;
+      } else {
+        scope.Pinkie = previousPinkie;
+      }
+      host.remove();
+    }
+  });
 });

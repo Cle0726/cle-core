@@ -69,20 +69,79 @@ export function scheduleChatScroll(
   void host.updateComplete.then(() => {
     host.chatScrollFrame = requestAnimationFrame(() => {
       host.chatScrollFrame = null;
-      const target = pickScrollTarget();
-      if (!target) {
-        return;
-      }
-      const distanceFromBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
-      const contentGrew = target.scrollHeight > (host.chatLastScrollHeight ?? 0) + 1;
-      host.chatLastScrollHeight = target.scrollHeight;
       const contentChanged = options.contentChanged ?? options.source !== "resize";
       const autoScrollMode = normalizeChatAutoScrollMode(host.settings?.chatAutoScroll);
       const manualScroll = options.source === "manual";
+      const effectiveForce = force && !host.chatHasAutoScrolled;
+      if (
+        !manualScroll &&
+        !effectiveForce &&
+        autoScrollMode === "near-bottom" &&
+        host.chatFollowLocked &&
+        contentChanged
+      ) {
+        if (!host.chatPlacingReader) {
+          host.chatNewMessagesBelow = true;
+        }
+        return;
+      }
+      const fastStreamFollow = Boolean(
+        options.observedStream &&
+        !manualScroll &&
+        !effectiveForce &&
+        !smooth &&
+        !host.chatFollowLocked &&
+        host.chatUserNearBottom &&
+        autoScrollMode !== "off",
+      );
+      const target = fastStreamFollow
+        ? ((queryHost(host, ".chat-thread") as HTMLElement | null) ?? pickScrollTarget())
+        : pickScrollTarget();
+      if (!target) {
+        return;
+      }
+      if (fastStreamFollow) {
+        const scrollHeight = target.scrollHeight;
+        const clientHeight = target.clientHeight;
+        if (
+          scrollHeight === host.chatLastScrollHeight &&
+          host.chatProgrammaticScrollTarget === scrollHeight
+        ) {
+          host.chatNewMessagesBelow = false;
+          return;
+        }
+        host.chatLastScrollHeight = scrollHeight;
+        host.chatLastScrollTop = Math.max(0, scrollHeight - clientHeight);
+        host.chatFollowLocked = false;
+        host.chatProgrammaticScrollTarget = scrollHeight;
+        host.chatIsProgrammaticScroll = true;
+        if (target.dataset) {
+          target.dataset.pinkieProgrammaticScroll = "1";
+        }
+        if (typeof target.scrollTo === "function") {
+          target.scrollTo({ top: scrollHeight, behavior: "auto" });
+        } else {
+          target.scrollTop = scrollHeight;
+        }
+        requestAnimationFrame(() => {
+          host.chatIsProgrammaticScroll = false;
+          if (target.dataset?.pinkieProgrammaticScroll) {
+            delete target.dataset.pinkieProgrammaticScroll;
+          }
+        });
+        host.chatUserNearBottom = true;
+        host.chatNewMessagesBelow = false;
+        return;
+      }
+      const scrollHeight = target.scrollHeight;
+      const clientHeight = target.clientHeight;
+      const currentScrollTop = target.scrollTop;
+      const distanceFromBottom = scrollHeight - currentScrollTop - clientHeight;
+      const contentGrew = scrollHeight > (host.chatLastScrollHeight ?? 0) + 1;
+      host.chatLastScrollHeight = scrollHeight;
 
       // force=true only overrides when we haven't auto-scrolled yet (initial load).
       // After initial load, respect the user's scroll position.
-      const effectiveForce = force && !host.chatHasAutoScrolled;
       const shouldStick =
         manualScroll ||
         autoScrollMode === "always" ||
@@ -109,9 +168,13 @@ export function scheduleChatScroll(
         (typeof window === "undefined" ||
           typeof window.matchMedia !== "function" ||
           !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-      const scrollTop = target.scrollHeight;
+      const scrollTop = scrollHeight;
+      host.chatLastScrollTop = Math.max(0, scrollHeight - clientHeight);
       host.chatProgrammaticScrollTarget = scrollTop;
       host.chatIsProgrammaticScroll = true;
+      if (target.dataset && target.dataset.pinkieProgrammaticScroll !== "1") {
+        target.dataset.pinkieProgrammaticScroll = "1";
+      }
       if (typeof target.scrollTo === "function") {
         target.scrollTo({ top: scrollTop, behavior: smoothEnabled ? "smooth" : "auto" });
       } else {
@@ -120,6 +183,9 @@ export function scheduleChatScroll(
       // Clear the flag after the scroll event has fired (sync or next microtask).
       requestAnimationFrame(() => {
         host.chatIsProgrammaticScroll = false;
+        if (target.dataset?.pinkieProgrammaticScroll) {
+          delete target.dataset.pinkieProgrammaticScroll;
+        }
       });
       host.chatUserNearBottom = true;
       host.chatNewMessagesBelow = false;
@@ -150,9 +216,15 @@ export function scheduleChatScroll(
         }
         host.chatProgrammaticScrollTarget = latest.scrollHeight;
         host.chatIsProgrammaticScroll = true;
+        if (latest.dataset) {
+          latest.dataset.pinkieProgrammaticScroll = "1";
+        }
         latest.scrollTop = latest.scrollHeight;
         requestAnimationFrame(() => {
           host.chatIsProgrammaticScroll = false;
+          if (latest.dataset?.pinkieProgrammaticScroll) {
+            delete latest.dataset.pinkieProgrammaticScroll;
+          }
         });
         host.chatUserNearBottom = true;
       }, retryDelay);
@@ -160,9 +232,59 @@ export function scheduleChatScroll(
   });
 }
 
+export function followChatBottomClean(host: ChatScrollHost, thread: HTMLElement): boolean {
+  const autoScrollMode = normalizeChatAutoScrollMode(host.settings?.chatAutoScroll);
+  if (
+    autoScrollMode === "off" ||
+    host.chatFollowLocked ||
+    !host.chatUserNearBottom ||
+    !host.chatHasAutoScrolled
+  ) {
+    return false;
+  }
+  const scrollHeight = thread.scrollHeight;
+  const clientHeight = thread.clientHeight;
+  if (
+    scrollHeight === host.chatLastScrollHeight &&
+    host.chatProgrammaticScrollTarget === scrollHeight
+  ) {
+    host.chatNewMessagesBelow = false;
+    return true;
+  }
+  host.chatLastScrollHeight = scrollHeight;
+  host.chatLastScrollTop = Math.max(0, scrollHeight - clientHeight);
+  host.chatProgrammaticScrollTarget = scrollHeight;
+  host.chatIsProgrammaticScroll = true;
+  if (thread.dataset) {
+    thread.dataset.pinkieProgrammaticScroll = "1";
+  }
+  if (typeof thread.scrollTo === "function") {
+    thread.scrollTo({ top: scrollHeight, behavior: "auto" });
+  } else {
+    thread.scrollTop = scrollHeight;
+  }
+  requestAnimationFrame(() => {
+    host.chatIsProgrammaticScroll = false;
+    if (thread.dataset?.pinkieProgrammaticScroll) {
+      delete thread.dataset.pinkieProgrammaticScroll;
+    }
+  });
+  host.chatUserNearBottom = true;
+  host.chatNewMessagesBelow = false;
+  return true;
+}
+
 export function handleChatScroll(host: ChatScrollHost, event: Event) {
   const container = event.currentTarget as HTMLElement | null;
   if (!container) {
+    return;
+  }
+  if (
+    host.chatIsProgrammaticScroll &&
+    container.dataset?.pinkieProgrammaticScroll === "1" &&
+    !host.chatFollowLocked &&
+    host.chatUserNearBottom
+  ) {
     return;
   }
   const scrollTop = Math.max(0, container.scrollTop);

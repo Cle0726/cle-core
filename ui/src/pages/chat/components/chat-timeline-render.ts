@@ -5,16 +5,23 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { MessageGroup } from "../../../lib/chat/chat-types.ts";
 import { normalizeRoleForGrouping } from "../../../lib/chat/message-normalizer.ts";
-import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
+import { extractToolCardsCached, isToolCardError } from "../../../lib/chat/tool-cards.ts";
+import { resolveToolDisplay } from "../../../lib/chat/tool-display.ts";
 import "./process-status-pill.ts";
 import "./process-thinking-box.ts";
 import { pinkieChildRunIsActive, processRowDomKey } from "../chat-timeline-rows.ts";
 import {
   pinkieProcessOpen,
+  pinkieProcessVirtualWindow,
   pinkieTimelineMore,
   pinkieTimelineRows,
   pinkieTimelineToggle,
   pinkieTimelineView,
+  pinkieToolRunIsOpen,
+  VIRTUAL_PROCESS_ESTIMATED_ROW_PX,
+  VIRTUAL_PROCESS_ROW_THRESHOLD,
+  type VirtualToolRunMember,
+  type VirtualToolRunMeta,
 } from "../chat-timeline-view.ts";
 import {
   pinkieSplitTimelineMessage,
@@ -35,6 +42,7 @@ import {
   processThoughtLabel,
   resolveThoughtSlotSeg,
 } from "../process-card-helpers.ts";
+import { resolveToolRowKind } from "../tool-stream-display.ts";
 import {
   buildGroupedMessageRenderOptions,
   renderGroupedMessage,
@@ -53,7 +61,111 @@ type TimelineRowItem = TimelineItem & {
   /** Slot drawn after the row instead of before it (the overflow row only). */
   pinkieThinkingAfter?: number;
   pinkieThinkingKey?: string;
+  pinkieVirtualRun?: VirtualToolRunMeta | null;
 };
+
+function hasNativeCleStageOwner(): boolean {
+  const pinkie = (globalThis as { Pinkie?: { cleStage?: unknown } }).Pinkie;
+  return Boolean(pinkie?.cleStage);
+}
+
+function summarizeToolRowMembers(row: TimelineRowItem): VirtualToolRunMember[] {
+  const members: VirtualToolRunMember[] = [];
+  for (const entry of row.messages ?? []) {
+    const cards = extractToolCardsCached(entry.message, entry.key) || [];
+    const msgRec =
+      entry.message && typeof entry.message === "object"
+        ? (entry.message as Record<string, unknown>)
+        : null;
+    const rawToolName = typeof msgRec?.toolName === "string" ? msgRec.toolName : "";
+    if (!cards.length) {
+      const id = String(msgRec?.toolCallId ?? msgRec?.tool_call_id ?? msgRec?.callId ?? entry.key);
+      members.push({
+        id,
+        kind: resolveToolRowKind(null, rawToolName).kind,
+        failed: false,
+        detail: rawToolName,
+      });
+      continue;
+    }
+    for (const card of cards) {
+      const id = String(card.callId || card.id || entry.key);
+      const display = resolveToolDisplay({
+        name: card.name,
+        args: card.args,
+        detailMode: "explain",
+      });
+      const kind = resolveToolRowKind(
+        null,
+        [rawToolName, card.name, display.label, display.detail].filter(Boolean).join(" "),
+        card,
+      ).kind;
+      members.push({
+        id,
+        kind,
+        failed: isToolCardError(card),
+        detail: display.detail || display.label || card.name,
+      });
+    }
+  }
+  return members;
+}
+
+/** Collapse consecutive tool rows that are folded behind one `.cle-run` toggle
+ * into a single head DOM row carrying full member metadata so 80+ hidden
+ * `display:none` tool DOM trees are never mounted until expanded. */
+function virtualizeFoldedToolRuns(rows: TimelineRowItem[], enabled: boolean): TimelineRowItem[] {
+  if (!enabled || rows.length < 2) {
+    return rows;
+  }
+  const out: TimelineRowItem[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    const row = rows[i]!;
+    if (
+      row.kind !== "group" ||
+      row.timelineOverflow ||
+      normalizeRoleForGrouping(row.role) !== "tool"
+    ) {
+      out.push(row);
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (
+      j < rows.length &&
+      rows[j]!.kind === "group" &&
+      !rows[j]!.timelineOverflow &&
+      normalizeRoleForGrouping(rows[j]!.role) === "tool"
+    ) {
+      j += 1;
+    }
+    if (j - i < 2) {
+      out.push(row);
+      i = j;
+      continue;
+    }
+    const headMembers = summarizeToolRowMembers(row);
+    const runKey = headMembers[0]?.id || "";
+    if (!runKey || pinkieToolRunIsOpen(runKey)) {
+      for (let k = i; k < j; k += 1) {
+        out.push(rows[k]!);
+      }
+      i = j;
+      continue;
+    }
+    const members: VirtualToolRunMember[] = [...headMembers];
+    for (let k = i + 1; k < j; k += 1) {
+      members.push(...summarizeToolRowMembers(rows[k]!));
+    }
+    out.push({
+      ...row,
+      pinkieVirtualRun: { key: runKey, members },
+    });
+    i = j;
+  }
+  return out;
+}
 
 function flag(value: unknown): string {
   return value ? "1" : "0";
@@ -147,15 +259,15 @@ function historyThoughtEpisodes(card: TimelineProcessCard): readonly ProcessThin
   }));
 }
 
-/** An overflow row may hide the original anchor. Resolve to the next rendered
- * slot or the tail, as the old DOM-based process-card did. */
+/** An overflow row or virtualized tool run may hide the original anchor. Resolve
+ * to the next rendered slot or the tail, as the old DOM-based process-card did. */
 function placeThoughtEpisodes(
-  card: TimelineProcessCard,
+  rowCount: number,
+  visibleRows: readonly TimelineRowItem[],
   episodes: readonly ProcessThinkingSlotEpisode[],
 ): readonly ProcessThinkingSlotEpisode[] {
-  const rowCount = card.processRowCount || 0;
-  const anchors = (card.processRows ?? [])
-    .map((row) => Number(row.pinkieThinkingAnchor))
+  const anchors = visibleRows
+    .flatMap((row) => [Number(row.pinkieThinkingAnchor), Number(row.pinkieThinkingAfter)])
     .filter((value) => Number.isInteger(value) && value > 0 && value < rowCount)
     .toSorted((a, b) => a - b);
   return episodes.map((item) => {
@@ -176,9 +288,10 @@ function renderRow(
   rowCount: number,
   episodes: readonly ProcessThinkingSlotEpisode[],
   render: (group: TimelineItem) => unknown,
+  occupiedAnchors?: ReadonlySet<number>,
 ): TemplateResult {
   const slot = (anchor: number | undefined) =>
-    anchor
+    anchor && (!occupiedAnchors || occupiedAnchors.has(anchor))
       ? html`<laolao-process-thinking
           class="pinkie-process__thinking"
           .seg=${anchor}
@@ -272,10 +385,31 @@ function renderProcessCard(
       Boolean(ownSnapshot?.run.startedAt),
     );
   }
+  // `.cle-run` folding is owned by native `cleStage`, orthogonal to whether
+  // legacy `laolao-process-card.js` still owns thinking slots (`data-pinkie-row-count`
+  // keeps its row anchor exact). Enable virtualization whenever `cleStage` is active.
+  const virtualizeEnabled = hasNativeCleStageOwner();
+  const pinnedRows = pinFoldedThoughtSlot(card.processRows);
+  const foldedRows = virtualizeFoldedToolRuns(pinnedRows, virtualizeEnabled);
+  const hasOverflowHead = Boolean(foldedRows[0]?.timelineOverflow);
+  const overflowHead = hasOverflowHead ? foldedRows[0]! : null;
+  const bodyRows = hasOverflowHead ? foldedRows.slice(1) : foldedRows;
+  const useWindow = virtualizeEnabled && bodyRows.length > VIRTUAL_PROCESS_ROW_THRESHOLD;
+  const virtualWindow = useWindow
+    ? pinkieProcessVirtualWindow(card.key, bodyRows.length)
+    : { start: 0, end: bodyRows.length };
+  const windowedBodyRows = useWindow
+    ? bodyRows.slice(virtualWindow.start, virtualWindow.end)
+    : bodyRows;
+  const visibleRows = overflowHead ? [overflowHead, ...windowedBodyRows] : windowedBodyRows;
+  const topHidden = useWindow ? virtualWindow.start : 0;
+  const bottomHidden = useWindow ? Math.max(0, bodyRows.length - virtualWindow.end) : 0;
+
   const episodes = legacyOwner
     ? []
     : placeThoughtEpisodes(
-        card,
+        rowCount,
+        visibleRows,
         historySnapshot?.typingViews.length
           ? historySnapshot.typingViews.map((typing, index) => ({
               episode: reconciled?.eps?.[index] ??
@@ -305,6 +439,9 @@ function renderProcessCard(
             }))
           : historyThoughtEpisodes(card),
       );
+  const occupiedAnchors = legacyOwner
+    ? undefined
+    : new Set(episodes.map((item) => resolveThoughtSlotSeg(item.episode, rowCount)));
   const snapshotState = ownSnapshot?.statusState ?? "";
   const state =
     snapshotState === "done" || snapshotState === "oops"
@@ -361,10 +498,35 @@ function renderProcessCard(
                 .pinkieToolAnchors=${card.processToolAnchors || {}}
                 .pinkieLegacyKey=${card.processLegacyKey || ""}
               ></laolao-process-thinking>
-              <div class="pinkie-process__rows">
-                ${repeat(pinFoldedThoughtSlot(card.processRows), processRowDomKey(), (row) =>
-                  renderRow(row, card.key, rowCount, episodes, render),
+              <div
+                class="pinkie-process__rows"
+                data-pinkie-virtual-card=${useWindow ? card.key : nothing}
+                data-pinkie-virtual-total=${useWindow ? bodyRows.length : nothing}
+                data-pinkie-virtual-start=${useWindow ? virtualWindow.start : nothing}
+                data-pinkie-virtual-end=${useWindow ? virtualWindow.end : nothing}
+              >
+                ${overflowHead
+                  ? renderRow(overflowHead, card.key, rowCount, episodes, render, occupiedAnchors)
+                  : nothing}
+                ${topHidden > 0
+                  ? html`<div
+                      class="pinkie-process__virtual-spacer"
+                      data-pinkie-virtual-pos="top"
+                      data-pinkie-virtual-hidden=${topHidden}
+                      style=${`height:${topHidden * VIRTUAL_PROCESS_ESTIMATED_ROW_PX}px`}
+                    ></div>`
+                  : nothing}
+                ${repeat(windowedBodyRows, processRowDomKey(), (row) =>
+                  renderRow(row, card.key, rowCount, episodes, render, occupiedAnchors),
                 )}
+                ${bottomHidden > 0
+                  ? html`<div
+                      class="pinkie-process__virtual-spacer"
+                      data-pinkie-virtual-pos="bottom"
+                      data-pinkie-virtual-hidden=${bottomHidden}
+                      style=${`height:${bottomHidden * VIRTUAL_PROCESS_ESTIMATED_ROW_PX}px`}
+                    ></div>`
+                  : nothing}
               </div>
               ${rowCount > 0 || legacyOwner
                 ? html`<laolao-process-thinking
@@ -466,7 +628,11 @@ export function renderTimelineStep(
           </div>`,
       ),
     );
-    return html`<div class="chat-group tool chat-group--timeline-step chat-group--timeline-tools">
+    const virtualRun = (group as TimelineRowItem).pinkieVirtualRun ?? null;
+    return html`<div
+      class="chat-group tool chat-group--timeline-step chat-group--timeline-tools"
+      .pinkieVirtualRun=${virtualRun}
+    >
       <div class="chat-group-messages">${rows}</div>
     </div>`;
   }

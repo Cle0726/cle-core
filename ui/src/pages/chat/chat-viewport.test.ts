@@ -887,4 +887,26 @@ describe("installChatViewport", () => {
     expect(target[BRIDGE]).toBe(legacy);
     expect(target["__laolaoPerf"]).toBe(false);
   });
+
+  it("takes the fast capture path during unlocked live auto-follow without forcing thread rect reflow", async () => {
+    const h = harness({
+      sessionKey: "live-fast",
+      chatUserNearBottom: true,
+      chatFollowLocked: false,
+      chatStream: "streaming",
+    });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    await h.flush();
+    let rectReads = 0;
+    const origRect = h.thread.getBoundingClientRect.bind(h.thread);
+    h.thread.getBoundingClientRect = () => {
+      rectReads += 1;
+      return origRect();
+    };
+    const token = vp.capture(h.pane);
+    expect(token).toEqual(expect.objectContaining({ atBottom: true }));
+    expect(rectReads).toBe(0);
+  });
 });

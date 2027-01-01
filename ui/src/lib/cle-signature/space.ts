@@ -449,7 +449,14 @@ export class CleSpace implements CleSpaceInstance {
       IntersectionObserver?: new (cb: IntersectionObserverCallback) => IntersectionObserver;
     };
     if (typeof observerWin.ResizeObserver === "function") {
-      const sized = new observerWin.ResizeObserver(() => this.resize());
+      const sized = new observerWin.ResizeObserver((entries: ResizeObserverEntry[]) => {
+        const box = entries?.[0]?.contentRect;
+        this.resize(
+          box && box.width > 0 && box.height > 0
+            ? { width: box.width, height: box.height }
+            : undefined,
+        );
+      });
       this.sized = sized;
       sized.observe(host);
     }
@@ -591,12 +598,12 @@ export class CleSpace implements CleSpaceInstance {
     this.night = night;
   }
 
-  resize(): void {
+  resize(observed?: { width: number; height: number }): void {
     if (this.disposed) {
       return;
     }
-    const w = this.host.clientWidth;
-    const h = this.host.clientHeight;
+    const w = observed ? Math.round(observed.width) : this.host.clientWidth;
+    const h = observed ? Math.round(observed.height) : this.host.clientHeight;
     if (!w || !h) {
       return; // 正被重绘摘下来：保留原来的尺寸，接回去时不闪
     }
@@ -612,16 +619,16 @@ export class CleSpace implements CleSpaceInstance {
     this.camera.updateProjectionMatrix();
     this.u.uScale.value =
       this.renderer.getDrawingBufferSize(new this.three.Vector2()).y / (2 * tan);
-    this.placeSVG();
+    this.placeSVG(w, h);
     if (!this.opt.manual) {
       this.render();
     }
   }
 
   // 让矢量签名与 z=0 平面上的粒子签名逐像素重合（交接时镜头已回正）
-  placeSVG(): void {
-    const w = this.host.clientWidth;
-    const h = this.host.clientHeight;
+  placeSVG(width?: number, height?: number): void {
+    const w = width ?? this.host.clientWidth;
+    const h = height ?? this.host.clientHeight;
     this.camera.updateMatrixWorld(); // 投影前必须刷新，否则用的是单位矩阵
     const a = this.toWorld(0, 0).project(this.camera);
     const b = this.toWorld(this.signature.view.w, this.signature.view.h).project(this.camera);

@@ -260,18 +260,35 @@ export function createMetreFilesController(
 const connectedPanes = new WeakSet<Element>();
 let sidebarController: MetreFilesControllerApi | undefined;
 type ChatPane = HTMLElement & { state?: { sessionKey?: string } };
-const activePane = () =>
-  document.querySelector<ChatPane>("openclaw-chat-pane[active]") ??
-  document.querySelector<ChatPane>("openclaw-chat-pane");
+const activePane = (): ChatPane | null => {
+  const list = document.getElementsByTagName("openclaw-chat-pane");
+  if (!list.length) {
+    return null;
+  }
+  for (const node of Array.from(list)) {
+    const el = node as ChatPane & { active?: boolean };
+    if (el.active === true || el.hasAttribute("active")) {
+      return el;
+    }
+  }
+  return list[0] as ChatPane;
+};
 let owner: Element | null = null;
 
 export function connectMetreFilesPane(pane: Element) {
   const controller = installSidebarMetreFiles();
   connectedPanes.add(pane);
-  if (activePane() === pane) owner = pane;
+  if (activePane() === pane) {
+    owner = pane;
+  }
   return {
     handleGatewayEvent(event: string, payload: MetreFilesGatewayPayload | null) {
-      if (activePane() !== pane || !connectedPanes.has(pane)) return;
+      if (document.documentElement.getAttribute("data-laolao-mode") !== "metre") {
+        return;
+      }
+      if (activePane() !== pane || !connectedPanes.has(pane)) {
+        return;
+      }
       owner = pane;
       controller.handleGatewayEvent(event, payload);
     },
@@ -286,7 +303,9 @@ export function connectMetreFilesPane(pane: Element) {
 }
 
 export function installSidebarMetreFiles(): MetreFilesControllerApi {
-  if (sidebarController) return sidebarController;
+  if (sidebarController) {
+    return sidebarController;
+  }
   const controller = createMetreFilesController({
     getWorkbench: () => Reflect.get(window, "__pinkieWorkbench") as MetreFilesWorkbench | undefined,
     isMetre: () => document.documentElement.getAttribute("data-laolao-mode") === "metre",
@@ -297,7 +316,9 @@ export function installSidebarMetreFiles(): MetreFilesControllerApi {
   sidebarController = controller;
   window.addEventListener("pinkie:gateway-event", (event) => {
     const current = activePane();
-    if (current && connectedPanes.has(current)) return;
+    if (current && connectedPanes.has(current)) {
+      return;
+    }
     const detail = (event as CustomEvent<{ event: string; payload: MetreFilesGatewayPayload }>)
       .detail;
     if (detail) {

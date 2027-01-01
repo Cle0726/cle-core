@@ -344,22 +344,23 @@ function maybeExpandChatHistoryRenderWindow(
   if (!(target instanceof HTMLElement)) {
     return;
   }
+  const cap = resolveChatHistoryRenderCap(state.historyRenderMessageCount);
+  if (state.historyRenderLimit >= cap || target.dataset.pinkieProgrammaticScroll === "1") {
+    return;
+  }
   const scrollTop = Math.max(0, target.scrollTop);
   const previousScrollTop = state.historyRenderLastScrollTop;
   state.historyRenderLastScrollTop = scrollTop;
+  if (scrollTop > CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX) {
+    return;
+  }
   const distanceFromBottom = Math.max(0, target.scrollHeight - scrollTop - target.clientHeight);
-  const isTop = scrollTop <= CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX;
   const isBottomAutoScroll =
     scrollTop > 0 && distanceFromBottom <= CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX;
   const isTopScrollUp =
-    isTop &&
-    (scrollTop === 0 ||
-      (!isBottomAutoScroll && (previousScrollTop == null || scrollTop < previousScrollTop)));
+    scrollTop === 0 ||
+    (!isBottomAutoScroll && (previousScrollTop == null || scrollTop < previousScrollTop));
   if (!isTopScrollUp) {
-    return;
-  }
-  const cap = resolveChatHistoryRenderCap(state.historyRenderMessageCount);
-  if (state.historyRenderLimit >= cap) {
     return;
   }
   state.historyRenderAnchorAdjustment = {

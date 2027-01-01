@@ -527,7 +527,7 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
     .shell.shell--chat,
   html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not(
       [data-r2-off]
-    ):has(.sidebar.sidebar--collapsed)
+    ):not(#_r1)
     .shell.shell--chat.shell--nav-collapsed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "topbar" "content";

@@ -2,3 +2,23 @@
 .chat-thread-inner > .chat-group[data-pinkie-offscreen] {
   content-visibility: hidden;
 }
+
+/* Style & layout isolation: keep streaming text and tool-row updates from invalidating
+   sibling history groups, the sidebar, or the outer shell. Neither layout nor style
+   containment clips box-shadows, tooltips, or hover toolbars (no paint clipping here). */
+.chat-thread {
+  contain: layout style;
+}
+
+.chat-thread-inner > .chat-group,
+.pinkie-process__rows,
+.pinkie-process .chat-group--timeline-step,
+.chat-bubble.streaming {
+  contain: layout style;
+}
+
+.pinkie-process__virtual-spacer {
+  flex: none;
+  pointer-events: none;
+  contain: strict;
+}

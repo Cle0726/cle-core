@@ -80,9 +80,13 @@ export function createRunStatusPlacement(
       clear();
       return;
     }
-    const pane = [...doc.querySelectorAll<ChatPane>("openclaw-chat-pane")].find(
-      (candidate) => candidate.active === true,
-    );
+    const pane = (
+      Array.from(
+        typeof doc.getElementsByTagName === "function"
+          ? doc.getElementsByTagName("openclaw-chat-pane")
+          : doc.querySelectorAll("openclaw-chat-pane"),
+      ) as ChatPane[]
+    ).find((candidate) => candidate.active === true);
     if (!pane) {
       clear();
       return;

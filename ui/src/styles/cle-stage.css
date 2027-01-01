@@ -54,8 +54,9 @@
 /* The retained process-card sheet loads later and has a live-card shadow.
  * Claim only the actual thread row, and communicate its unboxed ownership
  * to the legacy-priority night skin without increasing important rules. */
-:root:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+:root
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-thread-inner
   .pinkie-process {
@@ -72,7 +73,7 @@
 
 /* 状态行在过程最下面（「运行中」），不再折叠整段过程 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   > .pinkie-process__summary {
@@ -95,24 +96,24 @@
 
 /* 一轮刚开始、还没有步骤和思考文字时，运行中就一直显示状态行；过程父节点不参与入场延迟 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process:is([data-live="1"], [data-cle-run]) {
   display: flex;
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
-  .pinkie-process:not([data-live="1"]):not([data-cle-run]):not(:has(.pinkie-process__rows > *)):not(
-    :has(.pinkie-thinking)
-  ):not([data-pinkie-rows]):not([data-pinkie-has-thinking="1"]) {
+  .pinkie-process:not([data-live="1"]):not([data-cle-run]):not(
+    :has(> .pinkie-process__rows > .chat-group)
+  ):not(:has(.pinkie-thinking)):not([data-pinkie-rows]):not([data-pinkie-has-thinking="1"]) {
   display: none;
 }
 
 /* 做完收起的过程留一行，要看得出点得开 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process:not([open]):not([data-live="1"])
   > .pinkie-process__summary {
@@ -120,7 +121,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process:not([open]):not([data-live="1"])
   > .pinkie-process__summary::after {
@@ -136,7 +137,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-group.chat-group--process {
   animation: none;
@@ -144,12 +145,12 @@
 
 /* 原标题等状态文字就位后再隐藏，中间不留空白 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process__summary:has(.cle-status)
   > .pinkie-process__title,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process__summary:has(.cle-status)
   > .pinkie-process__meta {
@@ -158,7 +159,7 @@
 
 /* 卡片一出现就有签名小标（纯 CSS 占位），脚本接手后换成真正的小标 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   > .pinkie-process__summary:not(:has(.cle-glyph))::before {
@@ -174,7 +175,7 @@
 
 /* 左侧小标：运行中是 WebGL 动画，其余是静态签名 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-glyph {
   position: relative;
@@ -182,10 +183,11 @@
   display: block;
   width: 46px;
   height: 22px;
+  contain: layout style;
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-glyph--static {
   color: var(--cle-ink);
@@ -205,11 +207,13 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-glyph
   canvas {
   pointer-events: none;
+  contain: strict;
+  will-change: transform;
 }
 
 /* Retained Product stage JS renders the status description without native
@@ -231,7 +235,7 @@
 
 /* 状态文字：动作 · 内容（命令 / 文件用等宽小签）· 用时 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status {
   display: flex;
@@ -242,7 +246,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status
   b {
@@ -252,7 +256,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   :where(.cle-status)
   > span.cle-status__what {
@@ -263,7 +267,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status
   > span[hidden] {
@@ -271,7 +275,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   :where(.cle-status)
   em.cle-status__cmd {
@@ -279,7 +283,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status
   > span[data-mono] {
@@ -297,7 +301,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status
   i {
@@ -308,12 +312,12 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status[data-kind="done"]
   b,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-status[data-kind="stopped"]
   b {
@@ -322,7 +326,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status[data-kind="done"]
@@ -333,7 +337,7 @@
 
 /* 运行中：一道光从动作词扫到命令上（同一节拍，命令晚半拍），一眼看出「正在跑」 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
@@ -352,7 +356,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
@@ -361,7 +365,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
@@ -371,7 +375,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])
@@ -391,7 +395,7 @@
 
 /* 命令小签：换步骤时轻轻浮入 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status
@@ -407,7 +411,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   > .pinkie-process__summary::after {
@@ -416,7 +420,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status[data-kind="fail"]:not([data-kind="done"]):not([data-kind="stopped"])
@@ -427,7 +431,7 @@
 
 /* 运行中挂在卡片外的思考块隐藏；卡片内部保留可展开查看完整思考 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-group--process
   > .chat-group-messages
@@ -437,7 +441,7 @@
 
 /* 时间线步骤卡片：行与行之间不留间距，正文和正式回复同一套样式，不缩进、不加点 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   .chat-group--timeline-step {
@@ -446,7 +450,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   .chat-group--timeline-step
@@ -455,7 +459,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   .chat-group.assistant.chat-group--timeline-step
@@ -469,7 +473,7 @@
 }
 
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process
   .chat-group.assistant.chat-group--timeline-step
@@ -480,59 +484,57 @@
 
 /* 冲突的旧界面：去掉 */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-loop,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-status,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-replay,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-replay-btn,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process__live-text {
   display: none;
 }
 
 /* ── 运行期间：其他焦点退后，悬停即恢复 ───────────── */
+:where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))))
+  ~ body::before,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
-  )
-  body::before,
-:where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   section.card.chat::before,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   canvas.pinkie-ambient,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-buddy,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.sidebar,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.chat-workspace-rail,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   header.topbar,
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-thread-inner
   > .chat-group {
@@ -541,51 +543,56 @@
     filter 0.7s ease;
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
-  )
-  body::before,
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))))
+  ~ body::before,
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   section.card.chat::before {
   opacity: 0.28;
   filter: saturate(0.25) blur(1px);
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   canvas.pinkie-ambient {
   opacity: 0.12;
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-buddy {
   opacity: 0.16;
   filter: saturate(0.3);
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.sidebar {
   opacity: 0.42;
   filter: saturate(0.4);
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.chat-workspace-rail {
   opacity: 0.32;
   filter: saturate(0.3);
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   header.topbar {
   opacity: 0.5;
@@ -596,8 +603,9 @@ html[data-cle-live]:where(
  * 日夜在 --bg / --bg-accent / --bg-elevated / --card 上都 ≥ 4.5:1；只留 saturate
  * 去彩。:not(:hover) 让悬停真正恢复原色（旧的 .chat-group:hover 恢复规则特异性
  * 低于这条，从来没生效过）。 */
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-thread-inner
   > .chat-group:not([data-pinkie-offscreen]):has(~ [data-cle-focus]):not(:hover) {
@@ -614,20 +622,24 @@ html[data-cle-live]:where(
   filter: saturate(0.45);
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.sidebar:hover,
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   aside.chat-workspace-rail:hover,
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   header.topbar:hover,
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .chat-thread-inner
   > .chat-group:hover {
@@ -635,8 +647,9 @@ html[data-cle-live]:where(
   filter: none;
 }
 
-html[data-cle-live]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-cle-live]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-buddy:hover {
   opacity: 0.9;
@@ -645,9 +658,7 @@ html[data-cle-live]:where(
 
 @media (prefers-reduced-motion: reduce) {
   :where(
-      :root:not(
-        :has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))
-      )
+      head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
     )
     :is(
       .cle-status b,
@@ -661,8 +672,9 @@ html[data-cle-live]:where(
 
 /* The signature and elapsed time stay live. Don't repaint the whole label
    behind the animated signature on high-refresh WebView2 displays. */
-html[data-pinkie-platform="windows"]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+html[data-pinkie-platform="windows"]
+  :where(
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .pinkie-process[data-cle-run]
   .cle-status:not([data-kind="done"]):not([data-kind="stopped"])

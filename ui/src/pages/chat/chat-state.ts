@@ -98,7 +98,12 @@ import {
   reconcileChatRunLifecycle,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
-import { scheduleChatScroll, handleChatScroll, resetChatScroll } from "./scroll.ts";
+import {
+  followChatBottomClean,
+  scheduleChatScroll,
+  handleChatScroll,
+  resetChatScroll,
+} from "./scroll.ts";
 import { cacheChatMessages, readChatMessagesFromCache } from "./session-message-cache.ts";
 import {
   handleAgentEvent,
@@ -1268,6 +1273,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
   private scrollContentChangedAfterUpdate = false;
   private forceScrollAfterUpdate = false;
   private chatThreadResizeObserver: ResizeObserver | null = null;
+  private chatThreadResizeObserved = false;
   private chatThreadResizeTargets:
     | {
         thread: Element;
@@ -1367,6 +1373,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
 
     this.chatThreadResizeObserver?.disconnect();
     this.chatThreadResizeObserver = null;
+    this.chatThreadResizeObserved = false;
     this.chatThreadResizeTargets = undefined;
     if (!thread || !content) {
       return;
@@ -1374,14 +1381,25 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
 
     // Streamed markdown and mobile composer controls can finish sizing after
     // Lit's update. Follow the rendered geometry so the viewport stays pinned.
+    // ResizeObserver runs after layout and before paint, so following the
+    // bottom here avoids forcing a second synchronous style/layout pass.
     this.chatThreadResizeObserver = new ResizeObserver(() => {
+      this.chatThreadResizeObserved = true;
       const currentState = this.stateValue;
       if (!currentState || currentState.chatManualRefreshInFlight) {
         return;
       }
+      const observedStream = this.observingMixedTurn(currentState);
+      if (
+        observedStream &&
+        thread instanceof HTMLElement &&
+        followChatBottomClean(currentState, thread)
+      ) {
+        return;
+      }
       scheduleChatScroll(currentState, false, false, {
         source: "resize",
-        observedStream: this.observingMixedTurn(currentState),
+        observedStream,
       });
     });
     this.chatThreadResizeObserver.observe(thread);
@@ -1413,9 +1431,20 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
     if (!state || state.chatManualRefreshInFlight) {
       return;
     }
+    const observedStream = this.observingMixedTurn(state);
+    if (
+      observedStream &&
+      this.chatThreadResizeObserved &&
+      !force &&
+      state.chatHasAutoScrolled &&
+      state.chatUserNearBottom &&
+      !state.chatFollowLocked
+    ) {
+      return;
+    }
     scheduleChatScroll(state, force, false, {
       contentChanged,
-      observedStream: this.observingMixedTurn(state),
+      observedStream,
     });
   }
 
