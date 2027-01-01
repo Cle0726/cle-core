@@ -9,7 +9,6 @@ import { renderCopyAsMarkdownButton, renderCopyButton } from "../../../component
 import { icons, type IconName } from "../../../components/icons.ts";
 import {
   toSanitizedMarkdownHtml,
-  streamingMarkdownChunks,
   type MarkdownMention,
   type MarkdownRenderOptions,
 } from "../../../components/markdown.ts";
@@ -81,6 +80,7 @@ import {
 import { renderToolDiffStat, toolCardDiff } from "./chat-tool-diff.ts";
 import { checkpointHitFor, renderCheckpointButton } from "./checkpoint-view.ts";
 import { renderNativeAssistantActions } from "./message-actions-view.ts";
+import { renderStreamingText } from "./streaming-markdown-view.ts";
 
 function renderChatIcon(name: string) {
   return icons[name as IconName] ?? icons.zap;
@@ -2920,15 +2920,7 @@ function renderMarkdownText(
   markdownRenderOptions?: MarkdownRenderOptions,
 ) {
   if (isStreaming) {
-    return html`
-      <div class="chat-text" dir="${detectTextDirection(markdown)}">
-        ${streamingMarkdownChunks(markdown, markdownRenderOptions).map((part) =>
-          "text" in part
-            ? html`<div class="markdown-plain-text-fallback">${part.text}</div>`
-            : unsafeHTML(part.html),
-        )}
-      </div>
-    `;
+    return renderStreamingText(markdown, markdownRenderOptions);
   }
   return html`
     <div class="chat-text" dir="${detectTextDirection(markdown)}">

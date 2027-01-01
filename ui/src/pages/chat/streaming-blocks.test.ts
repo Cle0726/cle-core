@@ -20,6 +20,32 @@ function setRect(el: HTMLElement, top: number, height: number): void {
 }
 
 describe("measureStreamingBlocks", () => {
+  it("skips previously parked prefix reads on append but rechecks on scroll back", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<div class="chat-bubble streaming"><div class="chat-text"></div></div>';
+    const text = root.querySelector<HTMLElement>(".chat-text")!;
+    setRect(text, -5000, 5400);
+    const measure = () => measureStreamingBlocks(root, { top: 0, bottom: 600 }, 1200);
+    const blocks = Array.from({ length: 100 }, (_, i) => {
+      const block = document.createElement("p");
+      setRect(block, -5000 + i * 30, 30);
+      text.append(block);
+      return block;
+    });
+    const read = vi.spyOn(blocks[0], "getBoundingClientRect");
+    measure();
+    const tail = document.createElement("p");
+    setRect(tail, 100, 30);
+    text.append(tail);
+    measure();
+    expect(read).toHaveBeenCalledOnce();
+    expect(tail.hasAttribute("data-cle-measured")).toBe(false);
+    setRect(blocks[99], 300, 30);
+    measure();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(blocks[99].hasAttribute("data-cle-measured")).toBe(false);
+  });
+
   it("parks off-screen blocks inside a streaming bubble and wakes them when scrolled back", () => {
     const root = document.createElement("div");
     root.innerHTML =
