@@ -56,7 +56,10 @@ const CARD = ".chat-thread-inner .chat-group.assistant .chat-group-messages > .p
 
 async function cardIn(page, state) {
   const card = page.locator(`${CARD}[data-state="${state}"]`);
-  await card.waitFor({ timeout: 30_000 });
+  await card.waitFor({ timeout: 30_000 }).catch(async (error) => {
+    console.log(await describeThread(page));
+    throw error;
+  });
   assert.equal(await page.locator(".pk-plan").count(), 1);
   return card;
 }
@@ -106,7 +109,13 @@ const describeThread = (page) =>
     [...document.querySelectorAll(".chat-thread-inner .chat-group, .pk-plan")]
       .map((node) => {
         const state = node.dataset.state ? ` [${node.dataset.state}]` : "";
-        return `${node.className}${state} :: ${node.textContent.replace(/\s+/g, " ").slice(0, 90)}`;
+        const anchors = [node, ...node.querySelectorAll("[data-message-id],[data-message-key]")]
+          .flatMap((child) => [child.dataset.messageId, child.dataset.messageKey])
+          .filter(Boolean)
+          .join(" ");
+        const data = Object.keys(node.dataset).join(",");
+        const text = node.textContent.replace(/\s+/g, " ").slice(0, 60);
+        return `${node.className}${state} {${data}} <${anchors.slice(0, 120)}> :: ${text}`;
       })
       .join("\n"),
   );
@@ -142,6 +151,7 @@ await captureShots({
   scenario,
   setup: async ({ page, gateway }) => {
     await runThenStop(page, gateway);
+    console.log(`stopped:\n${await describeThread(page)}`);
 
     // The user adds to the job. Until the list is rewritten it stays stopped above.
     const input = page.locator(".agent-chat__input textarea");
@@ -173,6 +183,7 @@ await captureShots({
     });
     // The new turn has to exist before the rewritten list can move into it.
     await answeredAfterUser(page);
+    console.log(`after follow-up:\n${await describeThread(page)}`);
     await assertStopped(page);
     assert.equal(await aboveLastUserMessage(page), true);
 
