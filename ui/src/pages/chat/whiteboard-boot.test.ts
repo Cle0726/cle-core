@@ -722,6 +722,321 @@ describe("installWhiteboard", () => {
     expect(isShown(document.querySelector(".pk-whiteboard-entry"))).toBe(false);
   });
 
+  it("saves, lists, loads, renames, and deletes whiteboard archives via the archive panel", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const savedArchives: Array<{
+      id: string;
+      title: string;
+      sourceKey: string;
+      createdAt: number;
+      updatedAt: number;
+      counts: { note: number; box: number; ink: number; link: number; total: number };
+      items: Array<Record<string, unknown>>;
+    }> = [];
+    const currentItems = [
+      { id: "n00001", kind: "note", x: 20, y: 30, w: 160, h: 120, text: "方案A", color: "sun", rev: 1, by: "user" },
+    ];
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      if (method === "pinkie.whiteboard.get") {
+        return { ok: true, rev: 1, items: currentItems };
+      }
+      if (method === "pinkie.whiteboard.archive.list") {
+        return { ok: true, archives: savedArchives.map(({ items: _items, ...meta }) => meta) };
+      }
+      if (method === "pinkie.whiteboard.archive.save") {
+        const entry = {
+          id: "wb_arc001",
+          title: String(p.title || "方案A"),
+          sourceKey: String(p.key || ""),
+          createdAt: 1798805000000,
+          updatedAt: 1798805000000,
+          counts: { note: 1, box: 0, ink: 0, link: 0, total: 1 },
+          items: currentItems,
+        };
+        savedArchives.unshift(entry);
+        return { ok: true, archive: entry };
+      }
+      if (method === "pinkie.whiteboard.archive.load") {
+        const entry = savedArchives.find((a) => a.id === p.id)!;
+        return {
+          ok: true,
+          rev: 5,
+          items: entry.items.map((it) => ({ ...it, rev: 5 })),
+          archive: entry,
+          backupCreated: true,
+        };
+      }
+      if (method === "pinkie.whiteboard.archive.delete") {
+        const idx = savedArchives.findIndex((a) => a.id === p.id);
+        if (idx >= 0) {
+          savedArchives.splice(idx, 1);
+        }
+        return { ok: true, deleted: true, id: p.id };
+      }
+      return { ok: true };
+    });
+
+    install({ request });
+    await api().open();
+
+    const archiveBtn = document.querySelector<HTMLButtonElement>('[data-action="archives"]')!;
+    const panel = document.querySelector<HTMLElement>(".pk-whiteboard__archives")!;
+    expect(panel.hidden).toBe(true);
+    archiveBtn.click();
+    await Promise.resolve();
+    expect(panel.hidden).toBe(false);
+
+    const input = panel.querySelector<HTMLInputElement>(".pk-whiteboard__archives-input")!;
+    input.value = "初版脑图";
+    panel.querySelector<HTMLButtonElement>(".pk-whiteboard__archives-save")!.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll(".pk-whiteboard__archive-item")).toHaveLength(1),
+    );
+    expect(panel.textContent).toContain("初版脑图");
+    expect(panel.textContent).toContain("1 便签");
+
+    // Clicking Load replaces board and closes archive drawer
+    const loadBtn = panel.querySelector<HTMLButtonElement>(".pk-whiteboard__archive-btn.is-primary")!;
+    loadBtn.click();
+    await vi.waitFor(() => expect(panel.hidden).toBe(true));
+    expect(document.querySelector(".pk-whiteboard__status")?.textContent).toContain("已载入存档「初版脑图」");
+
+    // Reopen and 2-step delete
+    archiveBtn.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll(".pk-whiteboard__archive-item")).toHaveLength(1),
+    );
+    const deleteButtons = [...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn")];
+    const delBtn = deleteButtons.find((b) => b.textContent === "删除")!;
+    delBtn.click();
+    const confirmBtn = [...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn")].find(
+      (b) => b.textContent === "确认删",
+    )!;
+    expect(confirmBtn).toBeDefined();
+    confirmBtn.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll(".pk-whiteboard__archive-item")).toHaveLength(0),
+    );
+  });
+
+  it("renders Markdown notes with keyword highlights and imports .md files onto the board", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      if (method === "pinkie.whiteboard.get") {
+        return {
+          ok: true,
+          rev: 1,
+          items: [
+            {
+              id: "nmd001",
+              kind: "note",
+              x: 40,
+              y: 40,
+              w: 480,
+              h: 320,
+              text: "# T6 汇报讲稿\n\n**P1 · 开场**：先查 `A3` 针脚与 ==盲区==。",
+              color: "paper",
+              rev: 1,
+              by: "user",
+            },
+          ],
+        };
+      }
+      if (method === "pinkie.whiteboard.apply") {
+        const ops = (p.ops ?? []) as Array<{ item?: Record<string, unknown> }>;
+        return {
+          ok: true,
+          rev: 2,
+          applied: ops
+            .map((op) => op.item)
+            .filter(Boolean)
+            .map((item) => ({ ...item, rev: 2, by: "user" })),
+          conflicts: [],
+        };
+      }
+      return { ok: true };
+    });
+
+    install({ request });
+    await api().open();
+
+    const noteEl = document.querySelector<SVGGElement>('[data-id="nmd001"]')!;
+    expect(noteEl.getAttribute("data-markdown")).toBe("true");
+    expect(noteEl.querySelectorAll(".pk-wb-md-bold").length).toBeGreaterThanOrEqual(1);
+    expect(noteEl.querySelectorAll(".pk-wb-md-code").length).toBeGreaterThanOrEqual(1);
+    expect(noteEl.querySelectorAll(".pk-wb-md-mark").length).toBeGreaterThanOrEqual(1);
+
+    const kwInput = document.querySelector<HTMLInputElement>(".pk-whiteboard__find-input")!;
+    kwInput.value = "A3";
+    kwInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(document.querySelectorAll(".pk-wb-md-match")).toHaveLength(1);
+    expect(document.querySelector(".pk-whiteboard__find-count")?.textContent).toBe("1 处");
+
+    // Importing a .md file adds a formatted paper card
+    const mdFile = new File(["# 备赛笔记\n\n**核心结论**：一束一码。"], "备赛笔记.md", {
+      type: "text/markdown",
+    });
+    const fileInput = document.querySelector<HTMLInputElement>(".pk-whiteboard__md-file")!;
+    Object.defineProperty(fileInput, "files", { value: [mdFile], configurable: true });
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[data-kind="note"][data-markdown="true"]')).toHaveLength(2),
+    );
+  });
+
+  it("supports undo/redo, duplicate, arrow-key nudging, and smooth pan without rebuilding SVG items", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      if (method === "pinkie.whiteboard.get") {
+        return {
+          ok: true,
+          rev: 1,
+          items: [
+            {
+              id: "n00100",
+              kind: "note",
+              x: 100,
+              y: 100,
+              w: 160,
+              h: 120,
+              text: "原始便签",
+              color: "sun",
+              rev: 1,
+              by: "user",
+            },
+          ],
+        };
+      }
+      if (method === "pinkie.whiteboard.apply") {
+        const ops = (p.ops ?? []) as Array<{ op: string; id?: string; item?: Record<string, unknown> }>;
+        return {
+          ok: true,
+          rev: 2,
+          applied: ops.map((op) =>
+            op.op === "del"
+              ? { id: op.id, kind: "note", rev: 2, by: "user", deleted: true }
+              : { ...op.item, rev: 2, by: "user" },
+          ),
+          conflicts: [],
+        };
+      }
+      return { ok: true };
+    });
+
+    install({ request });
+    await api().open();
+
+    const dialog = document.querySelector<HTMLElement>(".pk-whiteboard")!;
+    const svg = document.querySelector<SVGSVGElement>(".pk-whiteboard__svg")!;
+    const originalNoteNode = svg.querySelector('[data-id="n00100"]')!;
+
+    // Trackpad wheel pan must update world transform WITHOUT tearing down existing SVG item nodes
+    svg.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 20, bubbles: true, cancelable: true }));
+    expect(svg.querySelector('[data-id="n00100"]')).toBe(originalNoteNode);
+
+    // Select note, nudge right with ArrowRight, duplicate with Cmd+D, then Undo twice
+    originalNoteNode.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+    originalNoteNode.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    expect(svg.querySelector('[data-id="n00100"] rect')?.getAttribute("x")).toBe("120");
+
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "d", metaKey: true, bubbles: true }));
+    expect(svg.querySelectorAll('[data-kind="note"]')).toHaveLength(2);
+
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
+    expect(svg.querySelectorAll('[data-kind="note"]')).toHaveLength(1);
+
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
+    expect(svg.querySelector('[data-id="n00100"] rect')?.getAttribute("x")).toBe("100");
+
+    // Redo restores the nudge
+    dialog.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(svg.querySelector('[data-id="n00100"] rect')?.getAttribute("x")).toBe("120");
+  });
+
+  it("creates, switches, renames, and deletes whiteboard draft tabs while preserving primary board", async () => {
+    history.replaceState(null, "", `?session=${THINKING_KEY}`);
+    const pageList: Array<{ id: string; key: string; title: string; primary: boolean }> = [
+      { id: "main", key: THINKING_KEY, title: "主白板", primary: true },
+    ];
+    const boards = new Map<string, Array<Record<string, unknown>>>([
+      [
+        THINKING_KEY,
+        [
+          {
+            id: "n_main1",
+            kind: "note",
+            x: 20,
+            y: 20,
+            w: 160,
+            h: 120,
+            text: "主白板便签",
+            color: "sun",
+            rev: 1,
+            by: "user",
+          },
+        ],
+      ],
+    ]);
+    const request = vi.fn(async (method: string, params?: unknown) => {
+      const p = (params ?? {}) as Record<string, unknown>;
+      if (method === "pinkie.whiteboard.get") {
+        return { ok: true, rev: 1, items: boards.get(String(p.key)) ?? [], pages: [...pageList] };
+      }
+      if (method === "pinkie.whiteboard.pages.list") {
+        return { ok: true, pages: [...pageList] };
+      }
+      if (method === "pinkie.whiteboard.pages.create") {
+        const page = {
+          id: "p_draft01",
+          key: `${THINKING_KEY}:wb:p_draft01`,
+          title: "草稿 1",
+          primary: false,
+        };
+        pageList.push(page);
+        boards.set(page.key, []);
+        return { ok: true, page, pages: [...pageList] };
+      }
+      if (method === "pinkie.whiteboard.pages.delete") {
+        const idx = pageList.findIndex((x) => x.id === p.id);
+        if (idx >= 0) {
+          pageList.splice(idx, 1);
+        }
+        return { ok: true, deleted: true, id: p.id, pages: [...pageList] };
+      }
+      return { ok: true };
+    });
+
+    install({ request });
+    await api().open();
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".pk-whiteboard__tab")).toHaveLength(1),
+    );
+    expect(document.querySelectorAll('[data-kind="note"]')).toHaveLength(1);
+
+    // Click "+ 草稿页" to create and switch to an empty draft tab
+    document.querySelector<HTMLButtonElement>(".pk-whiteboard__tab-add")!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".pk-whiteboard__tab")).toHaveLength(2),
+    );
+    await vi.waitFor(() => expect(document.querySelectorAll('[data-kind="note"]')).toHaveLength(0));
+    expect(document.querySelector(".pk-whiteboard__tab.is-active")?.textContent).toContain("草稿 1");
+
+    // Delete draft tab returns to 主白板 with original note intact
+    const closeBtn = document.querySelector<HTMLButtonElement>(".pk-whiteboard__tab-close")!;
+    closeBtn.click();
+    document.querySelector<HTMLButtonElement>(".pk-whiteboard__tab-close.is-confirm")!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".pk-whiteboard__tab")).toHaveLength(1),
+    );
+    await vi.waitFor(() => expect(document.querySelectorAll('[data-kind="note"]')).toHaveLength(1));
+  });
+
   it("ships an imported whiteboard stylesheet without !important or :host-context", () => {
     const css = readFileSync(
       resolve(import.meta.dirname, "../../styles/chat/whiteboard.css"),

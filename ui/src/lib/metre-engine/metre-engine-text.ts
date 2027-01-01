@@ -192,9 +192,24 @@ export function inline(text: unknown): string {
         /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
       )
-      // Links to local files in an engine's reply (Antigravity likes
-      // [hello.md](file:///F:/…)): show the name only, no link that cannot open.
-      .replace(/\[([^\]\n]+)\]\((?:file:\/\/\/?|\/)[^)\s]*\)/g, "<code>$1</code>")
+      // Links to local files in an engine's reply (e.g. [hello.md](file:///Volumes/...)):
+      // turn into clickable file buttons carrying the decoded local path (no raw file:// URL).
+      .replace(/\[([^\]\n]+)\]\(((?:file:\/\/\/?|\/)[^)\s]*)\)/g, (_all, label, rawHref) => {
+        let localPath = String(rawHref).replace(/#.*$/, "");
+        if (/^file:/i.test(localPath)) {
+          localPath = localPath.replace(/^file:\/\//i, "");
+        }
+        try {
+          localPath = decodeURIComponent(localPath);
+        } catch {
+          // Keep original when malformed percent-encoding appears.
+        }
+        localPath = localPath.replace(/^\/([A-Za-z]:[\\/])/, "$1");
+        if (!localPath) {
+          return `<code>${label}</code>`;
+        }
+        return `<button type="button" class="markdown-file-link" data-file-path="${esc(localPath)}"><code>${label}</code></button>`;
+      })
   );
 }
 

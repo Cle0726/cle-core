@@ -50,7 +50,7 @@ export interface MaterialPreviewPanelHandle {
   runFileAction: (target: MaterialTarget, action: string, rail?: Element | null) => Promise<void>;
   showActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
   checkAndShowActionMenu: (
-    target: MaterialTarget,
+    target: MaterialTarget | readonly MaterialTarget[],
     anchor: Element,
     rail?: Element | null,
     isCurrent?: () => boolean,
@@ -624,26 +624,50 @@ export function createMaterialPreviewPanel(
   }
 
   function checkAndShowActionMenu(
-    target: MaterialTarget,
+    targetOrCandidates: MaterialTarget | readonly MaterialTarget[],
     anchor: Element,
     rail: Element | null = null,
     isCurrent: () => boolean = () => true,
   ): void {
     closeActionMenu();
+    const candidates = Array.isArray(targetOrCandidates)
+      ? targetOrCandidates
+      : [targetOrCandidates];
+    if (candidates.length === 0) {
+      return;
+    }
     const check = {};
     actionCheck = check;
     const current = (): boolean => actionCheck === check && anchor.isConnected && isCurrent();
-    void requestNativeAction(target, "check")
-      .then(() => {
-        if (current()) {
-          showActionMenu(target, anchor, rail, isCurrent);
+    void (async () => {
+      let lastError: unknown = null;
+      for (const candidate of candidates) {
+        if (!current()) {
+          return;
         }
-      })
-      .catch((error: unknown) => {
-        if (current()) {
-          showFileActionError(errorMessage(error, "这个文件不存在或无法打开。"));
+        try {
+          await requestNativeAction(candidate, "check");
+          if (current()) {
+            showActionMenu(candidate, anchor, rail, isCurrent);
+          }
+          return;
+        } catch (error: unknown) {
+          if (lastError === null) {
+            lastError = error;
+          } else {
+            const previous = errorMessage(lastError, "");
+            const next = errorMessage(error, "");
+            // Prefer an explicit policy/access error over a generic "missing" when probing alternatives.
+            if (/不存在|已移动|已删除|没有找到|原位置/.test(previous) && next) {
+              lastError = error;
+            }
+          }
         }
-      });
+      }
+      if (current()) {
+        showFileActionError(errorMessage(lastError, "这个文件不存在或无法打开。"));
+      }
+    })();
   }
 
   function revealToast(payload: ToastPayload): void {

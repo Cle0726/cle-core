@@ -298,10 +298,119 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  padding: 10px 14px;
+  gap: 6px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--wb-line);
   background: var(--wb-panel);
+}
+.pk-whiteboard__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 0;
+  border-bottom: 1px solid var(--wb-line);
+  background: var(--wb-hover);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pk-whiteboard__tabs[hidden] {
+  display: none;
+}
+.pk-whiteboard__tabs::-webkit-scrollbar {
+  display: none;
+}
+.pk-whiteboard__tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pk-whiteboard__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--wb-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pk-whiteboard__tab:hover {
+  background: rgb(0 0 0 / 4%);
+  color: var(--wb-fg);
+}
+.pk-whiteboard__tab.is-active {
+  border-color: var(--wb-line);
+  background: var(--wb-panel);
+  color: var(--wb-fg);
+  font-weight: 600;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+.pk-whiteboard__tab-btn {
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-whiteboard__tab-close {
+  border: 0;
+  padding: 0 4px;
+  height: 18px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wb-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pk-whiteboard__tab-close:hover {
+  background: var(--wb-hover);
+  color: var(--wb-fg);
+}
+.pk-whiteboard__tab-close.is-confirm {
+  color: #c2415c;
+  font-weight: 600;
+}
+.pk-whiteboard__tab-input {
+  width: 108px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--wb-ring);
+  border-radius: 5px;
+  background: var(--wb-panel);
+  color: var(--wb-fg);
+  font: inherit;
+  outline: none;
+}
+.pk-whiteboard__tab-add {
+  flex: none;
+  height: 24px;
+  margin-bottom: 4px;
+  padding: 0 9px;
+  border: 1px dashed var(--wb-edge);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wb-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pk-whiteboard__tab-add:hover {
+  border-style: solid;
+  border-color: var(--wb-on);
+  color: var(--wb-on);
+  background: var(--wb-on-bg);
 }
 .pk-whiteboard__title {
   font-size: 14px;
@@ -315,18 +424,85 @@
   gap: 4px;
   flex-wrap: nowrap;
 }
+.pk-whiteboard__ink-widths[hidden] {
+  display: none;
+}
+.pk-whiteboard__width-btn {
+  min-width: 28px;
+  padding: 0 7px;
+  font-size: 12px;
+}
 .pk-whiteboard__actions {
   margin-left: auto;
 }
-.pk-whiteboard__btn {
-  min-width: 32px;
+.pk-whiteboard__find {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
   height: 30px;
-  padding: 0 10px;
+  border: 1px solid var(--wb-edge);
+  border-radius: 8px;
+  background: var(--wb-panel);
+}
+.pk-whiteboard__find:focus-within {
+  border-color: var(--wb-ring);
+}
+.pk-whiteboard__find-input {
+  width: 112px;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--wb-fg);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.pk-whiteboard__find-count {
+  color: var(--wb-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pk-whiteboard__find-clear {
+  border: 0;
+  background: transparent;
+  color: var(--wb-muted);
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pk-whiteboard__find-clear:hover {
+  color: var(--wb-fg);
+}
+.pk-whiteboard__stage.is-dragover::after {
+  content: "松手把 MD 文件放到白板上";
+  position: absolute;
+  inset: 14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--wb-ring);
+  border-radius: 12px;
+  background: rgb(47 95 208 / 8%);
+  color: var(--wb-on);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.pk-whiteboard__btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 9px;
   border: 1px solid var(--wb-edge);
   border-radius: 8px;
   background: var(--wb-panel);
   color: var(--wb-fg);
   font: inherit;
+  font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -393,6 +569,12 @@
 .pk-whiteboard[data-tool="link"] .pk-whiteboard__svg {
   cursor: pointer;
 }
+.pk-whiteboard.is-space-pan .pk-whiteboard__svg {
+  cursor: grab;
+}
+.pk-whiteboard.is-panning .pk-whiteboard__svg {
+  cursor: grabbing;
+}
 .pk-whiteboard__handle {
   cursor: nwse-resize;
 }
@@ -427,6 +609,164 @@
 }
 .pk-whiteboard__empty[hidden] {
   display: none;
+}
+.pk-whiteboard__archives {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: min(332px, calc(100% - 20px));
+  border: 1px solid var(--wb-edge);
+  border-radius: 12px;
+  background: var(--wb-panel);
+  color: var(--wb-fg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+  overflow: hidden;
+}
+.pk-whiteboard__archives[hidden] {
+  display: none;
+}
+.pk-whiteboard__archives-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--wb-line);
+}
+.pk-whiteboard__archives-title {
+  font-size: 13px;
+  font-weight: 650;
+}
+.pk-whiteboard__archives-close {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pk-whiteboard__archives-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 8px;
+}
+.pk-whiteboard__archives-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--wb-edge);
+  border-radius: 8px;
+  background: var(--wb-panel);
+  color: var(--wb-fg);
+  font: inherit;
+  outline: none;
+}
+.pk-whiteboard__archives-input:focus {
+  border-color: var(--wb-ring);
+}
+.pk-whiteboard__archives-save {
+  border-color: var(--wb-on);
+  background: var(--wb-on-bg);
+  color: var(--wb-on);
+  font-weight: 600;
+}
+.pk-whiteboard__archives-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--wb-line);
+}
+.pk-whiteboard__archives-subbtn {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pk-whiteboard__archives-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-whiteboard__archives-empty {
+  margin: 18px 8px;
+  color: var(--wb-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.pk-whiteboard__archive-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 9px;
+  background: var(--wb-panel);
+}
+.pk-whiteboard__archive-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pk-whiteboard__archive-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-whiteboard__archive-rename {
+  height: 26px;
+  font-size: 12px;
+}
+.pk-whiteboard__archive-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wb-on-bg);
+  color: var(--wb-on);
+  font-size: 11px;
+  font-weight: 500;
+}
+.pk-whiteboard__archive-badge.is-backup {
+  background: var(--wb-hover);
+  color: var(--wb-muted);
+}
+.pk-whiteboard__archive-meta {
+  color: var(--wb-muted);
+  font-size: 11px;
+}
+.pk-whiteboard__archive-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.pk-whiteboard__archive-btn {
+  height: 25px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pk-whiteboard__archive-btn.is-primary {
+  border-color: var(--wb-on);
+  background: var(--wb-on-bg);
+  color: var(--wb-on);
+  font-weight: 600;
+}
+.pk-whiteboard__archive-btn.is-danger {
+  border-color: #c2415c;
+  color: #c2415c;
 }
 .pk-whiteboard__status {
   margin: 0;

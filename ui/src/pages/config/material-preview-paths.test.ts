@@ -10,6 +10,7 @@ import {
   pathFromText,
   previewBounds,
   previewKind,
+  resolveRelativeFileCandidates,
   revealLabel,
   sizeLabel,
   targetFromPath,
@@ -75,8 +76,30 @@ describe("absolute paths", () => {
     // The injection's regex greedily takes the rest of the line; trailing prose
     // is only trimmed when it ends in punctuation, so mirror that behavior.
     expect(pathFromText("see /Users/me/file.txt.")).toBe("/Users/me/file.txt");
+    expect(pathFromText("see /Volumes/w w w/技能大赛/report.js。")).toBe(
+      "/Volumes/w w w/技能大赛/report.js",
+    );
     expect(pathFromText("`~/x.md`")).toBe("~/x.md");
     expect(pathFromText("nothing here")).toBeNull();
+  });
+
+  it("resolves relative paths against bound project roots including duplicated folder prefixes", () => {
+    expect(
+      resolveRelativeFileCandidates("三维实训台/report.js", ["/Volumes/w w w/技能大赛"]).map(
+        (target) => target.path,
+      ),
+    ).toEqual(["/Volumes/w w w/技能大赛/三维实训台/report.js"]);
+
+    expect(
+      resolveRelativeFileCandidates("技能大赛/备赛记录/T6汇报讲稿_优化版v2.md", [
+        "/Volumes/w w w/技能大赛",
+      ]).map((target) => target.path),
+    ).toEqual([
+      "/Volumes/w w w/技能大赛/技能大赛/备赛记录/T6汇报讲稿_优化版v2.md",
+      "/Volumes/w w w/技能大赛/备赛记录/T6汇报讲稿_优化版v2.md",
+    ]);
+
+    expect(resolveRelativeFileCandidates("../etc/passwd", ["/Volumes/w w w/技能大赛"])).toEqual([]);
   });
 });
 
