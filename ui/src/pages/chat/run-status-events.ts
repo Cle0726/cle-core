@@ -63,6 +63,16 @@ export function createRunStatusEventHandler({
     const data = object(payload.data);
     if (frame.event === "agent" || frame.event === "session.tool") {
       value.live.lastEventAt = now;
+      // Raw assistant/thinking tokens are a heartbeat, not a change of
+      // status. The chat stream owns painting the actual text.
+      if (
+        value.live.active &&
+        (payload.stream === "assistant" || payload.stream === "thinking") &&
+        (value.live.state === "asking" ||
+          value.live.state === (payload.stream === "assistant" ? "writing" : "thinking"))
+      ) {
+        return;
+      }
       // Progress still proves the command is alive. Its output is painted by
       // the tool snapshot owner; the status itself did not change.
       if (
@@ -191,6 +201,10 @@ export function createRunStatusEventHandler({
       } else if (payload.state === "aborted") {
         end(value, "stopped", now);
       }
+    } else {
+      // This handler receives every gateway frame, including unrelated
+      // presence, tick and session notifications.
+      return;
     }
     // Keep background run state, but only the selected status is on screen.
     if (eventKey === normalizeRunStatusSessionKey(getKey())) {

@@ -94,6 +94,21 @@ afterEach(() => {
 });
 
 describe("installing", () => {
+  it("does not read rendered text for a collapsed caret", () => {
+    const { toolbar: ready } = install();
+    ready.bridge.register("copy", action(1, "copy"));
+    const selection = document.getSelection()!;
+    const read = vi.spyOn(selection, "toString");
+    try {
+      select("#reply", 0);
+      expect(read).not.toHaveBeenCalled();
+      select("#reply");
+      expect(read).toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("stays inert while the legacy injection owns __pinkieSelectionActions", () => {
     const legacy = { register: vi.fn() };
     const target = makeTarget({ [LEGACY]: legacy });

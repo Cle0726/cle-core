@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 
 describe("run status runtime", () => {
+  it("paints status transitions, not each raw token or unrelated gateway tick", async () => {
+    const onChange = vi.fn();
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange });
+    const sessionKey = "agent:main:live";
+    await runtime.selectSession(sessionKey);
+    onChange.mockClear();
+    for (const stream of ["assistant", "thinking", "assistant"]) {
+      for (let i = 0; i < 100; i++) {
+        runtime.event({ event: "agent", payload: { sessionKey, stream, runId: "r" } });
+        runtime.event({ event: "tick", payload: {} });
+      }
+    }
+    expect(onChange).toHaveBeenCalledTimes(3);
+    runtime.event({ event: "exec.approval.requested", payload: { sessionKey } });
+    runtime.event({ event: "agent", payload: { sessionKey, stream: "assistant" } });
+    expect(onChange).toHaveBeenCalledTimes(4);
+    runtime.dispose();
+  });
+
   it("keeps live status across tool bursts without a pane repaint per output fragment", async () => {
     const onChange = vi.fn();
     const runtime = createRunStatusRuntime({ request: async () => null, onChange });
