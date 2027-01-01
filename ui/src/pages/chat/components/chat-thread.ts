@@ -86,6 +86,7 @@ type ChatThreadState = {
   historyRenderLimit: number;
   historyRenderLastScrollTop: number | null;
   historyRenderExpansionFrame: number | null;
+  coveredStreamFrame: number | null;
   historyRenderAnchorAdjustment: {
     scrollHeight: number;
     scrollTop: number;
@@ -168,6 +169,7 @@ function createChatThreadState(): ChatThreadState {
     historyRenderLimit: 0,
     historyRenderLastScrollTop: null,
     historyRenderExpansionFrame: null,
+    coveredStreamFrame: null,
     historyRenderAnchorAdjustment: null,
     historyRenderAnchorFrame: null,
   };
@@ -211,6 +213,9 @@ export function resetChatThreadPresentationState(paneId?: string) {
     ? ([threadStates.get(paneId)].filter(Boolean) as ChatThreadState[])
     : [...threadStates.values()];
   for (const state of states) {
+    if (state.coveredStreamFrame != null) {
+      cancelAnimationFrame(state.coveredStreamFrame);
+    }
     if (state.historyRenderExpansionFrame != null) {
       cancelAnimationFrame(state.historyRenderExpansionFrame);
     }
@@ -279,6 +284,10 @@ function resolveChatHistoryRenderWindow(props: ChatThreadProps) {
   const messages = Array.isArray(props.messages) ? props.messages : [];
   const cap = resolveChatHistoryRenderCap(messages.length);
   const sessionChanged = state.historyRenderSessionKey !== props.sessionKey;
+  if (sessionChanged && state.coveredStreamFrame !== null) {
+    cancelAnimationFrame(state.coveredStreamFrame);
+    state.coveredStreamFrame = null;
+  }
   const refChanged = state.historyRenderMessagesRef !== messages;
   const previousCount = state.historyRenderMessageCount;
   if (sessionChanged || (refChanged && previousCount === 0)) {
@@ -745,13 +754,61 @@ export function findNativeComparisonAnchorGroup(
   return matches.length === 1 ? matches[0].key : undefined;
 }
 
+// The router installs a returning conversation before the new theme. Do not
+// lay out thousands of live Markdown nodes under both themes. Only the DOM
+// waits; the gateway, process card and stream keep updating as usual.
+function deferCoveredStream(state: ChatThreadState, props: ChatThreadProps): boolean {
+  const root = globalThis.document?.documentElement;
+  const update = props.onRequestUpdate;
+  if (
+    !update ||
+    !props.stream ||
+    props.stream.length < MODE_RETURN_REPLY_CHARS ||
+    root?.dataset.pinkiePlatform !== "windows" ||
+    (root.dataset.laolaoModePending !== "chat" && state.coveredStreamFrame === null) ||
+    !props.messages.length ||
+    state.searchOpen ||
+    props.sideBySidePanel ||
+    pinkieLegacyHistoryView(props).browsing ||
+    pinkieHistoryPane(props)?.state?.chatFollowLocked !== false
+  ) {
+    return false;
+  }
+  const cover = root.querySelector(
+    ".laolao-mode-transition--fx.laolao-mode-transition--chat[data-navigation]:not(.is-leaving)",
+  );
+  if (!cover) {
+    return false;
+  }
+  if (state.coveredStreamFrame === null) {
+    const key = props.sessionKey;
+    let themeReady = false;
+    const next = () => {
+      state.coveredStreamFrame = null;
+      if (state.historyRenderSessionKey !== key) {
+        return;
+      }
+      if (!themeReady && cover.isConnected && !cover.classList.contains("is-leaving")) {
+        // Give the theme its own frame before mounting the accumulated reply.
+        themeReady = root.dataset.laolaoModePending !== "chat";
+        state.coveredStreamFrame = requestAnimationFrame(next);
+      } else {
+        update();
+      }
+    };
+    state.coveredStreamFrame = requestAnimationFrame(next);
+  }
+  return true;
+}
+
 export function renderChatThread(input: ChatThreadProps) {
   // Native boxed reasoning stays off (the process card streams thinking), and
   // new tool bodies start folded; later manual clicks still toggle them.
   const props: ChatThreadProps = { ...input, showThinking: false, autoExpandToolCalls: false };
   const state = getChatThreadState(props.paneId);
   const requestUpdate = props.onRequestUpdate ?? (() => {});
-  const displayStream = props.stream ?? null;
+  const historyRenderLimit = resolveChatHistoryRenderWindow(props);
+  const displayStream = deferCoveredStream(state, props) ? "" : (props.stream ?? null);
   const activeSession = props.sessions?.sessions?.find((row) => row.key === props.sessionKey);
   const reasoningLevel = activeSession?.reasoningLevel ?? "off";
   const showReasoning = props.showThinking && reasoningLevel !== "off";
@@ -759,7 +816,6 @@ export function renderChatThread(input: ChatThreadProps) {
     name: props.assistantName,
     avatar: resolveAssistantDisplayAvatar(props),
   };
-  const historyRenderLimit = resolveChatHistoryRenderWindow(props);
   const deleted = getDeletedMessages(props.sessionKey);
   const chatItems = buildCachedChatItems({
     paneId: props.paneId,
@@ -836,9 +892,14 @@ export function renderChatThread(input: ChatThreadProps) {
         // On Windows a ref runs on every delta. Read geometry once the stream
         // settles; appending text cannot require more history to fill the view.
         if (
-          displayStream &&
+          props.stream &&
           threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows"
         ) {
+          // A cached prompt can schedule this just before its live text returns.
+          if (state.historyRenderExpansionFrame !== null) {
+            cancelAnimationFrame(state.historyRenderExpansionFrame);
+            state.historyRenderExpansionFrame = null;
+          }
           return;
         }
         scheduleChatHistoryRenderWindowFill(
