@@ -146,6 +146,34 @@ describe("installFirstPerson", () => {
     expect(app.querySelector("#a")?.textContent).toBe("碧琪觉得可以");
   });
 
+  it("only resolves candidate text on mode refresh and still restores every Metre round trip", () => {
+    const app = mount(
+      '<div class="chat-group user">我要看</div><div class="chat-group assistant">' +
+        "<p>旧段落</p>".repeat(160) +
+        "<p>我先读。<code>我</code></p></div>",
+    );
+    const { target, listeners } = makeTarget();
+    boot = installFirstPerson(target);
+    const mode = (value: string) => {
+      document.documentElement.setAttribute("data-laolao-mode", value);
+      listeners.get("laolao:modechange")!.forEach((fn) => fn());
+    };
+    const last = app.querySelector("p:last-child")!;
+    const stable = vi.spyOn(app.querySelector("p")!, "closest");
+    try {
+      for (const next of ["project", "thinking", "chat"]) {
+        mode("metre");
+        expect(last.textContent).toBe("我先读。我");
+        mode(next);
+        expect(last.textContent).toBe("碧琪先读。我");
+      }
+      expect(app.querySelector(".user")!.textContent).toBe("我要看");
+      expect(stable).not.toHaveBeenCalled();
+    } finally {
+      stable.mockRestore();
+    }
+  });
+
   it("polls until openclaw-app exists, then watches once and stops polling", () => {
     const { target, observers } = makeTarget();
     boot = installFirstPerson(target as never);

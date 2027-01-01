@@ -317,8 +317,14 @@ export function installFirstPerson(
     }
   };
 
-  const collectBlocks = (node: Node, blocks: Set<Element>): void => {
+  const collectBlocks = (node: Node, blocks: Set<Element>, wholeView: boolean): void => {
     const add = (text: Node): void => {
+      // On a whole-view refresh one candidate is enough to schedule its
+      // complete block. Never apply this filter to deltas: a new "们" can
+      // change an earlier "我" even though the new text contains no "我".
+      if (wholeView && !text.nodeValue?.includes("我")) {
+        return;
+      }
       // Our own write: nothing new to read.
       if (renderedNodes.get(text)?.to === text.nodeValue) {
         return;
@@ -348,7 +354,7 @@ export function installFirstPerson(
     }
   };
 
-  const renderNodes = (nodes: Iterable<Node | null | undefined>): void => {
+  const renderNodes = (nodes: Iterable<Node | null | undefined>, wholeView = false): void => {
     if (isMetre()) {
       for (const node of nodes) {
         if (node) {
@@ -360,7 +366,7 @@ export function installFirstPerson(
     const blocks = new Set<Element>();
     for (const node of nodes) {
       if (node) {
-        collectBlocks(node, blocks);
+        collectBlocks(node, blocks, wholeView);
       }
     }
     for (const block of blocks) {
@@ -380,7 +386,7 @@ export function installFirstPerson(
       return false;
     }
     root.dataset.pinkieFirstPersonWatch = "1";
-    renderTree(root);
+    renderNodes([root], true);
     target.Pinkie?.domWatch
       ?.createObserver?.((records) => {
         const changed: Node[] = [];
@@ -441,8 +447,7 @@ export function installFirstPerson(
       restoreTree(doc.body);
       return;
     }
-    renderTree(threadRoot());
-    renderTree(deskChat());
+    renderNodes([threadRoot(), deskChat()], true);
   });
 
   const bridge: FirstPersonBridge = { render: renderFirstPerson, renderTree };
