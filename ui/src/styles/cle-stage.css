@@ -192,8 +192,10 @@
   opacity: 0.78;
 }
 
+/* Test ownership on head, not an ancestor of the streaming transcript.
+ * Otherwise appending a tool can invalidate every SVG on the page. */
 :where(
-    :root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))
+    head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )
   .cle-glyph--static
   svg {
@@ -214,7 +216,7 @@
  * classes. Scope the classless fallback to its status label, never the chat
  * transcript: a root :has() selector targeting bare span/em would make every
  * streamed token invalidate styles throughout the conversation (#1688). */
-@scope (:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled])))) .cle-status) {
+@scope (:where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body) .cle-status) {
   :scope > span:where(:not(.cle-status__what)) {
     min-width: 0;
     overflow: hidden;

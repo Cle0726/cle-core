@@ -340,11 +340,11 @@ html[data-laolao-classic-shell="1"][data-laolao-classic-shell="1"]:where(
   )
   .sidebar-shell__footer
   :is([data-laolao-footer-secondary="1"], .laolao-memory-entry),
-/* Native tooltip hosts deliberately set display:contents inline. Hide their
-   actionable child instead of trying to out-rank that inline layout style. */
-html[data-laolao-classic-shell="1"]:where(
-    :not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"]))
-  )
+/* Native tooltip hosts set display:contents inline. Hide the actionable
+   child. Check ownership on head for bare tags (including the SVGs below)
+   so chat mutations don't invalidate every button, link and icon. */
+html[data-laolao-classic-shell="1"]
+  :where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-classic-shell.css"])) ~ body)
   .sidebar-shell__footer
   openclaw-tooltip[data-laolao-footer-secondary="1"]
   > :is(button, a) {
@@ -373,7 +373,7 @@ html[data-laolao-classic-shell="1"]:where(
   background: rgba(255, 251, 253, 0.18);
 }
 
-:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+:where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-classic-shell.css"])) ~ body)
   .laolao-footer-more
   svg {
   width: 17px;
@@ -445,7 +445,7 @@ html[data-laolao-classic-shell="1"]:where(
   transform: scale(0.985);
 }
 
-:where(:root:not(:has(> head > link[rel~="stylesheet"][href*="laolao-classic-shell.css"])))
+:where(head:not(:has(> link[rel~="stylesheet"][href*="laolao-classic-shell.css"])) ~ body)
   .laolao-footer-overflow
   .laolao-footer-overflow__item
   svg {
