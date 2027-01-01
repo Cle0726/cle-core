@@ -542,6 +542,33 @@ describe("native shared warm queue", () => {
 });
 
 describe("legacy switcher playback contract", () => {
+  it("measures the progress track on mount and resize, not on every painted frame", async () => {
+    const { play, frame, completeImages } = nativePlayback();
+    const bar = play.overlay.querySelector<HTMLElement>(".laolao-mode-transition__progress")!;
+    const width = vi.spyOn(bar, "clientWidth", "get").mockReturnValue(260);
+    const height = vi.spyOn(bar, "clientHeight", "get").mockReturnValue(30);
+    const messages = [...bar.querySelectorAll<HTMLElement>(".laolao-mode-transition__msg")];
+    const flushes = messages.map((node) => vi.spyOn(node, "offsetWidth", "get"));
+    completeImages();
+    await play.ready;
+    try {
+      for (let i = 0; i < 80; i++) {
+        frame(16);
+      }
+      expect(width).toHaveBeenCalledTimes(1);
+      expect(height).toHaveBeenCalledTimes(1);
+      expect(flushes.every((spy) => spy.mock.calls.length === 0)).toBe(true);
+      expect(messages.map((node) => node.textContent)).toEqual(["准备中", "准备中"]);
+      width.mockReturnValue(310);
+      window.dispatchEvent(new Event("resize"));
+      frame(16);
+      expect(width).toHaveBeenCalledTimes(2);
+      expect(height).toHaveBeenCalledTimes(2);
+    } finally {
+      play.abort();
+    }
+  });
+
   it("waits for a mounted, drawn overlay and a later full-coverage frame before navigation", async () => {
     const onExit = vi.fn();
     const { doc, gl, play, frame, completeImages } = nativePlayback({ onExit });

@@ -573,6 +573,9 @@ export function installModeTransitionFx(
       const rect = ui.overlay.getBoundingClientRect();
       view.w = Math.max(1, rect.width);
       view.h = Math.max(1, rect.height);
+      // The track is sized by the viewport, not the text inside it. Measure
+      // before the canvas/style writes rather than forcing layout each tick.
+      progressBox = { w: ui.progress.clientWidth, h: ui.progress.clientHeight };
       const dpr = win.devicePixelRatio || 1;
       // The assets are only 1672px wide; a bigger canvas is not sharper, so cap it.
       view.glScale = Math.min(dpr, Math.max(1, 2000 / view.w), 2);
@@ -692,7 +695,6 @@ export function installModeTransitionFx(
       ui.tip.style.transform = frame.tip;
     };
     const startWaitingProgress = () => {
-      progressBox = { w: ui.progress.clientWidth, h: ui.progress.clientHeight };
       if (!progressBox.w || typeof ui.fill.animate !== "function") {
         lastNow = win.performance.now();
         return false;
@@ -869,11 +871,17 @@ export function installModeTransitionFx(
 
     const setMessage = (text: string, ready = false) => {
       ui.progress.classList.toggle("is-done", ready);
+      const restart = ui.messages[0]?.classList.contains("is-swapping");
       for (const node of ui.messages) {
         node.textContent = text;
         node.classList.remove("is-swapping");
-        // Force a reflow so the swap animation restarts.
-        void node.offsetWidth;
+      }
+      // A single flush restarts both text layers together. The very first
+      // phrase has no previous animation and does not need one at all.
+      if (restart) {
+        void ui.progress.offsetWidth;
+      }
+      for (const node of ui.messages) {
         node.classList.add("is-swapping");
       }
     };
@@ -892,8 +900,7 @@ export function installModeTransitionFx(
             : Math.max(compositorProgress, p)
           : p;
       compositorProgress = Math.max(compositorProgress, visualProgress);
-      const w = ui.progress.clientWidth;
-      const h = ui.progress.clientHeight;
+      const { w, h } = progressBox;
       const filled = h + (w - h) * visualProgress;
       if (progressAnimations.length > 0) {
         const scale = fillScale(visualProgress);
@@ -1086,7 +1093,6 @@ export function installModeTransitionFx(
       startWaitingProgress();
       live.imageSize = bindTransitionMode(target, tex, m);
       win.addEventListener("resize", resize);
-      setMessage(phrases[0] ?? "");
       syncDom(clock);
       render(clock);
       raf = win.requestAnimationFrame(tick);
