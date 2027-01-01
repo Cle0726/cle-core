@@ -1379,11 +1379,22 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
       if (!currentState || currentState.chatManualRefreshInFlight) {
         return;
       }
-      scheduleChatScroll(currentState, false, false, { source: "resize" });
+      scheduleChatScroll(currentState, false, false, {
+        source: "resize",
+        observedStream: this.observingMixedTurn(currentState),
+      });
     });
     this.chatThreadResizeObserver.observe(thread);
     this.chatThreadResizeObserver.observe(content);
     this.chatThreadResizeTargets = { thread, content };
+  }
+
+  private observingMixedTurn(state: TState) {
+    return Boolean(
+      this.chatThreadResizeTargets?.content.isConnected &&
+      state.chatToolMessages.length &&
+      (state.chatStream || state.chatStreamSegments.length),
+    );
   }
 
   hostUpdated() {
@@ -1402,7 +1413,10 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
     if (!state || state.chatManualRefreshInFlight) {
       return;
     }
-    scheduleChatScroll(state, force, false, { contentChanged });
+    scheduleChatScroll(state, force, false, {
+      contentChanged,
+      observedStream: this.observingMixedTurn(state),
+    });
   }
 
   restoreComposer(options: { preserveCurrent?: boolean } = {}) {

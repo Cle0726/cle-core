@@ -460,6 +460,31 @@ describe("streaming scroll behavior", () => {
     vi.restoreAllMocks();
   });
 
+  it("lets observed mixed replies follow actual size changes instead of polling pending layout", async () => {
+    const { host, container } = createScrollHost({
+      scrollHeight: 2000,
+      scrollTop: 1600,
+      clientHeight: 400,
+    });
+    host.chatHasAutoScrolled = true;
+    scheduleChatScroll(host, false, false, { observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(2000);
+    expect(host.chatScrollTimeout).toBeNull();
+    container.scrollHeight = 2600;
+    vi.advanceTimersByTime(200);
+    expect(container.scrollTop).toBe(2000);
+    scheduleChatScroll(host, false, false, { source: "resize", observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(2600);
+    host.chatFollowLocked = true;
+    host.chatUserNearBottom = false;
+    container.scrollTop = 1200;
+    scheduleChatScroll(host, false, false, { source: "resize", observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(1200);
+  });
+
   it("multiple rapid scheduleChatScroll calls do not scroll when user is scrolled up", async () => {
     const { host, container } = createScrollHost({
       scrollHeight: 2000,

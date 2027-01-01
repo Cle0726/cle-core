@@ -35,6 +35,7 @@ function queryHost(host: Partial<ChatScrollHost>, selectors: string): Element | 
 type ChatScrollOptions = {
   contentChanged?: boolean;
   source?: "auto" | "manual" | "resize";
+  observedStream?: boolean;
 };
 
 export function scheduleChatScroll(
@@ -121,6 +122,12 @@ export function scheduleChatScroll(
       });
       host.chatUserNearBottom = true;
       host.chatNewMessagesBelow = false;
+      // In a mixed turn the next bubble/tool paint frequently lands just
+      // before the delayed retry. Its geometry is already tracked by the
+      // pane's ResizeObserver; polling it again forces an extra layout.
+      if (options.observedStream && !manualScroll && !effectiveForce && !smoothEnabled) {
+        return;
+      }
       const retryDelay = effectiveForce ? 150 : 120;
       host.chatScrollTimeout = window.setTimeout(() => {
         host.chatScrollTimeout = null;
