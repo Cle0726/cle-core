@@ -147,6 +147,23 @@ function messageMatchesSearchQuery(message: unknown, query: string): boolean {
   return text.includes(normalizedQuery);
 }
 
+// Tool stream updates replace entry.message. Keep negative lookups too:
+// a new Markdown delta shouldn't reparse every prior command's stdout.
+const messagePreviews = new WeakMap<object, ReturnType<typeof extractChatMessagePreview>>();
+
+function cachedMessagePreview(message: unknown) {
+  if (!message || typeof message !== "object") {
+    return null;
+  }
+  const hit = messagePreviews.get(message);
+  if (hit !== undefined) {
+    return hit;
+  }
+  const preview = extractChatMessagePreview(message);
+  messagePreviews.set(message, preview);
+  return preview;
+}
+
 function extractChatMessagePreview(toolMessage: unknown): {
   preview: Extract<NonNullable<ToolCard["preview"]>, { kind: "canvas" }>;
   text: string | null;
@@ -805,13 +822,7 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
     props,
   );
   const tools = Array.isArray(props.toolMessages) ? props.toolMessages : [];
-  const liftedCanvasSources = tools
-    .map((tool) => extractChatMessagePreview(tool))
-    .filter((entry) => Boolean(entry)) as Array<{
-    preview: Extract<NonNullable<ToolCard["preview"]>, { kind: "canvas" }>;
-    text: string | null;
-    timestamp: number | null;
-  }>;
+  const liftedCanvasSources = tools.map(cachedMessagePreview).filter((entry) => entry !== null);
   for (let i = 0; i < history.length; i++) {
     const msg = history[i];
     const normalized = safeNormalizeMessage(msg);

@@ -30,6 +30,25 @@ function createProps(overrides: Partial<BuildChatItemsProps> = {}): BuildChatIte
   };
 }
 
+it("does not reparse completed tool snapshots when only the reply grows", () => {
+  const content = '{"stdout":"completed"}';
+  const tool = { role: "toolResult", toolName: "exec", toolCallId: "a", content };
+  const props = createProps({ toolMessages: [tool] });
+  const parse = vi.spyOn(JSON, "parse");
+  try {
+    buildChatItems(props);
+    expect(parse).toHaveBeenCalledWith(content);
+    parse.mockClear();
+    buildChatItems({ ...props, stream: "more text" });
+    expect(parse).not.toHaveBeenCalledWith(content);
+    const result = '{"stdout":"different"}';
+    buildChatItems({ ...props, toolMessages: [{ ...tool, content: result }] });
+    expect(parse).toHaveBeenCalledWith(result);
+  } finally {
+    parse.mockRestore();
+  }
+});
+
 it("retains history DOM across a sliding page, not across sessions or duplicate rows", () => {
   const messages = Array.from({ length: 102 }, (_, i) => ({
     role: i % 2 ? "assistant" : "user",
