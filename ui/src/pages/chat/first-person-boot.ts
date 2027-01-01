@@ -83,9 +83,32 @@ type FpTarget = Record<string, unknown> & {
 };
 
 /** Mirrors the injection's `betweenRules(el)`: drafted text between two HRs. */
-function betweenRules(start: Element): boolean {
+function betweenRules(start: Element, ranges?: Map<Element, Set<Element>>): boolean {
   let el: Element | null = start;
   for (let depth = 0; el && depth < 6 && !el.matches(FIRST_PERSON_SPEECH); depth += 1) {
+    // A long reply can have hundreds of siblings. Index large sibling lists
+    // once per read, never across mutations. Only the first and last HR count.
+    const parent: Element | null = el.parentElement;
+    if (ranges && parent && parent.childElementCount >= 16) {
+      let between = ranges.get(parent);
+      if (!between) {
+        between = new Set<Element>();
+        const rules = parent.querySelectorAll(":scope > hr");
+        if (rules.length >= 2) {
+          let sibling = rules[0]!.nextElementSibling;
+          while (sibling && sibling !== rules[rules.length - 1]) {
+            between.add(sibling);
+            sibling = sibling.nextElementSibling;
+          }
+        }
+        ranges.set(parent, between);
+      }
+      if (between.has(el)) {
+        return true;
+      }
+      el = parent;
+      continue;
+    }
     let before = el.previousElementSibling;
     while (before && before.tagName !== "HR") {
       before = before.previousElementSibling;
@@ -105,7 +128,11 @@ function betweenRules(start: Element): boolean {
 }
 
 /** Ancestry facts for a text node, in the controller's vocabulary. */
-export function firstPersonScopeOf(node: Node, mode: string | undefined): FirstPersonScope {
+export function firstPersonScopeOf(
+  node: Node,
+  mode: string | undefined,
+  ranges?: Map<Element, Set<Element>>,
+): FirstPersonScope {
   const parent = node.parentElement;
   if (!parent) {
     return {
@@ -124,7 +151,7 @@ export function firstPersonScopeOf(node: Node, mode: string | undefined): FirstP
     inSkippedElement: parent.closest(FIRST_PERSON_SKIP) !== null,
     inToolGroupWithoutTextRow:
       parent.closest(TOOL_GROUP) !== null && parent.closest(TEXT_ROW) === null,
-    betweenRules: betweenRules(parent),
+    betweenRules: betweenRules(parent, ranges),
     pathLikeLink: link !== null && isPathLikeLinkText(link.textContent || ""),
   };
 }
@@ -142,6 +169,7 @@ function readMessageBlock(
   sourceOf: (node: Text) => string,
 ): { source: string; parts: BlockPart[] } {
   const parts: BlockPart[] = [];
+  const ranges = new Map<Element, Set<Element>>();
   let source = "";
   const newlines = (count: number): void => {
     if (!source) {
@@ -157,7 +185,12 @@ function readMessageBlock(
     for (const child of parent.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
         const value = sourceOf(child as Text);
-        if (isFirstPersonSpeech(firstPersonScopeOf(child, mode))) {
+        // Only 我 can carry an edit. Keep the other text as context (quotes,
+        // salutations and words may straddle nodes), without walking ancestors
+        // and siblings for every cell of an already rendered table.
+        if (!value.includes("我")) {
+          source += value;
+        } else if (isFirstPersonSpeech(firstPersonScopeOf(child, mode, ranges))) {
           parts.push({ node: child as Text, start: source.length, value });
           source += value;
         } else {
@@ -218,6 +251,9 @@ export function installFirstPerson(
   // WeakMap prevents long streaming chats from retaining every detached Text
   // node forever in memory. Mode switches restore live nodes via tree walk.
   const renderedNodes = new WeakMap<Node, { from: string; to: string }>();
+  // A displayed "碧琪" may stand for a raw "我". Never use visible text as
+  // a negative test again for a block we have edited, even across mode changes.
+  const rewrittenBlocks = new WeakSet<Element>();
   const mode = (): string | undefined =>
     doc.documentElement.getAttribute("data-laolao-mode") ?? undefined;
   const isMetre = (): boolean => mode() === "metre";
@@ -251,6 +287,12 @@ export function installFirstPerson(
   };
 
   const renderBlock = (block: Element): void => {
+    // Streaming updates a small plain-text tail via characterData. A native
+    // text check avoids reconstructing all stable Markdown paragraphs when
+    // neither they nor the new tail have a possible edit.
+    if (!rewrittenBlocks.has(block) && !block.textContent?.includes("我")) {
+      return;
+    }
     const { source, parts } = readMessageBlock(block, mode(), sourceOf);
     const edits = planFirstPerson(source);
     let next = 0;
@@ -266,6 +308,7 @@ export function installFirstPerson(
       if (shown === value) {
         renderedNodes.delete(node);
       } else {
+        rewrittenBlocks.add(block);
         renderedNodes.set(node, { from: value, to: shown });
       }
       if (node.nodeValue !== shown) {
