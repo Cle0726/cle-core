@@ -17,6 +17,7 @@ type ChatScrollHost = {
   chatHasAutoScrolled: boolean;
   chatUserNearBottom: boolean;
   chatFollowLocked: boolean;
+  chatWheelUpUntil?: number;
   chatHeaderControlsHidden: boolean;
   chatNewMessagesBelow: boolean;
   chatIsProgrammaticScroll: boolean;
@@ -190,6 +191,16 @@ export function handleChatScroll(host: ChatScrollHost, event: Event) {
     return;
   }
   const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+  if (host.chatWheelUpUntil !== undefined) {
+    if (
+      host.chatFollowLocked &&
+      distanceFromBottom <= FOLLOW_REACQUIRE_THRESHOLD &&
+      performance.now() < host.chatWheelUpUntil
+    ) {
+      return;
+    }
+    host.chatWheelUpUntil = undefined;
+  }
   if (isUserScrollUp && distanceFromBottom > FOLLOW_REACQUIRE_THRESHOLD) {
     host.chatFollowLocked = true;
   } else if (distanceFromBottom <= FOLLOW_REACQUIRE_THRESHOLD) {
@@ -213,6 +224,7 @@ export function handleChatScroll(host: ChatScrollHost, event: Event) {
 }
 
 export function resetChatScroll(host: ChatScrollHost) {
+  host.chatWheelUpUntil = undefined;
   host.chatHasAutoScrolled = false;
   host.chatUserNearBottom = true;
   host.chatFollowLocked = false;

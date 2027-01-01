@@ -376,6 +376,23 @@ describe("createChatViewport scroll anchors", () => {
     expect(state.chatLastScrollTop).toBe(250);
   });
 
+  it("protects the desktop wheel lock only until the next reader intent", () => {
+    const state: ChatViewportScrollState = {
+      chatFollowLocked: true,
+      chatRunId: "live",
+      chatToolMessages: [{}],
+    };
+    const h = harness(state);
+    start(h).sync(h.pane);
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    expect(state.chatWheelUpUntil).toBeGreaterThan(performance.now());
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: 120 }));
+    expect(state.chatWheelUpUntil).toBeUndefined();
+    state.chatFollowLocked = false;
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    expect(state.chatWheelUpUntil).toBeUndefined();
+  });
+
   it("does not follow when the native follow lock is set", async () => {
     const h = harness({ chatUserNearBottom: true, chatFollowLocked: true });
     h.addRows(["a", "b", "c", "d", "e"]);

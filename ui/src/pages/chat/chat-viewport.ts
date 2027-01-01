@@ -41,6 +41,7 @@ export type ChatViewportScrollState = {
   currentSessionId?: string;
   chatUserNearBottom?: boolean;
   chatFollowLocked?: boolean;
+  chatWheelUpUntil?: number;
   chatLastScrollTop?: number;
   chatLastScrollHeight?: number;
   chatProgrammaticScrollTarget?: number;
@@ -699,6 +700,16 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       const state = stateFor(c);
       if (state) {
         state.chatIsProgrammaticScroll = false;
+        // The desktop capture handler locks on wheel-up before WebView
+        // delivers its scroll. A queued follow scroll may arrive first.
+        state.chatWheelUpUntil =
+          event.type === "wheel" &&
+          (event as WheelEvent).deltaY < 0 &&
+          state.chatFollowLocked &&
+          state.chatRunId &&
+          state.chatToolMessages?.length
+            ? performance.now() + 500
+            : undefined;
       }
       c.readerLocked = true;
       c.followRequested = false;

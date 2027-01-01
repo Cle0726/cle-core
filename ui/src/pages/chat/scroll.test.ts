@@ -75,6 +75,23 @@ function createScrollEvent(scrollHeight: number, scrollTop: number, clientHeight
 /* ------------------------------------------------------------------ */
 
 describe("handleChatScroll", () => {
+  it("does not let a queued bottom event undo wheel-up before its scroll arrives", () => {
+    const { host } = createScrollHost();
+    const state = {
+      ...host,
+      chatFollowLocked: true,
+      chatUserNearBottom: false,
+      chatWheelUpUntil: performance.now() + 500,
+    };
+    handleChatScroll(state, createScrollEvent(2000, 1500, 500));
+    expect(state.chatFollowLocked).toBe(true);
+    handleChatScroll(state, createScrollEvent(2000, 900, 500));
+    expect(state.chatFollowLocked).toBe(true);
+    expect(state.chatWheelUpUntil).toBeUndefined();
+    handleChatScroll(state, createScrollEvent(2000, 1500, 500));
+    expect(state.chatFollowLocked).toBe(false);
+  });
+
   it("sets chatUserNearBottom=true when within the 450px threshold", () => {
     const { host } = createScrollHost({});
     // distanceFromBottom = 2000 - 1600 - 400 = 0 → clearly near bottom
