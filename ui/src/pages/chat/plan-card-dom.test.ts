@@ -195,6 +195,86 @@ describe("placement", () => {
     expect(host.querySelector(".pk-plan")).toBeNull();
     expect(dom.card()).toBeNull();
   });
+
+  it("moves the active plan card down to the continuation turn after a mid-run append (已接上 / data-superseded) and across multi-process steps", () => {
+    const host = document.createElement("div");
+    host.className = "chat-thread-inner";
+    host.innerHTML = `
+      <div class="chat-group assistant chat-group--process" id="t1-proc"
+           data-pinkie-tool-calls="call-plan-1" data-superseded="1">
+        <div class="chat-group-messages">
+          <details class="pinkie-process"></details>
+          <div class="pinkie-process__status"></div>
+        </div>
+      </div>`;
+    document.body.append(host);
+    const dom = createPlanCardDom();
+    const activePlan = plan(["in_progress", "pending", "pending"], {
+      toolCallId: "call-plan-1",
+      updatedAt: NOW - 400_000,
+    });
+
+    // Initially mounted on #t1-proc before the continuation arrives.
+    dom.paint(host, activePlan, NOW);
+    expect(dom.card()?.closest(".chat-group")?.id).toBe("t1-proc");
+
+    // User sends a mid-run follow-up (追加), assistant starts carrying on with prose + process 1 + prose + live process 2.
+    host.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group user"><div class="chat-group-messages">追加说明</div></div>
+       <div class="chat-group assistant" id="t2-text-1"><div class="chat-group-messages">好的</div></div>
+       <div class="chat-group assistant chat-group--process" id="t2-proc-1" data-superseded="0">
+         <div class="chat-group-messages">
+           <details class="pinkie-process"></details>
+           <div class="pinkie-process__status"></div>
+         </div>
+       </div>
+       <div class="chat-group assistant" id="t2-text-2"><div class="chat-group-messages">继续改</div></div>
+       <div class="chat-group assistant chat-group--process" id="t2-proc-2" data-superseded="0">
+         <div class="chat-group-messages">
+           <details class="pinkie-process"></details>
+           <div class="pinkie-process__status"></div>
+         </div>
+       </div>`,
+    );
+
+    // Even with the exact same plan signature and >5m elapsed, card moves to #t2-proc-2 right above live status.
+    dom.paint(host, activePlan, NOW);
+    const card = dom.card()!;
+    expect(card.closest(".chat-group")?.id).toBe("t2-proc-2");
+    expect(card.previousElementSibling?.classList.contains("pinkie-process")).toBe(true);
+    expect(card.nextElementSibling?.classList.contains("pinkie-process__status")).toBe(true);
+
+    // Once #t2-proc-2 finishes and emits a final reply, and the user later starts an unrelated turn,
+    // the card stays on #t2-proc-2 and does NOT leak into #t3-proc.
+    host.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group assistant" id="t2-final"><div class="chat-group-messages">完成了</div></div>
+       <div class="chat-group user"><div class="chat-group-messages">另一个新话题</div></div>
+       <div class="chat-group assistant chat-group--process" id="t3-proc" data-superseded="0">
+         <div class="chat-group-messages"><details class="pinkie-process"></details></div>
+       </div>`,
+    );
+    dom.paint(host, activePlan, NOW);
+    expect(dom.card()?.closest(".chat-group")?.id).toBe("t2-proc-2");
+  });
+
+  it("moves the plan card when a later turn calls plan_update with a new toolCallId even if items match", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, plan(["in_progress", "pending"], { toolCallId: "call-plan-1" }), NOW);
+    expect(dom.card()?.closest(".chat-group")?.id).toBe("g1");
+
+    host.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group user"><div class="chat-group-messages">再做一次</div></div>
+       <div class="chat-group assistant chat-group--process" id="g3" data-pinkie-tool-calls="call-plan-2">
+         <div class="chat-group-messages"><details class="pinkie-process"></details></div>
+       </div>`,
+    );
+    dom.paint(host, plan(["in_progress", "pending"], { toolCallId: "call-plan-2" }), NOW);
+    expect(dom.card()?.closest(".chat-group")?.id).toBe("g3");
+  });
 });
 
 describe("content", () => {

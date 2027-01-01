@@ -97,19 +97,73 @@ function outerAssistantGroup(node: Element | null | undefined): Element | null {
   return null;
 }
 
-function latestOuterAssistantGroup(host: ParentNode): Element | undefined {
-  const groups = host.querySelectorAll(".chat-group.assistant, .chat-group.user");
-  for (let i = groups.length - 1; i >= 0; i--) {
-    const group = groups[i];
+function outerTimelineGroups(host: ParentNode): Element[] {
+  const out: Element[] = [];
+  for (const group of host.querySelectorAll(".chat-group.assistant, .chat-group.user")) {
     if (
       !group.classList.contains("chat-group--timeline-step") &&
       !group.closest(".pinkie-process")
     ) {
-      // No output yet for the newest prompt: never borrow the previous reply.
-      return group.classList.contains("user") ? undefined : group;
+      out.push(group);
     }
   }
+  return out;
+}
+
+function latestOuterAssistantGroup(host: ParentNode): Element | undefined {
+  const groups = outerTimelineGroups(host);
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    // No output yet for the newest prompt: never borrow the previous reply.
+    return group.classList.contains("user") ? undefined : group;
+  }
   return undefined;
+}
+
+/**
+ * Advances a plan anchor forward across:
+ * 1) multi-segment process cards within the same assistant turn, and
+ * 2) user follow-up / append (`追加` / `data-superseded="1"`, "已接上") continuations
+ *    where the next assistant turn carries on the interrupted work.
+ * Stops before any user message that follows a non-superseded (completed) turn.
+ */
+function advancePlanAnchor(host: ParentNode, anchor: Element): Element {
+  const groups = outerTimelineGroups(host);
+  const start = groups.indexOf(anchor);
+  if (start < 0) {
+    return anchor;
+  }
+  let best = anchor;
+  let prevWasSuperseded = anchor.getAttribute("data-superseded") === "1";
+  let sawProcessInSpan = anchor.classList.contains("chat-group--process");
+  let crossedSuperseded = false;
+
+  for (let i = start + 1; i < groups.length; i++) {
+    const group = groups[i];
+    if (group.classList.contains("user")) {
+      if (!prevWasSuperseded) {
+        break;
+      }
+      crossedSuperseded = true;
+      prevWasSuperseded = false;
+      sawProcessInSpan = false;
+      continue;
+    }
+    const isProcess = group.classList.contains("chat-group--process");
+    const isSuperseded = group.getAttribute("data-superseded") === "1";
+    if (isProcess) {
+      best = group;
+      sawProcessInSpan = true;
+      prevWasSuperseded = isSuperseded;
+    } else if (crossedSuperseded && !sawProcessInSpan) {
+      best = group;
+      prevWasSuperseded = isSuperseded;
+    } else if (isSuperseded) {
+      best = group;
+      prevWasSuperseded = true;
+    }
+  }
+  return best;
 }
 
 function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
@@ -140,6 +194,7 @@ function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
 export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let card: HTMLElement | null = null;
   let sig = "";
+  let planStamp = "";
   let folded = false;
   let userFolded = false;
   let painted = false;
@@ -322,6 +377,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     userFolded = false;
     painted = false;
     sig = "";
+    planStamp = "";
   };
 
   const isPlacedIn = (messages: Element, elCard: HTMLElement): boolean => {
@@ -365,7 +421,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         removeCard();
         return;
       }
-      const matched = outerAssistantGroup(findPlanAnchor(host, plan));
+      const anchor = outerAssistantGroup(findPlanAnchor(host, plan));
+      const matched = anchor ? advancePlanAnchor(host, anchor) : undefined;
       const browsing =
         host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
       const target =
@@ -384,12 +441,20 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         return;
       }
       const nextSig = planSignature(plan);
-      // An unchanged card stays with its own turn: once the user has spoken
-      // again, the newest reply is about something else.
+      const nextStamp = `${plan.toolCallId ?? ""}|${plan.runId ?? ""}|${plan.updatedAt ?? ""}`;
+      const currentGroupSuperseded =
+        card?.isConnected && outerAssistantGroup(card)?.getAttribute("data-superseded") === "1";
+      // An unchanged fallback card stays with its own turn once the user starts
+      // a new prompt — unless that turn was superseded (mid-run 追加 / 已接上)
+      // or an explicit anchor / newer plan_update resolved to `target`.
       if (
         card?.isConnected &&
         sig === nextSig &&
-        (isPlacedIn(messages, card) || userSpokeBetween(host, card, target))
+        (isPlacedIn(messages, card) ||
+          (!matched &&
+            !currentGroupSuperseded &&
+            planStamp === nextStamp &&
+            userSpokeBetween(host, card, target)))
       ) {
         return;
       }
@@ -412,6 +477,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         }
       }
       sig = nextSig;
+      planStamp = nextStamp;
     },
     reset() {
       removeCard();
