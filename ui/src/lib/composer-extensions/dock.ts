@@ -269,7 +269,7 @@ export function createComposerDock(): ComposerDockHandle {
       }
     }
     const work = shown(slot.work) ? slot.work : null;
-    if (!shell || !shown(input) || (!run && !work)) {
+    if (!shell || (!run && !work) || !shown(input)) {
       clear(shell);
       return;
     }
