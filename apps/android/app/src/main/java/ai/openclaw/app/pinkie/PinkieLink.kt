@@ -89,6 +89,10 @@ class PinkieLink(
 
   suspend fun computers(): List<PinkieDevice> = signedIn { api.computers(it) }
 
+  suspend fun profile(): DesktopProfile = signedIn { api.profile(it) }
+
+  suspend fun saveProfile(profile: DesktopProfile): DesktopProfile = signedIn { api.saveProfile(it, profile) }
+
   private var membershipVersion = 0L
 
   private class MembershipCheck(

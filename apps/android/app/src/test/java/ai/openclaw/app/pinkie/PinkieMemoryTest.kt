@@ -61,6 +61,50 @@ class PinkieMemoryTest {
     }
 
   @Test
+  fun cloudProfileWorksOfflineFromComputerAndPreservesOnComputerDisconnect() =
+    runTest {
+      val memory = PinkieMemory { _, _, _ -> throw PinkieException("电脑未连接") }
+      var remote =
+        DesktopProfile(
+          displayName = "云端名字",
+          avatar = "preset:star",
+          style = "short",
+          revision = "rev-1",
+          callName = "小琪",
+          bio = "手机端自由编辑",
+          accent = "cobalt",
+          updatedAt = 1000L,
+        )
+      memory.syncCloudProfile(
+        change = null,
+        connected = false,
+        fetchCloud = { remote },
+        saveCloud = { it },
+      )
+      assertEquals("云端名字", memory.profile.value?.displayName)
+      assertEquals("preset:star", memory.profile.value?.avatar)
+      assertEquals("cobalt", memory.profile.value?.accent)
+
+      val edited = requireNotNull(memory.profile.value).copy(callName = "宝子", accent = "#2f6f55")
+      memory.syncCloudProfile(
+        change = edited,
+        connected = false,
+        fetchCloud = { remote },
+        saveCloud = { incoming ->
+          remote = incoming.copy(revision = "rev-2", updatedAt = 2000L)
+          remote
+        },
+      )
+      assertEquals("rev-2", memory.profile.value?.revision)
+      assertEquals("宝子", memory.profile.value?.callName)
+
+      memory.invalidateComputer()
+      assertEquals("rev-2", memory.profile.value?.revision)
+      memory.invalidate()
+      assertEquals(null, memory.profile.value)
+    }
+
+  @Test
   fun phoneMemoryCrudUpdatesStateAndSortsPinnedFirst() =
     runTest {
       val asked = mutableListOf<Pair<String, String>>()

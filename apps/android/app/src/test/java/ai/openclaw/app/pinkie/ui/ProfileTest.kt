@@ -21,5 +21,8 @@ class ProfileTest {
     assertEquals("🌱", profileMonogram("🌱名字"))
     assertEquals("A", profileMonogram(" amy"))
     assertEquals("345678", shortDeviceTag("12345678"))
+    assertEquals("#2f4bb0", profileAccentHex("cobalt"))
+    assertEquals("#abcdef", profileAccentHex("#AbCdEf"))
+    assertEquals(null, profileAccentHex("not-a-color"))
   }
 }

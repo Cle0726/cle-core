@@ -56,4 +56,12 @@ internal object PocketGlyph {
   val PhoneAndroid by lazy { glyph("M9 2H15Q19 2 19 6V18Q19 22 15 22H9Q5 22 5 18V6Q5 2 9 2ZM10 18.5H14M11 5H13") }
   val Remove by lazy { glyph("M3.5 12H20.5") }
   val Send by lazy { glyph("M3.3 10.5L20.5 3.2L14.4 20.4Q14 21.5 13.1 20L10 14L3.6 12Q2 11.3 3.3 10.5ZM10 14L20.5 3.2", mirrored = true) }
+  val PresetPinkie by lazy { glyph("M9 11A4 4 0 1 1 9 3A4 4 0 1 1 9 11ZM15 13A3.5 3.5 0 1 1 15 6A3.5 3.5 0 1 1 15 13ZM9 11C9 14 11 16 11 20M15 13C15 15.5 13 17.5 11 20") }
+  val PresetStar by lazy { glyph("M12 3L14.5 8.4L20.4 9.1L16 13.1L17.2 19L12 16L6.8 19L8 13.1L3.6 9.1L9.5 8.4Z") }
+  val PresetCupcake by lazy { glyph("M6 12H18L16.5 19.5Q16.2 20.7 15 20.7H9Q7.8 20.7 7.5 19.5L6 12ZM6 12C5 9 6.5 6.4 8.5 6.4C9.5 4.6 10.7 4 12 4C13.3 4 14.5 4.6 15.5 6.4C17.5 6.4 19 9 18 12M12 4V2.5") }
+  val PresetCat by lazy { glyph("M5 10L6.5 4.5L10 7.5H14L17.5 4.5L19 10V14.5A5.5 5.5 0 0 1 5 14.5V10ZM9.2 13H9.8M14.2 13H14.8M10.5 16C11.3 16.7 12.7 16.7 13.5 16") }
+  val PresetLeaf by lazy { glyph("M19 5C11 5 6 10 6 18C14 18 19 13 19 5ZM6 18L14 10M9 18L6 20") }
+  val PresetWave by lazy { glyph("M3 10C5 8 7 8 9 10C11 12 13 12 15 10C17 8 19 8 21 10M3 15C5 13 7 13 9 15C11 17 13 17 15 15C17 13 19 13 21 15") }
+  val PresetRibbon by lazy { glyph("M12 12L5.5 7.5A2.5 2.5 0 0 0 4 12A2.5 2.5 0 0 0 5.5 16.5L12 12ZM12 12L18.5 7.5A2.5 2.5 0 0 1 20 12A2.5 2.5 0 0 1 18.5 16.5L12 12ZM12 12L10 20M12 12L14 20") }
+  val PresetSpark by lazy { glyph("M12 3C12.7 8.2 14.8 10.3 20 11C14.8 11.7 12.7 13.8 12 19C11.3 13.8 9.2 11.7 4 11C9.2 10.3 11.3 8.2 12 3Z") }
 }

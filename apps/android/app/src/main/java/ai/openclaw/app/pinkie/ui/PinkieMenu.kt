@@ -102,19 +102,26 @@ internal fun AccountMenu(
     reading = false
   }
   LaunchedEffect(active, connected, session?.deviceId) {
-    if (!connected) return@LaunchedEffect
-    quietly { app.pinkieMemory.syncProfile() }
+    if (session == null) return@LaunchedEffect
+    quietly {
+      app.pinkieMemory.syncCloudProfile(
+        connected = connected,
+        fetchCloud = { app.pinkie.profile() },
+        saveCloud = { app.pinkie.saveProfile(it) },
+      )
+    }
   }
   LaunchedEffect(Unit) { quietly { app.pinkieCards.refreshBriefing() } }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership(passive = true) } }
 
   val colors = LocalGlass.current
   val host = computer?.takeIf { it.isNotBlank() } ?: "当前电脑"
-  val username = profile?.displayName?.takeIf { connected && it.isNotBlank() } ?: session?.username.orEmpty()
+  val username = profile?.displayName?.takeIf { it.isNotBlank() } ?: session?.username.orEmpty()
 
   Who(
     name = username.ifBlank { "我的账号" },
-    avatar = profile?.avatar?.takeIf { connected }.orEmpty(),
+    avatar = profile?.avatar.orEmpty(),
+    accent = profile?.accent ?: "rose",
     line = listOfNotNull(member?.name?.takeIf { it.isNotBlank() }, if (connected) host else "电脑未连接").joinToString(" · "),
     onClick = onProfile,
   )
@@ -258,6 +265,7 @@ private fun Foot(
 private fun Who(
   name: String,
   avatar: String,
+  accent: String,
   line: String,
   onClick: (GrowFrom) -> Unit,
 ) {
@@ -267,7 +275,7 @@ private fun Who(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.M),
   ) {
-    ProfileCrest(profileMonogram(name), avatar, 58.dp)
+    ProfileCrest(profileMonogram(name), avatar, 58.dp, accent = accent)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.XS)) {
       Text(name, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(line, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -362,6 +370,17 @@ internal fun AccountBar(
   val corner = with(LocalDensity.current) { Radii.CELL.toPx() }
   var place by remember { mutableStateOf(Rect.Zero) }
   LaunchedEffect(Unit) { quietly { app.pinkie.refreshMembership(passive = true) } }
+  LaunchedEffect(session?.deviceId) {
+    if (session != null && profile == null) {
+      quietly {
+        app.pinkieMemory.syncCloudProfile(
+          connected = false,
+          fetchCloud = { app.pinkie.profile() },
+          saveCloud = { app.pinkie.saveProfile(it) },
+        )
+      }
+    }
+  }
   val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: session?.username.orEmpty()
   Row(
     Modifier
@@ -375,7 +394,7 @@ internal fun AccountBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.M),
   ) {
-    ProfileCrest(profileMonogram(name), profile?.avatar.orEmpty(), 40.dp)
+    ProfileCrest(profileMonogram(name), profile?.avatar.orEmpty(), 40.dp, accent = profile?.accent ?: "rose")
     Column(Modifier.weight(1f)) {
       Text(name.ifBlank { "我的账号" }, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
       member?.let {

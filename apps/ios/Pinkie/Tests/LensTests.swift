@@ -171,6 +171,69 @@ import Testing
     #expect(memory.profile == nil)
 }
 
+@MainActor @Test func cloudProfileWorksOfflineFromComputerAndValidatesExtendedFields() async throws {
+    let memory = PinkieMemory { _, _, _ in
+        throw PinkieProblem.offline
+    }
+    var stored = DesktopProfile(
+        displayName: "云端昵称",
+        callName: "小琪",
+        bio: "手机独立编辑",
+        avatar: "preset:cupcake",
+        accent: "sakura",
+        style: "short",
+        revision: "rev-1",
+        updatedAt: 1000
+    )
+    try await memory.syncCloudProfile(
+        nil,
+        connected: false,
+        fetchCloud: { stored },
+        saveCloud: { $0 }
+    )
+    let loaded = try #require(memory.profile)
+    #expect(loaded.displayName == "云端昵称")
+    #expect(loaded.callName == "小琪")
+    #expect(loaded.avatar == "preset:cupcake")
+    #expect(loaded.accent == "sakura")
+    #expect(!canSaveProfile(loaded, current: loaded))
+    var tooLong = loaded
+    tooLong.displayName = String(repeating: "字", count: 41)
+    #expect(!canSaveProfile(tooLong, current: loaded))
+    var edited = loaded
+    edited.callName = "宝子"
+    edited.accent = "#2f4bb0"
+    #expect(canSaveProfile(edited, current: loaded))
+    #expect(profileAccentHex("cobalt") == "#2f4bb0")
+    #expect(profileAccentHex("#aabbcc") == "#aabbcc")
+    #expect(profileAccentHex("nope") == nil)
+
+    try await memory.syncCloudProfile(
+        edited,
+        connected: false,
+        fetchCloud: { stored },
+        saveCloud: { incoming in
+            stored = DesktopProfile(
+                displayName: incoming.displayName,
+                callName: incoming.callName,
+                bio: incoming.bio,
+                avatar: incoming.avatar,
+                accent: incoming.accent,
+                style: incoming.style,
+                revision: "rev-2",
+                updatedAt: 2000
+            )
+            return stored
+        }
+    )
+    #expect(memory.profile?.revision == "rev-2")
+    #expect(memory.profile?.callName == "宝子")
+    memory.clearComputer()
+    #expect(memory.profile?.revision == "rev-2")
+    memory.clear()
+    #expect(memory.profile == nil)
+}
+
 @Test func ribbonHasRoomForItsOwnTravel() {
     #expect(RibbonZone(distance: 24) == .end)
     #expect(RibbonZone(distance: 116 - 56) == .between)

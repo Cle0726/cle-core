@@ -367,6 +367,27 @@ class PinkieAccountApi(
 
   suspend fun membership(session: PinkieSession): PinkieMembership = call("/pinkie/v1/membership", headers = session.link() + ("X-Pinkie-Summary" to "1")).requireOk()
 
+  suspend fun profile(session: PinkieSession): DesktopProfile = call("/pinkie/v1/profile", headers = session.link()).requireOk()
+
+  suspend fun saveProfile(
+    session: PinkieSession,
+    profile: DesktopProfile,
+    force: Boolean = false,
+  ): DesktopProfile {
+    val payload =
+      buildJsonObject {
+        put("displayName", profile.displayName)
+        put("callName", profile.callName)
+        put("bio", profile.bio)
+        put("avatar", profile.avatar)
+        put("accent", profile.accent)
+        put("style", profile.style)
+        if (profile.revision.isNotBlank()) put("revision", profile.revision)
+        if (force) put("force", true)
+      }
+    return call("/pinkie/v1/profile", method = "PUT", headers = session.link(), body = payload).requireOk()
+  }
+
   @Serializable
   private data class Support(
     val enabled: Boolean,

@@ -118,7 +118,7 @@ fun PinkieApp(viewModel: MainViewModel) {
             }
           }
           LaunchedEffect(host, connection.isConnected) {
-            app.pinkieMemory.invalidate()
+            app.pinkieMemory.invalidateComputer()
             if (connection.isConnected) {
               app.pinkieMemory.checkRouting()
             } else {

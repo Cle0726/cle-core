@@ -131,10 +131,14 @@ internal fun formatTokenUsage(usage: PhoneUsage): String? {
 @Serializable
 data class DesktopProfile(
   val displayName: String,
-  val avatar: String,
-  val style: String,
-  val revision: String,
+  val avatar: String = "",
+  val style: String = "auto",
+  val revision: String = "",
   val latestUsage: PhoneUsage? = null,
+  val callName: String = "",
+  val bio: String = "",
+  val accent: String = "rose",
+  val updatedAt: Long? = null,
 )
 
 enum class MemoryLoadState { IDLE, LOADING, READY, UNSUPPORTED, FAILED }
@@ -198,6 +202,67 @@ class PinkieMemory(
     }
   }
 
+  /**
+   * Cloud-backed account profile sync that works even when no computer is connected, while keeping
+   * a connected computer (and its usage telemetry) in sync best-effort.
+   */
+  suspend fun syncCloudProfile(
+    change: DesktopProfile? = null,
+    connected: Boolean,
+    fetchCloud: suspend () -> DesktopProfile,
+    saveCloud: suspend (DesktopProfile) -> DesktopProfile,
+  ) {
+    val (ticket, previousUsage) =
+      synchronized(this) {
+        val current = _profile.value
+        if (change != null && current != null && current.revision.isNotBlank() && current.revision != change.revision) {
+          throw PinkieException("资料已在其他设备上更新，请刷新后再保存。")
+        }
+        (++profileEpoch) to (if (connected) current?.latestUsage else null)
+      }
+    val value =
+      if (change != null) {
+        val saved = saveCloud(change.copy(latestUsage = null))
+        if (connected) {
+          val push =
+            buildJsonObject {
+              put("displayName", saved.displayName)
+              put("callName", saved.callName)
+              put("bio", saved.bio)
+              put("avatar", saved.avatar)
+              put("accent", saved.accent)
+              put("style", saved.style)
+              put("revision", saved.revision)
+              put("force", true)
+            }.toString()
+          runCatching { call("pinkie.official.profile.save", push) }
+        }
+        saved.copy(latestUsage = previousUsage)
+      } else {
+        val cloud = runCatching { fetchCloud() }
+        val desktop =
+          if (connected) {
+            runCatching { json.decodeFromString<DesktopProfile>(call("pinkie.official.profile", "{}")) }.getOrNull()
+          } else {
+            null
+          }
+        val cloudProfile = cloud.getOrNull()
+        when {
+          cloudProfile != null && desktop != null -> {
+            val base = if ((desktop.updatedAt ?: 0L) > (cloudProfile.updatedAt ?: 0L)) desktop else cloudProfile
+            base.copy(latestUsage = desktop.latestUsage)
+          }
+          cloudProfile != null -> cloudProfile
+          desktop != null -> desktop
+          else -> throw cloud.exceptionOrNull() ?: PinkieException("没读到资料")
+        }
+      }
+    synchronized(this) {
+      if (ticket != profileEpoch) throw CancellationException("Profile changed")
+      _profile.value = value
+    }
+  }
+
   private val _routing = MutableStateFlow(MemoryLoadState.IDLE)
   val routing: StateFlow<MemoryLoadState> = _routing.asStateFlow()
 
@@ -250,17 +315,24 @@ class PinkieMemory(
   private val _playbooks = MutableStateFlow<List<PhonePlaybook>>(emptyList())
   val playbooks: StateFlow<List<PhonePlaybook>> = _playbooks.asStateFlow()
 
+  /** Clears computer-scoped data when the desktop link drops, preserving the account's cloud profile. */
   @Synchronized
-  fun invalidate() {
+  fun invalidateComputer() {
     epoch++
     hostGeneration++
-    profileEpoch++
-    _profile.value = null
+    _profile.value = _profile.value?.copy(latestUsage = null)
     liteReady = false
     _routing.value = MemoryLoadState.IDLE
     _records.value = emptyList()
     _playbooks.value = emptyList()
     _state.value = MemoryLoadState.IDLE
+  }
+
+  @Synchronized
+  fun invalidate() {
+    invalidateComputer()
+    profileEpoch++
+    _profile.value = null
   }
 
   suspend fun refresh(query: String = "") {
