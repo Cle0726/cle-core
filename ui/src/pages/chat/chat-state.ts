@@ -1155,6 +1155,34 @@ export function createPageState(
   return state;
 }
 
+// A tool snapshot can already paint the latest text. While the two streams
+// overlap, publish all text to state immediately, but ask Lit for at most one
+// extra bubble paint per frame. Never delay a terminal or the first reply.
+const replyFrames = new WeakMap<ChatPageHost, number>();
+
+function cancelReplyFrame(state: ChatPageHost) {
+  const frame = replyFrames.get(state);
+  if (frame !== undefined) {
+    replyFrames.delete(state);
+    cancelAnimationFrame(frame);
+  }
+}
+
+function scheduleMixedReply(state: ChatPageHost) {
+  if (replyFrames.has(state)) {
+    return;
+  }
+  const session = state.sessionKey;
+  const run = state.chatRunId;
+  const frame = requestAnimationFrame(() => {
+    replyFrames.delete(state);
+    if (session === state.sessionKey && run === state.chatRunId && state.chatStream) {
+      requestPageUpdate(state);
+    }
+  });
+  replyFrames.set(state, frame);
+}
+
 export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventFrame) {
   if (event.event === "chat") {
     const update = event.payload as ChatEventPayload | undefined;
@@ -1172,10 +1200,22 @@ export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventF
     // The gateway still owns session aliases and run-id matching. A background
     // delta or a repeated snapshot can leave the current pane untouched.
     if (
+      update?.state === "delta" &&
+      priorRun === state.chatRunId &&
+      priorStream &&
+      priorStream !== state.chatStream &&
+      state.chatStream &&
+      state.chatToolMessages?.length &&
+      typeof requestAnimationFrame === "function" &&
+      !globalThis.document?.hidden
+    ) {
+      scheduleMixedReply(state);
+    } else if (
       update?.state !== "delta" ||
       priorRun !== state.chatRunId ||
       priorStream !== state.chatStream
     ) {
+      cancelReplyFrame(state);
       requestPageUpdate(state);
     }
     return;
@@ -1276,6 +1316,9 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
   }
 
   readonly requestUpdate = () => {
+    if (this.stateValue) {
+      cancelReplyFrame(this.stateValue);
+    }
     this.composerPersistence.persistChangedState();
     this.captureRenderLifecycleChanges();
     this.host.requestUpdate();
@@ -1404,6 +1447,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
     }
     const state = this.stateValue;
     if (state) {
+      cancelReplyFrame(state);
       clearSessionWorkspaceTimers(state);
     }
     state?.realtimeTalkSession?.stop();

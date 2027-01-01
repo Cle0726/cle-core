@@ -21,6 +21,64 @@ afterEach(() => {
 });
 
 describe("gateway tool output batching", () => {
+  it("merges mixed bubble paints but keeps all deltas and never paints a departed session", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "current",
+      chatRunId: "run",
+      chatStream: "A",
+      chatToolMessages: [{ role: "toolResult" }],
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    const frames: FrameRequestCallback[] = [];
+    const delta = (deltaText: string) =>
+      handlePageGatewayEvent(state, {
+        type: "event",
+        event: "chat",
+        payload: { sessionKey: "current", runId: "run", state: "delta", deltaText },
+      });
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    try {
+      for (const part of ["B", "C", "D"]) {
+        delta(part);
+      }
+      expect(state.chatStream).toBe("ABCD");
+      expect(requestUpdate).not.toHaveBeenCalled();
+      expect(frames).toHaveLength(1);
+      frames.shift()!(1);
+      expect(requestUpdate).toHaveBeenCalledOnce();
+      delta("E");
+      state.sessionKey = "next";
+      frames.shift()!(2);
+      expect(requestUpdate).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not repaint twice for the raw assistant notification and the actual chat delta", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "current",
+      chatRunId: "run",
+      chatStream: "A",
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    handlePageGatewayEvent(state, {
+      type: "event",
+      event: "agent",
+      payload: { sessionKey: "current", runId: "run", stream: "assistant", data: { text: "AB" } },
+    });
+    expect(requestUpdate).not.toHaveBeenCalled();
+    handlePageGatewayEvent(state, {
+      type: "event",
+      event: "chat",
+      payload: { sessionKey: "current", runId: "run", state: "delta", deltaText: "B" },
+    });
+    expect(state.chatStream).toBe("AB");
+    expect(requestUpdate).toHaveBeenCalledOnce();
+  });
+
   it("does not repaint the foreground for another session's deltas or repeated snapshots", () => {
     const requestUpdate = vi.fn();
     const state = {

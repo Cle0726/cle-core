@@ -718,6 +718,11 @@ export function handleAgentEvent(
   }
 
   if (payload.stream !== "tool") {
+    // The chat event carries the actual text. The parallel raw assistant
+    // notification belongs to the status/process controllers, not this pane.
+    if (payload.stream === "assistant") {
+      return "skip-page-update";
+    }
     return;
   }
 
