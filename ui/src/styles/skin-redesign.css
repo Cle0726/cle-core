@@ -8,55 +8,6 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
   --r2-line: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-/* ── 输入框：聚焦时边沿有一圈慢慢流动的柔光；碧琪干活时流得快一点，当作加载提示 ── */
-@property --r2-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
-  .agent-chat__input::after {
-  content: "";
-  grid-row: 1;
-  grid-column: 1 / -1;
-  align-self: stretch;
-  position: relative;
-  z-index: 2;
-  border-radius: 20px;
-  padding: 1.5px;
-  background: conic-gradient(
-    from var(--r2-angle),
-    transparent 0 55%,
-    color-mix(in srgb, var(--accent) 55%, transparent) 70%,
-    #fff 76%,
-    color-mix(in srgb, var(--accent) 55%, transparent) 82%,
-    transparent 95%
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.5s ease;
-  animation: r2-spin 7s linear infinite;
-  /* 看不见的时候不转：这条动画改的是自定义属性，每一帧都要重算样式 */
-  animation-play-state: paused;
-}
-html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
-  .agent-chat__input:focus-within::after {
-  opacity: 0.55;
-  animation-play-state: running;
-}
-html:where(:not([data-laolao-mode="metre"]))[data-pinkie-running]:not(
-    [data-laolao-plain-composer]
-  ):not([data-r2-off])
-  .agent-chat__input::after {
-  opacity: 0.9;
-  animation-duration: 2.2s;
-  animation-play-state: running;
-}
 /* 发送那一下：输入盒轻轻一沉再弹回 */
 html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):not([data-r2-off])
   .agent-chat__input.is-sent::before {
@@ -640,11 +591,6 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
   display: none;
 }
 
-@keyframes r2-spin {
-  to {
-    --r2-angle: 360deg;
-  }
-}
 @keyframes r2-turn {
   to {
     transform: rotate(360deg);
@@ -682,12 +628,6 @@ html:where(:not([data-laolao-mode="metre"])):not([data-laolao-plain-composer]):n
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html:where(:not([data-laolao-mode="metre"])) .agent-chat__input::after {
-    animation: none;
   }
 }
 
@@ -902,11 +842,4 @@ html:where(:not([data-laolao-mode="metre"]))
 html:where(:not([data-laolao-mode="metre"])) body .chat-group.assistant .chat-text {
   min-width: 0;
   max-width: 100%;
-}
-
-/* A mask + animated conic gradient costs a full composer repaint on every
-   WebView2 refresh (up to 240 Hz). The small transform-only stop ring is independent. */
-html[data-pinkie-platform="windows"]:not([data-laolao-plain-composer]):not([data-r2-off])
-  .agent-chat__input::after {
-  animation: none;
 }
