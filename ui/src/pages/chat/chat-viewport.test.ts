@@ -391,6 +391,52 @@ describe("createChatViewport scroll anchors", () => {
 });
 
 describe("createChatViewport offscreen parking", () => {
+  it("measures an intersection batch before writing any offscreen styles", async () => {
+    const h = harness();
+    const a = h.row("a");
+    const b = h.row("b");
+    h.inner.append(a, b);
+    start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const read = b.getBoundingClientRect.bind(b);
+    const measuredAfterWrite: boolean[] = [];
+    b.getBoundingClientRect = () => {
+      if (!b.hasAttribute(OFFSCREEN_ATTR)) {
+        measuredAfterWrite.push(a.hasAttribute(OFFSCREEN_ATTR));
+      }
+      return read();
+    };
+    io.callback(
+      [a, b].map(
+        (target) => ({ target, isIntersecting: false }) as unknown as IntersectionObserverEntry,
+      ),
+      io as unknown as IntersectionObserver,
+    );
+    expect(measuredAfterWrite).toContain(false);
+    expect(measuredAfterWrite).not.toContain(true);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    expect(b.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+  });
+
+  it("keeps only the last intersection state per row in a delivery", async () => {
+    const h = harness();
+    const a = h.row("a");
+    h.inner.append(a);
+    start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const write = vi.spyOn(a, "setAttribute");
+    io.callback(
+      [false, true].map(
+        (isIntersecting) => ({ target: a, isIntersecting }) as unknown as IntersectionObserverEntry,
+      ),
+      io as unknown as IntersectionObserver,
+    );
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(write).not.toHaveBeenCalledWith(OFFSCREEN_ATTR, "");
+  });
+
   it.each(["button", "input", "row"])(
     "defers just the row with focus on the %s and rechecks it on exit",
     async (kind) => {

@@ -456,7 +456,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     el.style.removeProperty("contain-intrinsic-block-size");
   }
 
-  function park(c: Controller, el: HTMLElement): void {
+  function measureForParking(el: HTMLElement): number | undefined {
     if (
       el.hasAttribute(OFFSCREEN_ATTR) ||
       el.querySelector('.streaming, .pinkie-process[data-live="1"]')
@@ -474,9 +474,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       (Number.parseFloat(css.paddingBottom) || 0) -
       (Number.parseFloat(css.borderTopWidth) || 0) -
       (Number.parseFloat(css.borderBottomWidth) || 0);
-    el.style.setProperty("contain-intrinsic-block-size", `${Math.max(0, content)}px`);
-    el.setAttribute(OFFSCREEN_ATTR, "");
-    c.parked.add(el);
+    return Math.max(0, content);
   }
 
   const STREAM_MEASURE_MS = 250;
@@ -528,10 +526,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         hi = mid;
       }
     }
-    for (let i = lo; i < kids.length; i += 1) {
-      if (kids[i].getBoundingClientRect().top > box.bottom + OFFSCREEN_BUFFER_PX) {
-        break;
-      }
+    let end = lo;
+    while (
+      end < kids.length &&
+      kids[end].getBoundingClientRect().top <= box.bottom + OFFSCREEN_BUFFER_PX
+    ) {
+      end += 1;
+    }
+    for (let i = lo; i < end; i += 1) {
       wake(kids[i], c);
     }
   }
@@ -753,9 +755,17 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         if (!valid(c)) {
           return;
         }
-        const snapshot = captureController(c);
+        // Opening a long thread can deliver a whole screen of rows at once.
+        // Only the final state per row matters. Read *all* geometry before
+        // toggling containment so the next measurement cannot force a reflow.
+        const latest = new Map<HTMLElement, boolean>();
         for (const entry of entries) {
-          const target = entry.target as HTMLElement;
+          latest.set(entry.target as HTMLElement, entry.isIntersecting);
+        }
+        const snapshot = captureController(c);
+        const waking: HTMLElement[] = [];
+        const parking: [HTMLElement, number][] = [];
+        for (const [target, visible] of latest) {
           if (target.parentElement !== inner || !target.classList.contains("chat-group")) {
             // The queued result predates removal/replacement. Never park this
             // stale target; release its observation on the same render frame.
@@ -763,14 +773,25 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
             continue;
           }
           deferred.delete(target);
-          if (entry.isIntersecting || target.contains(target.ownerDocument.activeElement)) {
-            if (!entry.isIntersecting) {
+          if (visible || target.contains(target.ownerDocument.activeElement)) {
+            if (!visible) {
               deferred.add(target);
             }
-            wake(target, c);
+            waking.push(target);
           } else {
-            park(c, target);
+            const height = measureForParking(target);
+            if (height !== undefined) {
+              parking.push([target, height]);
+            }
           }
+        }
+        for (const target of waking) {
+          wake(target, c);
+        }
+        for (const [target, height] of parking) {
+          target.style.setProperty("contain-intrinsic-block-size", `${height}px`);
+          target.setAttribute(OFFSCREEN_ATTR, "");
+          c.parked.add(target);
         }
         restoreNow(snapshot);
         if (!c.pendingSnapshot) {
