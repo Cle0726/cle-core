@@ -513,6 +513,7 @@ private struct QuestionSheet: View {
                         ForEach(Array(self.question.text.split(separator: "\n").enumerated()), id: \.offset) { _, line in
                             Text(line).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
                                 .background(Glass.cell, in: .rect(cornerRadius: Glass.Radius.cell, style: .continuous))
+                                .accessibilityIdentifier("question-review-row")
                         }
                     }
                 }
