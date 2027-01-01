@@ -733,13 +733,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         // Folding a command can clamp scrollTop upwards while the next
         // paragraph already pushes the bottom back down. A wheel, pointer,
         // touch or scroll key clears the programmatic flag before this event.
+        // Like captureController, use the pane's live lock when available.
+        // readerLocked is a fallback and can outlive a return to the bottom.
         const mixedClamp =
           state?.chatIsProgrammaticScroll &&
           state.chatRunId &&
           state.chatToolMessages?.length &&
           state.chatUserNearBottom &&
           !state.chatFollowLocked &&
-          !c.readerLocked &&
           thread.scrollTop < (state.chatLastScrollTop ?? 0);
         if (pending || nativeTarget || mixedClamp) {
           programmaticPosition(c, thread.scrollTop);

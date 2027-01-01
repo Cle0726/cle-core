@@ -359,6 +359,21 @@ describe("createChatViewport scroll anchors", () => {
     h.thread.dispatchEvent(new Event("scroll"));
     expect(state.chatLastScrollTop).toBe(170);
     expect(state.chatIsProgrammaticScroll).toBe(false);
+    // The reader returns to the bottom and native auto-follow resumes.
+    // An earlier wheel event must not disable clamp handling for this pane.
+    h.thread.scrollTop = 400;
+    h.thread.dispatchEvent(new Event("scroll"));
+    state.chatIsProgrammaticScroll = true;
+    state.chatLastScrollTop = 400;
+    state.chatProgrammaticScrollTarget = 700;
+    h.thread.scrollTop = 250;
+    h.thread.dispatchEvent(new Event("scroll"));
+    expect(state.chatLastScrollTop).toBe(250);
+    expect(state.chatProgrammaticScrollTarget).toBe(550);
+    state.chatFollowLocked = true;
+    h.thread.scrollTop = 180;
+    h.thread.dispatchEvent(new Event("scroll"));
+    expect(state.chatLastScrollTop).toBe(250);
   });
 
   it("does not follow when the native follow lock is set", async () => {
