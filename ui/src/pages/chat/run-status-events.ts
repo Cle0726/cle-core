@@ -63,6 +63,16 @@ export function createRunStatusEventHandler({
     const data = object(payload.data);
     if (frame.event === "agent" || frame.event === "session.tool") {
       value.live.lastEventAt = now;
+      // Progress still proves the command is alive. Its output is painted by
+      // the tool snapshot owner; the status itself did not change.
+      if (
+        value.live.active &&
+        payload.stream === "tool" &&
+        data.phase === "update" &&
+        (data.name || data.toolName) !== "plan_update"
+      ) {
+        return;
+      }
       if (payload.stream === "lifecycle") {
         if (data.phase === "start") {
           begin(value, payload.runId, now);
@@ -171,6 +181,9 @@ export function createRunStatusEventHandler({
         value.live.state = "working";
       }
     } else if (frame.event === "chat") {
+      if (payload.state === "delta") {
+        return;
+      }
       if (payload.state === "final") {
         end(value, "done", now);
       } else if (payload.state === "error") {
@@ -179,7 +192,10 @@ export function createRunStatusEventHandler({
         end(value, "stopped", now);
       }
     }
-    onChange();
+    // Keep background run state, but only the selected status is on screen.
+    if (eventKey === normalizeRunStatusSessionKey(getKey())) {
+      onChange();
+    }
   }
   return event;
 }

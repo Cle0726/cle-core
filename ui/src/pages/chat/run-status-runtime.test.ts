@@ -2,6 +2,32 @@ import { describe, expect, it, vi } from "vitest";
 import { createRunStatusRuntime } from "./run-status-runtime.ts";
 
 describe("run status runtime", () => {
+  it("keeps live status across tool bursts without a pane repaint per output fragment", async () => {
+    const onChange = vi.fn();
+    const runtime = createRunStatusRuntime({ request: async () => null, onChange });
+    const sessionKey = "agent:main:one";
+    await runtime.selectSession(sessionKey);
+    onChange.mockClear();
+    const tool = (phase: string, key = sessionKey) =>
+      runtime.event({
+        event: "agent",
+        payload: { sessionKey: key, stream: "tool", runId: "r", data: { name: "exec", phase } },
+      });
+    tool("start");
+    expect(onChange).toHaveBeenCalledOnce();
+    onChange.mockClear();
+    for (let i = 0; i < 50; i++) {
+      tool("update");
+    }
+    tool("start", "agent:main:two");
+    runtime.event({ event: "chat", payload: { sessionKey, state: "delta" } });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(runtime.backstage().status?.active).toBe(true);
+    tool("result");
+    expect(onChange).toHaveBeenCalledOnce();
+    runtime.dispose();
+  });
+
   it("uses gateway status and plan to describe the selected session", async () => {
     const request = vi.fn(async (method: string) =>
       method === "pinkie.run.status"
