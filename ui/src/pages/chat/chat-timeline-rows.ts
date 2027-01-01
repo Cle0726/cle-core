@@ -208,6 +208,11 @@ export function attachToolResults(
       ...(typeof output.isError === "boolean" ? { isError: output.isError } : {}),
     });
   }
+  // Live snapshots already contain their result. Preserve identity unless
+  // this pass actually paired a separate history result with the call.
+  if (Array.isArray(message.content) && content.length === message.content.length) {
+    return entry;
+  }
   return { ...entry, message: { ...message, content } };
 }
 

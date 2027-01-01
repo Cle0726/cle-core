@@ -746,13 +746,21 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         // touch or scroll key clears the programmatic flag before this event.
         // Like captureController, use the pane's live lock when available.
         // readerLocked is a fallback and can outlive a return to the bottom.
+        // WebView2 may deliver the fold after the one-frame guard expires.
+        // Only extend it from the previous exact follow target without input.
         const mixedClamp =
-          state?.chatIsProgrammaticScroll &&
-          state.chatRunId &&
+          state?.chatRunId &&
           state.chatToolMessages?.length &&
           state.chatUserNearBottom &&
           !state.chatFollowLocked &&
-          thread.scrollTop < (state.chatLastScrollTop ?? 0);
+          thread.scrollTop < (state.chatLastScrollTop ?? 0) &&
+          (state.chatIsProgrammaticScroll ||
+            (!c.readerLocked &&
+              Math.abs(
+                (state.chatLastScrollTop ?? 0) +
+                  thread.clientHeight -
+                  (state.chatProgrammaticScrollTarget ?? 0),
+              ) < 1));
         if (pending || nativeTarget || mixedClamp) {
           programmaticPosition(c, thread.scrollTop);
           c.lastTop = thread.scrollTop;

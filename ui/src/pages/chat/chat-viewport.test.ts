@@ -337,44 +337,47 @@ describe("createChatViewport scroll anchors", () => {
     expect(h.thread.scrollTop).toBe(450);
   });
 
-  it("distinguishes an upward clamp during a tool fold from a reader scrolling up", () => {
-    const state = {
-      chatUserNearBottom: true,
-      chatRunId: "live",
-      chatToolMessages: [{}],
-      chatIsProgrammaticScroll: true,
-      chatLastScrollTop: 300,
-      chatProgrammaticScrollTarget: 600,
-    };
-    const h = harness(state);
-    h.addRows(["a", "b", "c", "d", "e", "f", "g"]);
-    h.thread.scrollTop = 300;
-    start(h).sync(h.pane);
-    h.thread.scrollTop = 170;
-    h.thread.dispatchEvent(new Event("scroll"));
-    expect(state.chatLastScrollTop).toBe(170);
-    expect(state.chatProgrammaticScrollTarget).toBe(470);
-    h.thread.dispatchEvent(new Event("wheel"));
-    h.thread.scrollTop = 120;
-    h.thread.dispatchEvent(new Event("scroll"));
-    expect(state.chatLastScrollTop).toBe(170);
-    expect(state.chatIsProgrammaticScroll).toBe(false);
-    // The reader returns to the bottom and native auto-follow resumes.
-    // An earlier wheel event must not disable clamp handling for this pane.
-    h.thread.scrollTop = 400;
-    h.thread.dispatchEvent(new Event("scroll"));
-    state.chatIsProgrammaticScroll = true;
-    state.chatLastScrollTop = 400;
-    state.chatProgrammaticScrollTarget = 700;
-    h.thread.scrollTop = 250;
-    h.thread.dispatchEvent(new Event("scroll"));
-    expect(state.chatLastScrollTop).toBe(250);
-    expect(state.chatProgrammaticScrollTarget).toBe(550);
-    state.chatFollowLocked = true;
-    h.thread.scrollTop = 180;
-    h.thread.dispatchEvent(new Event("scroll"));
-    expect(state.chatLastScrollTop).toBe(250);
-  });
+  it.each([true, false])(
+    "distinguishes a tool fold from reader input (guard active: %s)",
+    (active) => {
+      const state = {
+        chatUserNearBottom: true,
+        chatRunId: "live",
+        chatToolMessages: [{}],
+        chatIsProgrammaticScroll: active,
+        chatLastScrollTop: 300,
+        chatProgrammaticScrollTarget: 600,
+      };
+      const h = harness(state);
+      h.addRows(["a", "b", "c", "d", "e", "f", "g"]);
+      h.thread.scrollTop = 300;
+      start(h).sync(h.pane);
+      h.thread.scrollTop = 170;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(170);
+      expect(state.chatProgrammaticScrollTarget).toBe(470);
+      h.thread.dispatchEvent(new Event("wheel"));
+      h.thread.scrollTop = 120;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(170);
+      expect(state.chatIsProgrammaticScroll).toBe(false);
+      // The reader returns to the bottom and native auto-follow resumes.
+      // An earlier wheel event must not disable clamp handling for this pane.
+      h.thread.scrollTop = 400;
+      h.thread.dispatchEvent(new Event("scroll"));
+      state.chatIsProgrammaticScroll = true;
+      state.chatLastScrollTop = 400;
+      state.chatProgrammaticScrollTarget = 700;
+      h.thread.scrollTop = 250;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(250);
+      expect(state.chatProgrammaticScrollTarget).toBe(550);
+      state.chatFollowLocked = true;
+      h.thread.scrollTop = 180;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(250);
+    },
+  );
 
   it("protects the desktop wheel lock only until the next reader intent", () => {
     const state: ChatViewportScrollState = {

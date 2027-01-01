@@ -10,6 +10,7 @@ import {
   handleMarkdownCodeBlockCopy,
   markdownFileLinkFromEvent,
 } from "../../../components/markdown.ts";
+import { i18n } from "../../../i18n/index.ts";
 import "../../../components/tooltip.ts";
 import { CHAT_HISTORY_RENDER_LIMIT } from "../../../lib/chat/chat-types.ts";
 import type {
@@ -801,6 +802,33 @@ function deferCoveredStream(state: ChatThreadState, props: ChatThreadProps): boo
   return true;
 }
 
+// Lit owns the cache per keyed DOM part. Stream-run text is rendered
+// separately; neither a new delta nor a ticking process invalidates history.
+function messageRowInputs(
+  group: TimelineItem,
+  context: unknown[],
+  latest: string,
+  preceding: Map<unknown, string>,
+) {
+  const entries = group.messages ?? [];
+  const inputs = [
+    ...context,
+    group.key,
+    group.role,
+    group.senderLabel,
+    group.timestamp,
+    group.isTimelineStep,
+    group.isStreaming,
+    group.turnSucceeded,
+    group.key === latest,
+    preceding.get(entries[0]?.message),
+  ];
+  for (const entry of entries) {
+    inputs.push(entry.key, entry.duplicateCount, group.narrationText ?? entry.message);
+  }
+  return inputs;
+}
+
 export function renderChatThread(input: ChatThreadProps) {
   // Native boxed reasoning stays off (the process card streams thinking), and
   // new tool bodies start folded; later manual clicks still toggle them.
@@ -877,6 +905,38 @@ export function renderChatThread(input: ChatThreadProps) {
     activeSession?.contextTokens ?? props.sessions?.defaults?.contextTokens ?? null;
   // K6-7c: derive the deep-think tier badge straight from the live session row.
   const threadDeepThinkTier = sessionDeepThinkTier(activeSession);
+  // The process shell and its clock change independently from its rows.
+  // Use the same presentation inputs for both the outer and row guards.
+  const rowContext = [
+    i18n.getLocale(),
+    props.onOpenSidebar,
+    props.onRequestUpdate,
+    stableBooleanMapSignature(expandedToolCards),
+    getAssistantAttachmentAvailabilityRenderVersion(),
+    props.sessionKey,
+    props.isPaneBusy,
+    props.messageActionsVersion,
+    ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
+    props.checkpointVersion,
+    props.messageActionModels,
+    editingMessageSignature(props.sessionKey),
+    props.fullMessageAgentId,
+    showReasoning,
+    props.showToolCalls,
+    Boolean(props.autoExpandToolCalls),
+    props.assistantName,
+    assistantIdentity.avatar,
+    props.userName,
+    props.userAvatar,
+    props.basePath,
+    (props.localMediaPreviewRoots ?? []).join("\u0000"),
+    props.assistantAttachmentAuthToken,
+    props.canvasPluginSurfaceUrl,
+    props.embedSandboxMode ?? "scripts",
+    props.allowExternalEmbedUrls ?? false,
+    threadContextWindow,
+    threadDeepThinkTier,
+  ];
   const handleChatThreadScroll = (event: Event) => {
     maybeExpandChatHistoryRenderWindow(state, event, requestUpdate);
     props.onChatScroll?.(event);
@@ -892,7 +952,7 @@ export function renderChatThread(input: ChatThreadProps) {
         // On Windows a ref runs on every delta. Read geometry once the stream
         // settles; appending text cannot require more history to fill the view.
         if (
-          props.stream &&
+          (props.stream || (props.toolMessages.length && props.streamSegments.length)) &&
           threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows"
         ) {
           // A cached prompt can schedule this just before its live text returns.
@@ -929,33 +989,9 @@ export function renderChatThread(input: ChatThreadProps) {
           [
             chatItems,
             deletedChatItemsSignature(deleted, chatItems),
-            stableBooleanMapSignature(expandedToolCards),
-            getAssistantAttachmentAvailabilityRenderVersion(),
-            props.sessionKey,
-            props.isPaneBusy,
-            props.messageActionsVersion,
-            ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
+            ...rowContext,
             props.processCardRenderVersion,
             pinkieTimelineViewVersion(),
-            props.checkpointVersion,
-            props.messageActionModels,
-            editingMessageSignature(props.sessionKey),
-            props.fullMessageAgentId,
-            showReasoning,
-            props.showToolCalls,
-            Boolean(props.autoExpandToolCalls),
-            props.assistantName,
-            assistantIdentity.avatar,
-            props.userName,
-            props.userAvatar,
-            props.basePath,
-            (props.localMediaPreviewRoots ?? []).join("\u0000"),
-            props.assistantAttachmentAuthToken,
-            props.canvasPluginSurfaceUrl,
-            props.embedSandboxMode ?? "scripts",
-            props.allowExternalEmbedUrls ?? false,
-            threadContextWindow,
-            threadDeepThinkTier,
             anchorKey,
             anchorKey ? panel : null,
             anchorKey ? props.sideBySidePanelHandlers : null,
@@ -1001,12 +1037,35 @@ export function renderChatThread(input: ChatThreadProps) {
                   `;
                 }
                 if (item.kind === "stream-run") {
-                  return renderStreamGroup(item.parts, {
-                    onOpenSidebar: props.onOpenSidebar,
-                    assistant: assistantIdentity,
-                    basePath: props.basePath,
-                    authToken: props.assistantAttachmentAuthToken ?? null,
-                  });
+                  const renderReply = () =>
+                    renderStreamGroup(item.parts, {
+                      onOpenSidebar: props.onOpenSidebar,
+                      assistant: assistantIdentity,
+                      basePath: props.basePath,
+                      authToken: props.assistantAttachmentAuthToken ?? null,
+                    });
+                  // A tool-only update must not reparse the live answer.
+                  // As in renderStreamingText, allow async math to finish.
+                  const inputs: unknown[] = [
+                    props.sessionKey,
+                    i18n.getLocale(),
+                    props.onOpenSidebar,
+                    assistantIdentity.name,
+                    assistantIdentity.avatar,
+                    props.basePath,
+                    props.assistantAttachmentAuthToken,
+                    getAssistantAttachmentAvailabilityRenderVersion(),
+                  ];
+                  for (const part of item.parts) {
+                    inputs.push(part.kind, part.key);
+                    if (part.kind === "stream") {
+                      if (/\$|\\[([]/.test(part.text)) {
+                        return renderReply();
+                      }
+                      inputs.push(part.text, part.startedAt, part.isStreaming);
+                    }
+                  }
+                  return guard(inputs, renderReply);
                 }
                 if (item.kind === "group") {
                   if (deleted.has(item.key)) {
@@ -1016,54 +1075,62 @@ export function renderChatThread(input: ChatThreadProps) {
                     item as unknown as TimelineItem,
                     props.sessionKey,
                     (group) =>
-                      renderTimelineMessageGroup(group as unknown as MessageGroup, {
-                        onOpenSidebar: props.onOpenSidebar,
-                        sessionKey: props.sessionKey,
-                        agentId: props.fullMessageAgentId,
-                        showReasoning,
-                        showToolCalls: props.showToolCalls,
-                        autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
-                        latestToolActivityKey,
-                        isToolMessageExpanded: (messageId: string) =>
-                          expandedToolCards.get(messageId),
-                        onToggleToolMessageExpanded: (messageId: string, expanded?: boolean) => {
-                          expandedToolCards.set(
-                            messageId,
-                            !(expanded ?? expandedToolCards.get(messageId) ?? false),
-                          );
-                          requestUpdate();
-                        },
-                        isToolExpanded: (toolCardId: string) =>
-                          expandedToolCards.get(toolCardId) ?? false,
-                        onToggleToolExpanded: toggleToolCardExpanded,
-                        onRequestUpdate: requestUpdate,
-                        onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
-                        assistantName: props.assistantName,
-                        assistantAvatar: assistantIdentity.avatar,
-                        userName: props.userName ?? null,
-                        userAvatar: props.userAvatar ?? null,
-                        basePath: props.basePath,
-                        localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
-                        assistantAttachmentAuthToken: props.assistantAttachmentAuthToken ?? null,
-                        canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
-                        embedSandboxMode: props.embedSandboxMode ?? "scripts",
-                        allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
-                        contextWindow: threadContextWindow,
-                        deepThinkTier: threadDeepThinkTier,
-                        onDelete: () => {
-                          deleted.delete(item.key);
-                          requestUpdate();
-                        },
-                        isPaneBusy: props.isPaneBusy,
-                        onEditMessage: props.onEditMessage,
-                        messageActions: props.messageActions,
-                        messageActionModels: props.messageActionModels,
-                        checkpoint: props.checkpoint,
-                        precedingUserEntryId:
-                          precedingUsers.get(
-                            (group as unknown as MessageGroup).messages[0]?.message,
-                          ) ?? "",
-                      }),
+                      guard(
+                        messageRowInputs(group, rowContext, latestToolActivityKey, precedingUsers),
+                        () =>
+                          renderTimelineMessageGroup(group as unknown as MessageGroup, {
+                            onOpenSidebar: props.onOpenSidebar,
+                            sessionKey: props.sessionKey,
+                            agentId: props.fullMessageAgentId,
+                            showReasoning,
+                            showToolCalls: props.showToolCalls,
+                            autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
+                            latestToolActivityKey,
+                            isToolMessageExpanded: (messageId: string) =>
+                              expandedToolCards.get(messageId),
+                            onToggleToolMessageExpanded: (
+                              messageId: string,
+                              expanded?: boolean,
+                            ) => {
+                              expandedToolCards.set(
+                                messageId,
+                                !(expanded ?? expandedToolCards.get(messageId) ?? false),
+                              );
+                              requestUpdate();
+                            },
+                            isToolExpanded: (toolCardId: string) =>
+                              expandedToolCards.get(toolCardId) ?? false,
+                            onToggleToolExpanded: toggleToolCardExpanded,
+                            onRequestUpdate: requestUpdate,
+                            onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
+                            assistantName: props.assistantName,
+                            assistantAvatar: assistantIdentity.avatar,
+                            userName: props.userName ?? null,
+                            userAvatar: props.userAvatar ?? null,
+                            basePath: props.basePath,
+                            localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
+                            assistantAttachmentAuthToken:
+                              props.assistantAttachmentAuthToken ?? null,
+                            canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
+                            embedSandboxMode: props.embedSandboxMode ?? "scripts",
+                            allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
+                            contextWindow: threadContextWindow,
+                            deepThinkTier: threadDeepThinkTier,
+                            onDelete: () => {
+                              deleted.delete(item.key);
+                              requestUpdate();
+                            },
+                            isPaneBusy: props.isPaneBusy,
+                            onEditMessage: props.onEditMessage,
+                            messageActions: props.messageActions,
+                            messageActionModels: props.messageActionModels,
+                            checkpoint: props.checkpoint,
+                            precedingUserEntryId:
+                              precedingUsers.get(
+                                (group as unknown as MessageGroup).messages[0]?.message,
+                              ) ?? "",
+                          }),
+                      ),
                     props.getProcessSnapshot,
                   );
                   // Keep the row's Lit part stable as an anchor appears or disappears.
