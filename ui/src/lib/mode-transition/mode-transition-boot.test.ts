@@ -573,6 +573,7 @@ describe("legacy switcher playback contract", () => {
       const expected = Number(bar.getAttribute("aria-valuenow"));
       expect(expected).toBeGreaterThan(30);
       expect(expected).toBeLessThanOrEqual(72);
+      expect(computed.mock.calls.some(([el]) => el === fill)).toBe(false);
       void play.finish();
       expect(tracks).toHaveLength(10);
       const scale = Number(String(tracks[5]![0]!.transform).slice(7, -1));
@@ -585,7 +586,6 @@ describe("legacy switcher playback contract", () => {
       expect(messages.map((node) => node.textContent)).toEqual(["来聊聊吧", "来聊聊吧"]);
       expect(bar.getAttribute("aria-valuenow")).toBe("100");
       expect(flush).not.toHaveBeenCalled();
-      expect(computed.mock.calls.some(([el]) => el === fill)).toBe(false);
     } finally {
       play.abort();
     }

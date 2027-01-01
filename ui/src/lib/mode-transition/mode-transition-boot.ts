@@ -614,6 +614,21 @@ export function installModeTransitionFx(
       return w > 0 ? (h + (w - h) * clamp(p)) / w : clamp(p);
     };
     let sampleProgress = () => compositorProgress;
+    const valueFromTransform = (element: HTMLElement, fallback: number) => {
+      let transform = "";
+      try {
+        transform = win.getComputedStyle(element).transform;
+      } catch {
+        // Detached element: fall back to the sampled progress.
+      }
+      const match = /^matrix(?:3d)?\(([^)]+)\)/.exec(transform);
+      const scale = Number(match?.[1]?.split(",")[0] ?? Number.NaN);
+      if (!Number.isFinite(scale)) {
+        return fallback;
+      }
+      const min = progressBox.w > 0 ? progressBox.h / progressBox.w : 0.08;
+      return clamp((scale - min) / (1 - min));
+    };
     const frameAt = (offset: number, p: number): ProgressFrame => {
       const scale = fillScale(p);
       const filled = progressBox.h + (progressBox.w - progressBox.h) * p;
@@ -722,7 +737,8 @@ export function installModeTransitionFx(
       if (progressAnimations.length === 0) {
         return;
       }
-      const start = readyProgress;
+      const start = valueFromTransform(ui.fill, readyProgress);
+      readyProgress = start;
       for (const animation of progressAnimations) {
         animation.cancel();
       }
