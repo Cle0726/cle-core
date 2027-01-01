@@ -221,7 +221,7 @@ internal fun SignInScreen(app: NodeApp) {
                     Spacer(Modifier.width(8.dp))
                     TextLink(if (wait > 0) "$wait 秒" else "重发", enabled = wait == 0 && !action.busy) { sendCode() }
                   }
-                  FieldRow("名字", nickname, { nickname = it.take(20) }, null, KeyboardOptions(imeAction = ImeAction.Next), hint = "选填")
+                  FieldRow("名字", nickname, { nickname = it.take(40) }, null, KeyboardOptions(imeAction = ImeAction.Next), hint = "选填")
                   FieldRow(
                     "密码",
                     newPassword,

@@ -109,10 +109,53 @@ func formatTokenUsage(_ usage: PhoneUsage) -> String? {
 
 struct DesktopProfile: Codable, Equatable, Sendable {
     var displayName: String
+    var callName: String
+    var bio: String
     var avatar: String
+    var accent: String
     var style: String
     let revision: String
+    var updatedAt: Int64?
     var latestUsage: PhoneUsage?
+
+    init(
+        displayName: String,
+        callName: String = "",
+        bio: String = "",
+        avatar: String,
+        accent: String = "rose",
+        style: String,
+        revision: String,
+        updatedAt: Int64? = nil,
+        latestUsage: PhoneUsage? = nil
+    ) {
+        self.displayName = displayName
+        self.callName = callName
+        self.bio = bio
+        self.avatar = avatar
+        self.accent = accent
+        self.style = style
+        self.revision = revision
+        self.updatedAt = updatedAt
+        self.latestUsage = latestUsage
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case displayName, callName, bio, avatar, accent, style, revision, updatedAt, latestUsage
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.displayName = try fields.decode(String.self, forKey: .displayName)
+        self.callName = try fields.decodeIfPresent(String.self, forKey: .callName) ?? ""
+        self.bio = try fields.decodeIfPresent(String.self, forKey: .bio) ?? ""
+        self.avatar = try fields.decodeIfPresent(String.self, forKey: .avatar) ?? ""
+        self.accent = try fields.decodeIfPresent(String.self, forKey: .accent) ?? "rose"
+        self.style = try fields.decodeIfPresent(String.self, forKey: .style) ?? "auto"
+        self.revision = try fields.decode(String.self, forKey: .revision)
+        self.updatedAt = try fields.decodeIfPresent(Int64.self, forKey: .updatedAt)
+        self.latestUsage = try fields.decodeIfPresent(PhoneUsage.self, forKey: .latestUsage)
+    }
 }
 
 enum MemoryLoadState: Equatable, Sendable {
@@ -170,6 +213,77 @@ final class PinkieMemory {
         self.profile = try JSONDecoder().decode(DesktopProfile.self, from: data)
     }
 
+    /// Cloud-backed account profile sync that works even when no computer is connected, while keeping
+    /// a connected computer (and its usage telemetry) in sync best-effort.
+    func syncCloudProfile(
+        _ changes: DesktopProfile? = nil,
+        connected: Bool,
+        fetchCloud: @MainActor () async throws -> DesktopProfile,
+        saveCloud: @MainActor (DesktopProfile) async throws -> DesktopProfile
+    ) async throws {
+        self.profileEpoch += 1
+        let ticket = self.profileEpoch
+        let previousUsage = connected ? self.profile?.latestUsage : nil
+        var result: DesktopProfile
+        if let changes {
+            if let current = self.profile, !current.revision.isEmpty, changes.revision != current.revision {
+                throw PinkieProblem(text: "资料已在其他设备上更新，请刷新后再保存。")
+            }
+            var clean = changes
+            clean.latestUsage = nil
+            result = try await saveCloud(clean)
+            if connected {
+                var push = result
+                push.latestUsage = nil
+                struct ForceSave: Encodable {
+                    var displayName: String
+                    var callName: String
+                    var bio: String
+                    var avatar: String
+                    var accent: String
+                    var style: String
+                    var revision: String
+                    var force: Bool
+                }
+                if let encoded = try? JSONEncoder().encode(ForceSave(
+                    displayName: push.displayName,
+                    callName: push.callName,
+                    bio: push.bio,
+                    avatar: push.avatar,
+                    accent: push.accent,
+                    style: push.style,
+                    revision: push.revision,
+                    force: true
+                )) {
+                    let params = String(decoding: encoded, as: UTF8.self)
+                    _ = try? await self.request("pinkie.official.profile.save", params, 15)
+                }
+            }
+            result.latestUsage = previousUsage
+        } else {
+            let cloud = try? await fetchCloud()
+            let desktop: DesktopProfile? = connected
+                ? (try? await self.request("pinkie.official.profile", "{}", 15))
+                    .flatMap { try? JSONDecoder().decode(DesktopProfile.self, from: $0) }
+                : nil
+            if let cloud {
+                result = cloud
+                if let desktop {
+                    if (desktop.updatedAt ?? 0) > (cloud.updatedAt ?? 0) {
+                        result = desktop
+                    }
+                    result.latestUsage = desktop.latestUsage
+                }
+            } else if let desktop {
+                result = desktop
+            } else {
+                result = try await fetchCloud()
+            }
+        }
+        guard ticket == self.profileEpoch, !Task.isCancelled else { throw CancellationError() }
+        self.profile = result
+    }
+
     func checkRouting() async {
         struct Summary: Decodable {
             let routing: String?
@@ -191,16 +305,22 @@ final class PinkieMemory {
         }
     }
 
-    func clear() {
+    /// Clears computer-scoped data when the desktop link drops, preserving the account's cloud profile.
+    func clearComputer() {
         self.generation += 1
-        self.profileEpoch += 1
-        self.profile = nil
+        self.profile?.latestUsage = nil
         self.liteReady = false
         self.routing = .idle
         self.epoch += 1
         self.records = []
         self.playbooks = []
         self.loadState = .idle
+    }
+
+    func clear() {
+        self.clearComputer()
+        self.profileEpoch += 1
+        self.profile = nil
     }
 
     func refresh(query: String = "") async throws {

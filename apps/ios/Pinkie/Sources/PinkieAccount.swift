@@ -312,6 +312,34 @@ struct PinkieAccountAPI: Sendable {
         try await self.read(PinkieMembership.self, "/pinkie/v1/membership", headers: Self.headers(session))
     }
 
+    func profile(_ session: PinkieSession) async throws -> DesktopProfile {
+        try await self.read(DesktopProfile.self, "/pinkie/v1/profile", headers: Self.headers(session))
+    }
+
+    func saveProfile(_ session: PinkieSession, _ profile: DesktopProfile, force: Bool = false) async throws -> DesktopProfile {
+        struct Payload: Encodable {
+            var displayName: String
+            var callName: String
+            var bio: String
+            var avatar: String
+            var accent: String
+            var style: String
+            var revision: String?
+            var force: Bool?
+        }
+        let body = try JSONEncoder().encode(Payload(
+            displayName: profile.displayName,
+            callName: profile.callName,
+            bio: profile.bio,
+            avatar: profile.avatar,
+            accent: profile.accent,
+            style: profile.style,
+            revision: profile.revision.isEmpty ? nil : profile.revision,
+            force: force ? true : nil))
+        let (status, data) = try await self.callData("/pinkie/v1/profile", method: "PUT", headers: Self.headers(session), rawBody: body, timeout: 35)
+        return try self.decode(DesktopProfile.self, status: status, data: data)
+    }
+
     private func giftRequest<T: Decodable>(_ session: PinkieSession, id: String, route: String, body: [String: String]) async throws -> T {
         guard id.range(of: "^[a-zA-Z0-9_-]{1,80}$", options: .regularExpression) != nil else {
             throw PinkieProblem(text: "重置卡编号无效。")
@@ -678,17 +706,22 @@ struct PinkieAccountAPI: Sendable {
     }
 
     private func call(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], body: [String: String]? = nil, timeout: TimeInterval = 35) async throws -> (Int, Data) {
+        let encoded = try body.map { try JSONEncoder().encode($0) }
+        return try await self.callData(path, method: method, query: query, headers: headers, rawBody: encoded, timeout: timeout)
+    }
+
+    private func callData(_ path: String, method: String? = nil, query: [URLQueryItem] = [], headers: [String: String] = [:], rawBody: Data? = nil, timeout: TimeInterval = 35) async throws -> (Int, Data) {
         var parts = URLComponents(url: self.base, resolvingAgainstBaseURL: false)!
         parts.path = path
         if !query.isEmpty { parts.queryItems = query }
-        let httpMethod = method ?? (body == nil ? "GET" : "POST")
+        let httpMethod = method ?? (rawBody == nil ? "GET" : "POST")
         var request = URLRequest(url: parts.url!, timeoutInterval: timeout)
         request.httpMethod = httpMethod
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        if let body {
+        if let rawBody {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = rawBody
         }
         let maxTries = httpMethod == "GET" ? 2 : 1
         var attempt = 0

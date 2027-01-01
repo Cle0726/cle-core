@@ -172,7 +172,7 @@ struct SignInView: View {
                 .submitLabel(.next)
                 .onSubmit { self.typing = .newPassword }
                 .onChange(of: self.nickname) { _, typed in
-                    if typed.count > 20 { self.nickname = String(typed.prefix(20)) }
+                    if typed.count > 40 { self.nickname = String(typed.prefix(40)) }
                 }
         }
         self.row("密码", .newPassword) {

@@ -177,7 +177,11 @@ class LetterPagesTest {
     val original = DesktopProfile("A", "", "auto", "rev")
     assertFalse(canSaveProfile(original, original))
     assertFalse(canSaveProfile(original.copy(displayName = " "), original))
+    assertFalse(canSaveProfile(original.copy(displayName = "字".repeat(41)), original))
+    assertFalse(canSaveProfile(original.copy(callName = "称".repeat(25)), original))
+    assertFalse(canSaveProfile(original.copy(bio = "简".repeat(121)), original))
     assertTrue(canSaveProfile(original.copy(style = "short"), original))
+    assertTrue(canSaveProfile(original.copy(callName = "小琪", accent = "#2f4bb0"), original))
   }
 
   @Test

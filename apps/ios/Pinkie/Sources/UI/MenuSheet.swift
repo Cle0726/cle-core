@@ -61,23 +61,23 @@ struct MenuSheet: View {
             try? await self.model.cards.refreshTrust()
             if !Task.isCancelled { self.readDevice = host }
         }
-        .task(id: self.host) {
-            if self.host != nil { try? await self.model.memory.syncProfile() }
+        .task(id: "\(self.model.session?.deviceId ?? ""):\(self.host ?? "")") {
+            if self.model.session != nil { try? await self.model.syncProfile() }
         }
         .task { try? await self.model.cards.refreshBriefing() }
         .task { await self.model.refreshMembership() }
     }
 
     private var who: some View {
-        let profile = self.host == nil ? nil : self.model.memory.profile
-        let name = profile?.displayName ?? self.model.session?.username ?? "我的账号"
+        let profile = self.model.memory.profile
+        let name = profile?.displayName.isEmpty == false ? (profile?.displayName ?? "") : (self.model.session?.username ?? "我的账号")
         let tier = self.model.membership?.name ?? ""
         let line = [tier, self.host == nil ? "电脑未连接" : self.hostName].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
             self.onProfile(GrowFrom(rect: self.profileRow, radius: Glass.Radius.paper))
         } label: {
             HStack(spacing: Glass.Space.m) {
-                UserPortrait(name: name, avatar: profile?.avatar ?? "", size: 54)
+                UserPortrait(name: name, avatar: profile?.avatar ?? "", accent: profile?.accent ?? "rose", size: 54)
                 VStack(alignment: .leading, spacing: Glass.Space.xs) {
                     Text(name).songLine(name, 20, .bold, relativeTo: .title3).lineLimit(1)
                     Text(line).font(.footnote).foregroundStyle(Glass.inkSoft).lineLimit(1)

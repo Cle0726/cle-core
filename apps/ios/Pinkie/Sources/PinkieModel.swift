@@ -132,10 +132,27 @@ final class PinkieModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let next = try await self.api.signIn(username: username, password: password, deviceName: UIDevice.current.name, version: version)
         self.vault.save(next)
+        self.memory.clear()
         self.membership = nil
         self.uninvited = nil
         self.session = next
         self.bindLocal()
+    }
+
+    func syncProfile(_ changes: DesktopProfile? = nil) async throws {
+        let api = self.api
+        try await self.memory.syncCloudProfile(
+            changes,
+            connected: self.connection == .on,
+            fetchCloud: { [weak self] in
+                guard let self else { throw PinkieProblem.signInFirst }
+                return try await self.signedIn { try await api.profile($0) }
+            },
+            saveCloud: { [weak self] draft in
+                guard let self else { throw PinkieProblem.signInFirst }
+                return try await self.signedIn { try await api.saveProfile($0, draft) }
+            }
+        )
     }
 
     func signOut() async {
@@ -259,6 +276,7 @@ final class PinkieModel {
         self.computerId = nil
         self.bindLocal()
         self.lost(.off)
+        self.memory.clear()
         self.chat = nil
         await self.gateway.disconnect()
     }
@@ -461,7 +479,7 @@ final class PinkieModel {
         self.briefing.connection(false)
         self.connection = next
         self.cards.clear()
-        self.memory.clear()
+        self.memory.clearComputer()
         self.live.clear()
     }
 
