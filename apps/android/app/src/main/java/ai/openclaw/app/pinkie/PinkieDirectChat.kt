@@ -49,6 +49,7 @@ data class DirectChatMessage(
 )
 
 private val COMPUTER_TASK_TAG = Regex("""<computer_task>\s*(\{[\s\S]*?\})\s*</computer_task>""", RegexOption.IGNORE_CASE)
+private val COMPUTER_TASK_JSON = Json { ignoreUnknownKeys = true }
 
 internal fun parseComputerTask(reply: String): ComputerTaskRequest? {
   val raw =
@@ -58,7 +59,7 @@ internal fun parseComputerTask(reply: String): ComputerTaskRequest? {
       ?.groupValues
       ?.getOrNull(1)
       ?: return null
-  val decoded = runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<ComputerTaskRequest>(raw) }.getOrNull() ?: return null
+  val decoded = runCatching { COMPUTER_TASK_JSON.decodeFromString<ComputerTaskRequest>(raw) }.getOrNull() ?: return null
   val prompt = decoded.prompt.trim()
   if (prompt.isEmpty()) return null
   val title = decoded.title.trim().ifEmpty { prompt.take(18) }
@@ -169,12 +170,12 @@ class PinkieDirectChat(
     owner = clean
     val stored = loadStored()
     val sameAccount = stored != null && (stored.username == clean || stored.username.startsWith("$clean|"))
-    val kept = if (sameAccount) stored?.messages.orEmpty() else emptyList()
+    val kept = if (stored != null && sameAccount) stored.messages else emptyList()
     if (stored != null && !sameAccount) {
       runCatching { file.delete() }
     }
     _state.value = DirectChatState(messages = kept)
-    if (sameAccount && stored?.username != clean && kept.isNotEmpty()) persist(kept)
+    if (stored != null && sameAccount && stored.username != clean && kept.isNotEmpty()) persist(kept)
   }
 
   /** The user row exists immediately. Only one request at a time owns the streaming slot. */
