@@ -556,3 +556,100 @@ describe("inline second-to-last placement before live status and final output", 
     expect(card.nextElementSibling?.classList.contains("chat-bubble")).toBe(true);
   });
 });
+
+describe("stopped work", () => {
+  const speak = (host: HTMLElement, id: string) =>
+    host.insertAdjacentHTML(
+      "beforeend",
+      `<div class="chat-group user"><div class="chat-group-messages"></div></div>
+       <div class="chat-group assistant" id="${id}"><div class="chat-group-messages">
+         <div data-message-id="msg:reply-${id}">ok</div>
+       </div></div>`,
+    );
+  const halfway = (extra: Partial<PlanData> = {}) =>
+    plan(["completed", "in_progress", "pending"], extra);
+  const row = (dom: ReturnType<typeof createPlanCardDom>) =>
+    dom.card()!.querySelectorAll<HTMLElement>(".pk-plan__item")[1]!;
+
+  it("stops spinning and says where it stopped when no run is busy", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.dataset.state).toBe("running");
+
+    dom.paint(host, halfway(), NOW, false);
+    const card = dom.card()!;
+    expect(card.dataset.state).toBe("paused");
+    expect(card.querySelector(".pk-plan__count")!.textContent).toBe("停在 1 / 3");
+    expect(row(dom).dataset.status).toBe("paused");
+    expect(row(dom).getAttribute("aria-label")).toBe("停在这一步：核对退款");
+    expect(card.querySelectorAll<HTMLElement>(".pk-plan__bar i")[1]!.dataset.status).toBe("paused");
+
+    // The plan continuation is not a user message: the same list carries on.
+    dom.paint(host, halfway(), NOW, true);
+    expect(card.dataset.state).toBe("running");
+    expect(row(dom).dataset.status).toBe("in_progress");
+  });
+
+  it("stays stopped in its own turn while a later question is answered", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, false);
+    speak(host, "g3");
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g2");
+    expect(dom.card()!.dataset.state).toBe("paused");
+
+    // Writing the list again, even unchanged, brings it to the new turn and to life.
+    dom.paint(host, halfway({ updatedAt: NOW }), NOW, true);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g3");
+    expect(dom.card()!.dataset.state).toBe("running");
+  });
+
+  it("goes back to its own turn after a re-render, not down to the newest reply", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, false);
+    speak(host, "g3");
+    q(host, "#g2 .chat-group-messages")!.replaceChildren(
+      Object.assign(document.createElement("div"), {
+        innerHTML: `<p data-message-id="msg:latest">`,
+      }),
+    );
+    expect(dom.card()!.isConnected).toBe(false);
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.closest(".chat-group")?.id).toBe("g2");
+    expect(dom.card()!.dataset.state).toBe("paused");
+  });
+
+  it("keeps running when the follow-up is steered into the same run", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, true);
+    speak(host, "g3");
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.dataset.state).toBe("running");
+  });
+
+  it("remembers a stopped run even if the next one starts before a repaint", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway(), NOW, true);
+    dom.halt();
+    speak(host, "g3");
+    dom.paint(host, halfway(), NOW, true);
+    expect(dom.card()!.dataset.state).toBe("paused");
+  });
+
+  it("opens an old turn's list as stopped, and still stops one past the fresh window", () => {
+    const host = thread();
+    const dom = createPlanCardDom();
+    dom.paint(host, halfway({ toolCallId: "call-plan-1" }), NOW, true);
+    expect(dom.card()!.dataset.state).toBe("paused");
+
+    dom.reset();
+    dom.paint(host, halfway(), NOW, true);
+    dom.paint(host, halfway(), NOW + 600_000, false);
+    expect(dom.card()!.dataset.state).toBe("paused");
+  });
+});

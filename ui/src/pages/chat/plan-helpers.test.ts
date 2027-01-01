@@ -135,3 +135,21 @@ describe("isPlanGatewayEvent", () => {
     expect(isPlanGatewayEvent({})).toBe(false);
   });
 });
+
+describe("planCardView once the work has stopped", () => {
+  it("keeps the step it stopped on without claiming it is still running", () => {
+    const view = cardView(
+      { items: items("completed", "in_progress", "pending") },
+      state({ live: false }),
+    );
+    expect(view.state).toBe("paused");
+    expect(view.count).toBe("停在 1 / 3");
+    expect(view.statuses).toEqual(["completed", "paused", "pending"]);
+  });
+
+  it("leaves a finished list as done", () => {
+    const view = cardView({ items: items("completed", "completed") }, state({ live: false }));
+    expect(view.state).toBe("done");
+    expect(view.count).toBe("");
+  });
+});

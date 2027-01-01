@@ -17,27 +17,34 @@
  * window global here. Styling stays in the `.pk-plan` rules shipped by
  * `laolao-rich.css`.
  */
-import { planCardView, planSignature, type PlanData, type PlanStatus } from "./plan-helpers.ts";
+import { planCardView, planSignature, type PlanData, type PlanRowStatus } from "./plan-helpers.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** The injection only falls back to the latest group for a plan this fresh. */
 const RECENT_PLAN_MS = 300_000;
-const SAY: Record<PlanStatus, string> = {
+const SAY: Record<PlanRowStatus, string> = {
   completed: "已完成",
   in_progress: "进行中",
   pending: "未开始",
+  paused: "停在这一步",
 };
 
 export interface PlanCardDom {
-  /** Paints `plan` into `host` (the chat thread); a plan with no items removes the card. */
-  paint(host: ParentNode, plan: PlanData | null | undefined, now?: number): void;
+  /**
+   * Paints `plan` into `host` (the chat thread); a plan with no items removes the
+   * card. `busy` is false when no run is working in this conversation: nothing
+   * spins then, and the unfinished step shows where the work stopped.
+   */
+  paint(host: ParentNode, plan: PlanData | null | undefined, now?: number, busy?: boolean): void;
+  /** The run was stopped: this list stays stopped until plan_update writes it again. */
+  halt(): void;
   /** Drops the card and its fold state (session switch, legacy injection present). */
   reset(): void;
   /** The card element while one exists (tests, diagnostics). */
   card(): HTMLElement | null;
 }
 
-function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
+function svgMark(doc: Document, status: PlanRowStatus): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("aria-hidden", "true");
@@ -56,7 +63,7 @@ function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
     const path = doc.createElementNS(SVG_NS, "path");
     path.setAttribute("d", "M4.9 8.3 7 10.3l4.2-4.5");
     svg.append(path);
-  } else if (status === "in_progress") {
+  } else if (status === "in_progress" || status === "paused") {
     circle("6.2");
     circle("6.2", "pk-plan__arc");
   } else {
@@ -65,15 +72,22 @@ function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
   return svg;
 }
 
-function normalize(status: string | undefined): PlanStatus {
-  return status === "completed" || status === "in_progress" ? status : "pending";
-}
-
 function userSpokeBetween(host: ParentNode, card: Element, target: Element): boolean {
   return [...host.querySelectorAll(".chat-group.user")].some(
     (group) =>
       Boolean(card.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) &&
       Boolean(group.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+}
+
+const messageIds = (node: Element): string[] =>
+  [...node.querySelectorAll<HTMLElement>("[data-message-id]")]
+    .map((child) => child.dataset.messageId ?? "")
+    .filter(Boolean);
+
+function userSpokeAfter(host: ParentNode, node: Element): boolean {
+  return [...host.querySelectorAll(".chat-group.user")].some((group) =>
+    Boolean(node.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING),
   );
 }
 
@@ -140,6 +154,11 @@ function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
 export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let card: HTMLElement | null = null;
   let sig = "";
+  let shownLive = true;
+  /** Signature of a list seen with nobody working on it. */
+  let idleSig = "";
+  /** Message ids of the turn the card sits in: how to find it again after a re-render. */
+  let home: string[] = [];
   let folded = false;
   let userFolded = false;
   let painted = false;
@@ -237,8 +256,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     return section;
   };
 
-  const update = (section: HTMLElement, plan: PlanData): void => {
-    const view = planCardView(plan, { folded, userFolded, painted });
+  const update = (section: HTMLElement, plan: PlanData, live: boolean): void => {
+    const view = planCardView(plan, { folded, userFolded, painted, live });
     if (!view) {
       return;
     }
@@ -270,9 +289,9 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       rows.set(id, bucket);
     }
     let prev: HTMLElement | null = null;
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const id = String(item.id ?? "");
-      const status = normalize(item.status);
+      const status = view.statuses[index]!;
       const text = String(item.text ?? "");
       let li = rows.get(id)?.pop();
       if (!li) {
@@ -322,6 +341,9 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     userFolded = false;
     painted = false;
     sig = "";
+    shownLive = true;
+    idleSig = "";
+    home = [];
   };
 
   const isPlacedIn = (messages: Element, elCard: HTMLElement): boolean => {
@@ -359,8 +381,42 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     messages.append(elCard);
   };
 
+  // The list is being worked on only while a run is busy. A card the user has
+  // since spoken past stays stopped unless plan_update writes the list again
+  // (a follow-up steered into the same run never goes idle, so it stays live).
+  const liveness = (host: ParentNode, at: Element, nextSig: string, busy: boolean): boolean => {
+    const spokeAfter = userSpokeAfter(host, at);
+    if (!busy || (spokeAfter && !card)) {
+      idleSig = nextSig;
+    }
+    return busy && !(spokeAfter && idleSig === nextSig);
+  };
+
+  const repaint = (section: HTMLElement, plan: PlanData, nextSig: string, live: boolean) => {
+    if (sig !== nextSig || shownLive !== live) {
+      update(section, plan, live);
+    }
+    sig = nextSig;
+    shownLive = live;
+  };
+
+  const remember = (section: HTMLElement) => {
+    const turn = section.closest(".chat-group.assistant");
+    const ids = turn ? messageIds(turn) : [];
+    if (ids.length) {
+      home = ids;
+    }
+  };
+
+  const homeGroup = (host: ParentNode): Element | undefined => {
+    const node = [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((child) =>
+      home.includes(child.dataset.messageId ?? ""),
+    );
+    return outerAssistantGroup(node) ?? undefined;
+  };
+
   return {
-    paint(host, plan, now = Date.now()) {
+    paint(host, plan, now = Date.now(), busy = true) {
       if (!plan || !plan.items?.length) {
         removeCard();
         return;
@@ -368,14 +424,22 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       const matched = outerAssistantGroup(findPlanAnchor(host, plan));
       const browsing =
         host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
+      // The same list written again counts as new: it belongs to the turn that wrote it.
+      const nextSig = `${planSignature(plan)}|${plan.updatedAt ?? ""}`;
+      // An unchanged list goes back to the turn it was in: a re-render that drops
+      // the card must not carry it down to a newer reply.
       const target =
         matched ??
+        (sig === nextSig ? homeGroup(host) : undefined) ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
           ? latestOuterAssistantGroup(host)
           : undefined);
       if (!target) {
         if (browsing) {
           card?.remove();
+        } else if (card?.isConnected && sig === nextSig) {
+          // A long run outlives the fallback window; the card must still stop.
+          repaint(card, plan, nextSig, liveness(host, card, nextSig, busy));
         }
         return;
       }
@@ -383,21 +447,18 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       if (!messages) {
         return;
       }
-      const nextSig = planSignature(plan);
       // An unchanged card stays with its own turn: once the user has spoken
       // again, the newest reply is about something else.
-      if (
-        card?.isConnected &&
-        sig === nextSig &&
-        (isPlacedIn(messages, card) || userSpokeBetween(host, card, target))
-      ) {
+      const stays = Boolean(card?.isConnected) && sig === nextSig;
+      const movedOn = Boolean(stays && userSpokeBetween(host, card!, target));
+      const live = liveness(host, stays ? card! : target, nextSig, busy);
+      if (stays && shownLive === live && (movedOn || isPlacedIn(messages, card!))) {
+        remember(card!);
         return;
       }
       card ??= build();
-      if (sig !== nextSig) {
-        update(card, plan);
-      }
-      if (!isPlacedIn(messages, card)) {
+      repaint(card, plan, nextSig, live);
+      if (!movedOn && !isPlacedIn(messages, card)) {
         const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
         const focused = doc.activeElement === head;
         attachInOrder(messages, card);
@@ -411,7 +472,10 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
           focusHead(head);
         }
       }
-      sig = nextSig;
+      remember(card);
+    },
+    halt() {
+      idleSig = sig;
     },
     reset() {
       removeCard();
