@@ -127,6 +127,15 @@ final class SchoolWatch {
         }
     }
 
+    /// Saves the logged-in school site and immediately launches background model-powered timetable discovery,
+    /// so the user only signs in once and taps done without any manual import flow.
+    func startBackgroundDiscovery(_ school: LastSchool) {
+        guard school.address.hasPrefix("http"), !SchoolSite.isSearchEngine(school.address) else { return }
+        self.memory.keep = true
+        self.memory.last = school
+        Task { await self.check(force: true) }
+    }
+
     /// After the user signed in and the classes were read: everything there is known, and watching begins.
     func begin(_ school: LastSchool, notices: [String], table: String? = nil) {
         self.memory.last = school
@@ -180,6 +189,7 @@ final class SchoolWatch {
             self.memory.read(table)
             self.settle(read: true)
             await self.planWeek()
+            await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会定时自动更新")
             return
         }
         let found = changes(from: old, to: proposed, today: Day(Date()))
@@ -233,6 +243,7 @@ final class SchoolWatch {
         // The script for any page of the system need not be at the page the user was on; a page read by the model does.
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         var redirectedSSO = false
+        var probedPortal = false
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
@@ -256,6 +267,17 @@ final class SchoolWatch {
                 redirectedSSO = true
                 there = true
                 site?.go(ssoTarget)
+            case "needPortal" where !probedPortal:
+                probedPortal = true
+                let candidates = SchoolSite.portalCandidates(for: currentAddress)
+                if !candidates.isEmpty {
+                    there = true
+                    Task { @MainActor [weak site] in
+                        if let reachable = await SchoolSite.probeFirstReachablePortal(candidates) {
+                            site?.go(reachable)
+                        }
+                    }
+                }
             case "clear" where there:
                 importing.begin(.nothing)
                 site?.run(script)

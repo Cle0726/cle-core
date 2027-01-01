@@ -62,7 +62,7 @@ struct SchoolsView: View {
                     Button { self.openBrowser() } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "globe").font(.body.weight(.medium)).foregroundStyle(Glass.accent)
-                            Text("打开浏览器导入")
+                            Text("打开浏览器登录学校")
                                 .font(.body.weight(.medium))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -144,7 +144,27 @@ struct SchoolSiteView: View {
         self._activeSchool = State(initialValue: school)
         self._activeAdapter = State(initialValue: adapter)
         self._keep = State(initialValue: watch.memory.keep)
-        self._importing = State(initialValue: TimetableImport(school: school.name, store: store, model: adapter.readsByModel ? watch.tableModel : nil))
+        self._importing = State(initialValue: TimetableImport(school: school.name, store: store, model: watch.tableModel))
+    }
+
+    private func finishLoginInBackground() {
+        self.syncMatchedSchool(for: self.site.address)
+        let currentURL = self.site.address
+        guard currentURL.hasPrefix("http"), !SchoolSite.isSearchEngine(currentURL) else { return }
+        self.keep = true
+        self.watch.memory.keep = true
+        let useDedicated = !self.activeAdapter.url.isEmpty && !self.activeAdapter.readsByModel
+        let chosenSchool = useDedicated ? self.activeSchool : SchoolScripts.fallbackAnySchool(in: self.allSchools).school
+        let chosenAdapter = useDedicated ? self.activeAdapter : SchoolScripts.fallbackAnySchool(in: self.allSchools).adapter
+        let saved = LastSchool(
+            id: chosenSchool.id,
+            script: chosenAdapter.script,
+            address: self.rememberedEntrance,
+            page: currentURL,
+            desktop: self.site.desktop,
+            answers: self.importing.answers)
+        self.watch.startBackgroundDiscovery(saved)
+        self.onDone(false)
     }
 
     private func navigateAddress() {
@@ -326,9 +346,8 @@ struct SchoolSiteView: View {
                     Button { self.scan() } label: { Text("存二维码，去微信扫").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
-                // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-                if self.signedIn, !self.site.unreachable, self.importing.needsSetup == nil, !(self.importing.running && self.activeAdapter.readsAnywhere), !self.importing.reading, self.importing.trouble == nil {
-                    Button { self.read(.everything) } label: { Text("导入课表").frame(maxWidth: .infinity) }
+                if !self.site.address.isEmpty, !SchoolSite.isSearchEngine(self.site.address), !self.site.unreachable, self.importing.needsSetup == nil, !self.importing.reading, !self.scanning, self.importing.trouble == nil {
+                    Button { self.finishLoginInBackground() } label: { Text("登录完成，后台找课表").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
                 }
             }
@@ -385,7 +404,8 @@ struct SchoolSiteView: View {
             let last = self.watch.memory.last
             // The model starts from the page it read; the other scripts from where the user went in.
             var start = self.initialURL ?? self.adapter.url
-            if self.initialURL == nil, let last, last.id == self.school.id, last.script == self.adapter.script {
+            if self.initialURL == nil, let last, last.id == self.school.id, last.script == self.adapter.script,
+               (!self.adapter.url.isEmpty || !self.store.timetable.courses.isEmpty) {
                 start = self.adapter.readsByModel && !last.page.isEmpty ? last.page : last.address
             }
             self.site.address = start
@@ -437,8 +457,8 @@ struct SchoolSiteView: View {
         if SchoolSite.isSearchEngine(self.site.address) { return "找到你的学校教务入口并登录，碧琪会自动记住登录并定时更新" }
         if self.site.address.isEmpty, !self.site.loading { return "输入学校网址或搜学校名，登录后自动保存并定时更新" }
         if let statusNote = self.statusNote { return statusNote }
-        if self.signedIn { return self.importing.message ?? "正在读取课表…" }
-        return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录后自动导入")
+        if self.signedIn { return self.importing.message ?? "已登录，正在后台自动找课表…" }
+        return self.trouble ?? (self.scanning ? "微信扫码登录后自动导入" : "登录学校平台后点「登录完成」，碧琪会自动调用模型找课表")
     }
 
     private func scan() {

@@ -36,7 +36,7 @@ struct TimetableView: View {
     @MainActor private static var papers: [String: UIImage] = [:]
 
     private var updated: String? {
-        if self.watch.checking { return "正在更新…" }
+        if self.watch.checking { return self.store.timetable.courses.isEmpty ? "后台正在自动找课表…" : "正在更新…" }
         guard let at = self.watch.checkedAt.map({ Moment($0) }) else { return nil }
         return (at.day == Day(Date()) ? "" : shortDate(at.day) + " ") + clock(at.minute) + " 更新"
     }
@@ -175,8 +175,18 @@ struct TimetableView: View {
         let week = min(self.week ?? thisWeek, table.totalWeeks)
         if saved.courses.isEmpty {
             VStack(spacing: 12) {
+                if self.watch.checking {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(Glass.accent)
+                        Text("正在后台自动找课表，找到后会自动导入并提醒你")
+                            .font(.subheadline)
+                            .foregroundStyle(Glass.inkSoft)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .cell()
+                }
                 Button { self.importing = true } label: { Text("从学校导入").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
-                Button { self.panel = .new } label: { Text("手动加课").frame(maxWidth: .infinity) }.buttonStyle(QuietPill())
             }
             // Low on the page: the middle belongs to the picture.
             .padding(.horizontal, 28)

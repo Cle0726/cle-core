@@ -552,10 +552,42 @@ struct ScreenTests {
 
     @Test func inputsReadTheWayTheComputerExpects() {
         let at = ScreenPoint(x: 0.25, y: 0.5)
+        let to = ScreenPoint(x: 0.75, y: 0.25)
         #expect(PinkieInput.click(at, double: true).json == #"{"button":"left","count":2,"kind":"click","x":0.25,"y":0.5}"#)
+        #expect(PinkieInput.move(at).json == #"{"kind":"move","x":0.25,"y":0.5}"#)
+        #expect(PinkieInput.drag(from: at, to: to).json == #"{"kind":"drag","x":0.25,"x2":0.75,"y":0.5,"y2":0.25}"#)
         #expect(PinkieInput.scroll(at, dx: 3, dy: -72)?.json == #"{"amount":3,"direction":"down","kind":"scroll","x":0.25,"y":0.5}"#)
         #expect(PinkieInput.scroll(at, dx: 3, dy: 5) == nil)
         #expect(PinkieInput.keys("ctrl+c").json == #"{"keys":"ctrl+c","kind":"key"}"#)
+    }
+
+    @Test func cursorMapsToViewAndMovesWithinScreenBounds() throws {
+        let map = ScreenMapper(view: CGSize(width: 400, height: 800), picture: CGSize(width: 1600, height: 800))
+        let center = try #require(map.viewPoint(ScreenPoint(x: 0.5, y: 0.5)))
+        #expect(abs(center.x - 200) < 1e-6)
+        #expect(abs(center.y - 400) < 1e-6)
+        let moved = map.moveCursor(ScreenPoint(x: 0.5, y: 0.5), by: CGSize(width: 100, height: -50), sensitivity: 1.0)
+        #expect(abs(moved.x - 0.75) < 1e-6)
+        #expect(abs(moved.y - 0.25) < 1e-6)
+        let clamped = map.moveCursor(ScreenPoint(x: 0.9, y: 0.1), by: CGSize(width: 900, height: -900))
+        #expect(clamped == ScreenPoint(x: 1, y: 0))
+    }
+
+    @MainActor @Test func inputQueueCoalescesMovesAndPrioritizesClicks() async {
+        let queue = PinkieInputQueue()
+        queue.enqueueMove(ScreenPoint(x: 0.1, y: 0.1))
+        queue.enqueueMove(ScreenPoint(x: 0.6, y: 0.7))
+        let click = PinkieInput.click(ScreenPoint(x: 0.6, y: 0.7))
+        queue.enqueue(click)
+        let first = await queue.next()
+        #expect(first == click)
+        queue.enqueueMove(ScreenPoint(x: 0.2, y: 0.3))
+        queue.enqueueMove(ScreenPoint(x: 0.8, y: 0.9))
+        let second = await queue.next()
+        #expect(second == PinkieInput.move(ScreenPoint(x: 0.8, y: 0.9)))
+        queue.finish()
+        let end = await queue.next()
+        #expect(end == nil)
     }
 
     @MainActor @Test func takingOverShowsWhoIsInControl() async throws {

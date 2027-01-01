@@ -205,11 +205,15 @@ private fun WeekScreen(
         if (saved.courses.isEmpty()) {
           // Low on the page: the middle belongs to the picture.
           Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
-            MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
-            QuietPill(text = "手动加课", modifier = Modifier.fillMaxWidth()) {
-              from = null
-              onPanel(TimetablePanel.NewCourse)
+            if (school.checking) {
+              Text(
+                "正在后台自动找课表，找到后会自动导入并提醒你",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalGlass.current.inkSoft,
+                modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell).padding(horizontal = 16.dp, vertical = 12.dp),
+              )
             }
+            MainPill(text = "从学校导入", modifier = Modifier.fillMaxWidth(), onClick = onImport)
           }
         } else {
           BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -244,7 +248,7 @@ private fun WeekScreen(
       RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
       Column(modifier = Modifier.weight(1f)) {
         PageTitle("课表", "Classes")
-        school.line()?.let { line ->
+        school.line(empty = saved.courses.isEmpty())?.let { line ->
           Text(
             line,
             style = MaterialTheme.typography.labelMedium,
@@ -266,11 +270,11 @@ private fun WeekScreen(
   }
 }
 
-private fun SchoolStatus.line(): String? =
+private fun SchoolStatus.line(empty: Boolean = false): String? =
   when {
     lostSignIn -> "教务系统要重新登录"
     changed -> "课表有变动，点这里核对"
-    checking -> "正在更新…"
+    checking -> if (empty) "后台正在自动找课表…" else "正在更新…"
     checkedAt == 0L -> null
     else -> {
       val at = Instant.ofEpochMilli(checkedAt).atZone(ZoneId.systemDefault())

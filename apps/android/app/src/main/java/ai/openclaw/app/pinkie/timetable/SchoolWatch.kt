@@ -87,6 +87,15 @@ class SchoolWatch(
     }
   }
 
+  /** Saves the logged-in school site and immediately triggers background model discovery. */
+  fun startBackgroundDiscovery(school: LastSchool) {
+    if (!school.address.startsWith("http") || isSearchEngineUrl(school.address)) return
+    memory.keep = true
+    memory.last = school
+    SchoolWatchJob.keep(app)
+    SchoolWatchJob.now(app)
+  }
+
   /** After an import by hand: everything there is known to the user, and watching begins. */
   fun begin(
     school: LastSchool,
@@ -182,6 +191,7 @@ class SchoolWatch(
       memory.read(print)
       settle(read = true)
       weekAhead()
+      show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会定时自动更新")
       return
     }
     val changes = changesBetween(old, proposed, LocalDate.now())
@@ -231,6 +241,7 @@ class SchoolWatch(
     // The script for any page of the system need not be at the page the user was on; a page read by the model does.
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     var redirectedSso = false
+    var probedPortal = false
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
@@ -267,6 +278,18 @@ class SchoolWatch(
               redirectedSso = true
               there = true
               page.go(ssoTarget)
+            } else if (!probedPortal) {
+              probedPortal = true
+              val candidates = portalCandidatesFor(currentAddress)
+              if (candidates.isNotEmpty()) {
+                reading.launch {
+                  val reachable = probeFirstReachablePortal(candidates)
+                  if (reachable != null) {
+                    there = true
+                    page.go(reachable)
+                  }
+                }
+              }
             }
         }
       }

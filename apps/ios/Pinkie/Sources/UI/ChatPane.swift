@@ -323,6 +323,109 @@ struct ChatPane: View {
         }
     }
 
+    private func scrollTriggers(_ page: ScrollViewProxy, toLatest: @escaping () -> Void) -> some View {
+        self.scrollCanvas(page)
+            // What was just said is always brought up; the rest only while the newest line is in sight.
+            .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
+            .onChange(of: self.rows.count) {
+                if !self.reading && !self.scrolling {
+                    self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.chat.pendingRunCount) {
+                if !self.reading && !self.scrolling {
+                    self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.composing) { _, up in
+                guard up, !self.reading else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    if !self.reading { page.scrollTo(Self.end, anchor: .bottom) }
+                }
+            }
+    }
+
+    private func scrollLiveFollow(_ page: ScrollViewProxy, toLatest: @escaping () -> Void) -> some View {
+        self.scrollTriggers(page, toLatest: toLatest)
+            .onChange(of: self.covering) {
+                if !self.reading && !self.scrolling {
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.chat.pendingToolCalls.count) {
+                if !self.reading && !self.scrolling {
+                    self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.plan?.plan) {
+                if !self.reading && !self.scrolling {
+                    self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.chat.streamingAssistantText) {
+                guard !self.reading, !self.scrolling else { return }
+                let now = Date()
+                if now.timeIntervalSince(self.lastStreamScroll) >= 0.12 {
+                    self.lastStreamScroll = now
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+    }
+
+    private func scrollTracking(_ page: ScrollViewProxy, toLatest: @escaping () -> Void) -> some View {
+        self.scrollLiveFollow(page, toLatest: toLatest)
+            .onScrollPhaseChange { _, phase in
+                let nextScrolling = phase == .interacting || phase == .decelerating
+                if self.scrolling != nextScrolling { self.scrolling = nextScrolling }
+                if !nextScrolling, self.touch.fraction != nil {
+                    self.touch.fraction = nil
+                }
+            }
+            .onScrollGeometryChange(for: RibbonZone.self) {
+                RibbonZone(distance: min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
+            } action: { _, zone in
+                // Only switch at discrete zone boundaries so scrolling never resizes the bottom safeAreaInset per pixel.
+                if zone == .end || (self.scrolling && zone == .far) {
+                    let nextReading = zone == .far
+                    if self.reading != nextReading { self.reading = nextReading }
+                    let nextFolded = self.busy || nextReading || self.composing
+                    if self.folded != nextFolded { self.folded = nextFolded }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                self.backToLatestOverlay(toLatest: toLatest)
+            }
+    }
+
+    private func backToLatestOverlay(toLatest: @escaping () -> Void) -> some View {
+        // Only the button animates. An animation around the scroll itself froze the app halfway:
+        // the lazy rows change height as they come in, and the moving target never settled.
+        ZStack {
+            if self.reading {
+                Button(action: toLatest) {
+                    HStack(spacing: 7) {
+                        if self.chat.pendingRunCount > 0 {
+                            Circle().fill(Glass.good).frame(width: 7, height: 7)
+                            Text(self.readingStatus)
+                        }
+                        Text("回到最新")
+                        PocketGlyph("arrow.down", 17)
+                    }.font(.footnote.weight(.medium)).foregroundStyle(Glass.ink)
+                        .padding(.horizontal, 14).frame(height: 44).glass(.capsule)
+                }
+                .buttonStyle(Jelly())
+                .padding(.bottom, 10)
+                .transition(self.still ? .opacity : .scale.combined(with: .opacity))
+            }
+        }
+        .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
+    }
+
     private func lines(_ page: ScrollViewProxy) -> some View {
         let toLatest = {
             self.reading = false
@@ -330,107 +433,20 @@ struct ChatPane: View {
             self.folded = self.busy || self.composing
             page.scrollTo(Self.end, anchor: .bottom)
         }
-        return self.scrollCanvas(page)
-        // What was just said is always brought up; the rest only while the newest line is in sight.
-        .onChange(of: self.rows.count(where: { $0.role.lowercased() == "user" })) { toLatest() }
-        .onChange(of: self.rows.count) {
-            if !self.reading && !self.scrolling {
-                self.lastStreamScroll = Date()
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onChange(of: self.chat.pendingRunCount) {
-            if !self.reading && !self.scrolling {
-                self.lastStreamScroll = Date()
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onChange(of: self.composing) { _, up in
-            guard up, !self.reading else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(90))
-                if !self.reading { page.scrollTo(Self.end, anchor: .bottom) }
-            }
-        }
-        .onChange(of: self.covering) {
-            if !self.reading && !self.scrolling {
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onChange(of: self.chat.pendingToolCalls.count) {
-            if !self.reading && !self.scrolling {
-                self.lastStreamScroll = Date()
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onChange(of: self.plan?.plan) {
-            if !self.reading && !self.scrolling {
-                self.lastStreamScroll = Date()
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onChange(of: self.chat.streamingAssistantText) {
-            guard !self.reading, !self.scrolling else { return }
-            let now = Date()
-            if now.timeIntervalSince(self.lastStreamScroll) >= 0.12 {
-                self.lastStreamScroll = now
-                page.scrollTo(Self.end, anchor: .bottom)
-            }
-        }
-        .onScrollPhaseChange { _, phase in
-            let nextScrolling = phase == .interacting || phase == .decelerating
-            if self.scrolling != nextScrolling { self.scrolling = nextScrolling }
-            if !nextScrolling, self.touch.fraction != nil {
-                self.touch.fraction = nil
-            }
-        }
-        .onScrollGeometryChange(for: RibbonZone.self) {
-            RibbonZone(distance: min(116, max(0, $0.contentSize.height - $0.visibleRect.maxY)))
-        } action: { _, zone in
-            // Only switch at discrete zone boundaries so scrolling never resizes the bottom safeAreaInset per pixel.
-            if zone == .end || (self.scrolling && zone == .far) {
-                let nextReading = zone == .far
-                if self.reading != nextReading { self.reading = nextReading }
-                let nextFolded = self.busy || nextReading || self.composing
-                if self.folded != nextFolded { self.folded = nextFolded }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            // Only the button animates. An animation around the scroll itself froze the app halfway:
-            // the lazy rows change height as they come in, and the moving target never settled.
-            ZStack {
-                if self.reading {
-                    Button(action: toLatest) {
-                        HStack(spacing: 7) {
-                            if self.chat.pendingRunCount > 0 {
-                                Circle().fill(Glass.good).frame(width: 7, height: 7)
-                                Text(self.readingStatus)
-                            }
-                            Text("回到最新")
-                            PocketGlyph("arrow.down", 17)
-                        }.font(.footnote.weight(.medium)).foregroundStyle(Glass.ink)
-                            .padding(.horizontal, 14).frame(height: 44).glass(.capsule)
-                    }
-                    .buttonStyle(Jelly())
-                    .padding(.bottom, 10)
-                    .transition(self.still ? .opacity : .scale.combined(with: .opacity))
+        return self.scrollTracking(page, toLatest: toLatest)
+            .defaultScrollAnchor(.bottom)
+            .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
+            .contentMargins(.top, self.underBar, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.always)
+            .simultaneousGesture(TapGesture().onEnded {
+                if self.composing { self.dismissInput() }
+            })
+            .overlay {
+                if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
+                    HistoryStage().transition(.opacity).allowsHitTesting(false)
                 }
             }
-            .animation(self.still ? .easeOut(duration: 0.2) : .spring(response: 0.3, dampingFraction: 0.75), value: self.reading)
-        }
-        .defaultScrollAnchor(.bottom)
-        .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
-        .contentMargins(.top, self.underBar, for: .scrollContent)
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.always)
-        .simultaneousGesture(TapGesture().onEnded {
-            if self.composing { self.dismissInput() }
-        })
-        .overlay {
-            if self.rows.isEmpty, self.chat.pendingRunCount == 0, self.chat.isLoading {
-                HistoryStage().transition(.opacity).allowsHitTesting(false)
-            }
-        }
     }
 }
 

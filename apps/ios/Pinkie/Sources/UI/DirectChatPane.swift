@@ -243,9 +243,8 @@ struct DirectChatPane: View {
         })
     }
 
-    private var thread: some View {
-        ScrollViewReader { page in
-            self.directScrollCanvas
+    private func directScrollFollow(_ page: ScrollViewProxy) -> some View {
+        self.directScrollCanvas
             .onChange(of: self.composing) { _, up in
                 guard up, !self.reading else { return }
                 Task { @MainActor in
@@ -269,6 +268,10 @@ struct DirectChatPane: View {
                     page.scrollTo(Self.end, anchor: .bottom)
                 }
             }
+    }
+
+    private func directScrollTrack(_ page: ScrollViewProxy) -> some View {
+        self.directScrollFollow(page)
             .onChange(of: self.plan?.plan) {
                 if !self.reading && !self.scrolling {
                     page.scrollTo(Self.end, anchor: .bottom)
@@ -300,6 +303,11 @@ struct DirectChatPane: View {
                     if self.folded != nextFolded { self.folded = nextFolded }
                 }
             }
+    }
+
+    private var thread: some View {
+        ScrollViewReader { page in
+            self.directScrollTrack(page)
         }
     }
 

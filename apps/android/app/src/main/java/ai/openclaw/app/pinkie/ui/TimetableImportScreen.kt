@@ -114,7 +114,7 @@ internal fun SchoolsScreen(
       } else if (typed.isBlank()) {
         item(key = "open-browser") {
           Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(colors.cell)) {
-            PanelRow("打开浏览器导入") {
+            PanelRow("打开浏览器登录学校") {
               val (fallbackSchool, fallbackAdapter) = schools.fallbackAnySchool()
               onPick(fallbackSchool, fallbackAdapter, DEFAULT_SCHOOL_SEARCH_HOME)
             }
@@ -182,7 +182,7 @@ private fun SchoolBrowser(
   val scope = rememberCoroutineScope()
   val importing =
     remember {
-      val model = if (adapter.readsByModel) TableReading.model(app, scope) else null
+      val model = TableReading.model(app, scope)
       TimetableImport(school.name, app.timetable, answers, model) { script -> page.view.evaluateJavascript(script, null) }
     }
   val state by importing.state.collectAsState()
@@ -263,6 +263,29 @@ private fun SchoolBrowser(
     page.view.evaluateJavascript(SchoolScripts(app.assets).runnable(activeAdapter), null)
   }
 
+  fun finishLoginInBackground() {
+    syncMatchedSchool(page.address)
+    val currentUrl = page.address
+    if (!currentUrl.startsWith("http") || isSearchEngineUrl(currentUrl)) return
+    keep = true
+    app.schools.keep = true
+    val useDedicated = activeAdapter.url.isNotBlank() && !activeAdapter.readsByModel
+    val fallback = allSchools.fallbackAnySchool()
+    val chosenSchool = if (useDedicated) activeSchool else fallback.first
+    val chosenAdapter = if (useDedicated) activeAdapter else fallback.second
+    app.schoolWatch.startBackgroundDiscovery(
+      LastSchool(
+        id = chosenSchool.id,
+        script = chosenAdapter.script,
+        address = rememberedEntrance(),
+        page = currentUrl,
+        desktop = page.desktop,
+        answers = answers.toMap(),
+      ),
+    )
+    onDone(false)
+  }
+
   DisposableEffect(Unit) {
     onDispose { portalProbeJob?.cancel() }
   }
@@ -318,7 +341,7 @@ private fun SchoolBrowser(
     // The model starts from the page it read; the other scripts from where the user went in.
     val start =
       initialUrl
-        ?: if (last?.id == school.id && last.script == adapter.script) {
+        ?: if (last?.id == school.id && last.script == adapter.script && (adapter.url.isNotBlank() || app.timetable.state.value.courses.isNotEmpty())) {
           last.page.takeIf { adapter.readsByModel && it.isNotBlank() } ?: last.address
         } else {
           adapter.url
@@ -379,10 +402,10 @@ private fun SchoolBrowser(
             state.finished -> "已导入"
             isSearchEngineUrl(page.address) -> "找到你的学校教务入口并登录，碧琪会自动记住登录并定时更新"
             statusNote != null -> statusNote.orEmpty()
-            signedIn -> state.message ?: "正在读取课表…"
+            signedIn -> state.message ?: "已登录，正在后台自动找课表…"
             trouble != null -> trouble.orEmpty()
             scanning -> "微信扫码登录后自动导入"
-            else -> "登录后自动导入"
+            else -> "登录学校平台后点「登录完成」，碧琪会自动调用模型找课表"
           }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null || page.unreachable) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
         if (state.reading) {
@@ -415,9 +438,8 @@ private fun SchoolBrowser(
             }
           }
         }
-        // Pages that did not give the classes by themselves: the user opens the right one and asks again.
-        if (signedIn && !page.unreachable && !state.finished && !(state.running && activeAdapter.readsAnywhere) && !state.reading && state.trouble == null) {
-          MainPill(text = "导入课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { read(TimetableImport.Asking.Everything) }
+        if (page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
+          MainPill(text = "登录完成，后台找课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { finishLoginInBackground() }
         }
       }
     }

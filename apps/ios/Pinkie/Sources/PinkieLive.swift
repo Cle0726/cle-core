@@ -67,6 +67,14 @@ struct PinkieInput: Equatable, Sendable {
         Self(fields: ["kind": .text("click"), "x": .number(at.x), "y": .number(at.y), "button": .text(button), "count": .count(double ? 2 : 1)])
     }
 
+    static func move(_ at: ScreenPoint) -> Self {
+        Self(fields: ["kind": .text("move"), "x": .number(at.x), "y": .number(at.y)])
+    }
+
+    static func drag(from: ScreenPoint, to: ScreenPoint) -> Self {
+        Self(fields: ["kind": .text("drag"), "x": .number(from.x), "y": .number(from.y), "x2": .number(to.x), "y2": .number(to.y)])
+    }
+
     /// Natural scrolling: dragging up reveals what is below. Nil when too short to count.
     static func scroll(_ at: ScreenPoint, dx: Double, dy: Double, step: Double = 24) -> Self? {
         let vertical = abs(dy) >= abs(dx)
@@ -92,6 +100,75 @@ struct PinkieInput: Equatable, Sendable {
     }
 }
 
+/// Serializes remote computer actions while coalescing mouse moves so fast trackpad slides never lag clicks.
+@MainActor
+final class PinkieInputQueue {
+    private var actions: [PinkieInput] = []
+    private var pendingMove: ScreenPoint?
+    private var waiter: CheckedContinuation<PinkieInput?, Never>?
+    private var closed = false
+
+    func enqueue(_ input: PinkieInput) {
+        guard !self.closed else { return }
+        // A click, scroll, drag, or key supersedes any older queued pointer move.
+        self.pendingMove = nil
+        if let waiter = self.waiter {
+            self.waiter = nil
+            waiter.resume(returning: input)
+        } else {
+            self.actions.append(input)
+        }
+    }
+
+    func enqueueMove(_ point: ScreenPoint) {
+        guard !self.closed else { return }
+        let clamped = ScreenPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
+        if let waiter = self.waiter {
+            self.waiter = nil
+            waiter.resume(returning: .move(clamped))
+        } else {
+            self.pendingMove = clamped
+        }
+    }
+
+    func next() async -> PinkieInput? {
+        if !self.actions.isEmpty {
+            return self.actions.removeFirst()
+        }
+        if let move = self.pendingMove {
+            self.pendingMove = nil
+            return .move(move)
+        }
+        if self.closed || Task.isCancelled { return nil }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                if !self.actions.isEmpty {
+                    cont.resume(returning: self.actions.removeFirst())
+                } else if let move = self.pendingMove {
+                    self.pendingMove = nil
+                    cont.resume(returning: .move(move))
+                } else if self.closed || Task.isCancelled {
+                    cont.resume(returning: nil)
+                } else {
+                    self.waiter = cont
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish() }
+        }
+    }
+
+    func finish() {
+        self.closed = true
+        self.actions.removeAll()
+        self.pendingMove = nil
+        if let waiter = self.waiter {
+            self.waiter = nil
+            waiter.resume(returning: nil)
+        }
+    }
+}
+
 /// Maps view points to the computer's screen. The picture is drawn aspect-fit, then the whole view is
 /// zoomed about its centre and moved by the pan.
 ///
@@ -111,6 +188,27 @@ struct ScreenMapper: Equatable {
         let y = ((at.y - self.pan.height - self.view.height / 2) / self.zoom + fit.height / 2) / fit.height
         guard (0...1).contains(x), (0...1).contains(y) else { return nil }
         return ScreenPoint(x: x, y: y)
+    }
+
+    /// Maps normalized computer screen coordinates back to view coordinates for drawing the virtual cursor.
+    func viewPoint(_ at: ScreenPoint) -> CGPoint? {
+        guard self.picture.width > 0, self.picture.height > 0, self.view.width > 0, self.view.height > 0 else { return nil }
+        let scale = min(self.view.width / self.picture.width, self.view.height / self.picture.height)
+        let fit = CGSize(width: self.picture.width * scale, height: self.picture.height * scale)
+        let x = (CGFloat(at.x) * fit.width - fit.width / 2) * self.zoom + self.view.width / 2 + self.pan.width
+        let y = (CGFloat(at.y) * fit.height - fit.height / 2) * self.zoom + self.view.height / 2 + self.pan.height
+        return CGPoint(x: x, y: y)
+    }
+
+    /// Translates a relative finger swipe in view points into updated normalized mouse coordinates.
+    func moveCursor(_ current: ScreenPoint, by delta: CGSize, sensitivity: CGFloat = 1.35) -> ScreenPoint {
+        guard self.picture.width > 0, self.picture.height > 0, self.view.width > 0, self.view.height > 0 else { return current }
+        let scale = min(self.view.width / self.picture.width, self.view.height / self.picture.height)
+        let fitWidth = max(1, self.picture.width * scale * self.zoom)
+        let fitHeight = max(1, self.picture.height * scale * self.zoom)
+        let nx = min(1, max(0, current.x + Double(delta.width * sensitivity / fitWidth)))
+        let ny = min(1, max(0, current.y + Double(delta.height * sensitivity / fitHeight)))
+        return ScreenPoint(x: nx, y: ny)
     }
 
     /// Pan that still keeps the zoomed view covering the window.
