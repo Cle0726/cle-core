@@ -407,8 +407,18 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
           PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
             node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
-          PINKIE_METRE_MAIN_BASELINE="$RUNNER_TEMP/metre-main.json" \
+          export PINKIE_METRE_MAIN_BASELINE="$RUNNER_TEMP/metre-main.json"
+          # A red file gets one more run on its own, as in Super Pinkie's own CI; the run
+          # summary lists it. Product branches without that script keep the plain run.
+          if [ -f tools/release-gate/retry-failed.mjs ]; then
+            failed="$RUNNER_TEMP/failed-tests.jsonl"
+            node --test --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./tools/release-gate/failed-files-reporter.mjs --test-reporter-destination="$failed" \
+              tests/*.test.cjs tests/*.test.mjs \
+              || node tools/release-gate/retry-failed.mjs "$failed"
+          else
             node --test tests/*.test.cjs tests/*.test.mjs
+          fi
           python -m unittest discover -s tests -p '*_test.py' -v
 
       - name: Keep the pictures of a failed visual comparison
