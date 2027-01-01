@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Slides in under the top bar when there is a newer version, without taking over: the page under it keeps
 /// working. Swipe it up or put it off, and that version does not come back.
@@ -155,6 +156,7 @@ private struct UpdateSheet: View {
     let installed: String
     /// What the reminder does when its sheet is answered; the settings line has nothing to add.
     var onDone: () -> Void = {}
+    @State private var copiedSource = false
     // Fileprivate, so the views above can still make one.
     @Environment(\.dismiss) fileprivate var dismiss
     @Environment(\.openURL) fileprivate var openURL
@@ -192,6 +194,10 @@ private struct UpdateSheet: View {
                                         .foregroundStyle(Glass.ink)
                                 }
                             }
+                            StitchLine().padding(.vertical, Glass.Space.xs)
+                            Text("iOS 暂不支持 App 内直接覆盖安装。点下方去官网国内直连下载，或添加 SideStore / AltStore 订阅源一键更新；不要卸载旧版，聊天记录与课表都会保留。")
+                                .font(.footnote)
+                                .foregroundStyle(Glass.inkSoft)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(20)
@@ -210,6 +216,16 @@ private struct UpdateSheet: View {
                             } label: { Text("打开下载页").frame(maxWidth: .infinity) }
                                 .buttonStyle(MainPill())
                         }
+
+                        Button {
+                            UIPasteboard.general.string = UpdateRoutes.altStoreSource
+                            self.copiedSource = true
+                        } label: {
+                            Text(self.copiedSource ? "已复制 SideStore / AltStore 订阅源地址" : "复制 SideStore / AltStore 订阅源地址")
+                                .font(.footnote)
+                                .foregroundStyle(Glass.primary)
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, Glass.Space.l)
                     .padding(.vertical, Glass.Space.l)

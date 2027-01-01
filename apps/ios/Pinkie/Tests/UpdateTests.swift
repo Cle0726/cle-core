@@ -56,7 +56,8 @@ private func updates(_ client: Stub, _ defaults: UserDefaults, installed: String
     let real = UpdateRoutes.from()
     #expect(real.routes[0].manifest?.absoluteString == "https://github.com/Cle0726/super-pinkie/releases/latest/download/phone-latest.json")
     #expect(real.routes.count > 1)
-    #expect(real.page("2.5.60").absoluteString == "https://github.com/Cle0726/super-pinkie/releases/tag/v2.5.60")
+    #expect(real.page("2.5.60").absoluteString == "https://cle0726.cv/ios/?v=2.5.60")
+    #expect(UpdateRoutes.from("http://127.0.0.1:1/releases").page("2.5.60").absoluteString == "http://127.0.0.1:1/releases/tag/v2.5.60")
     #expect(real.allows(URL(string: "https://release-assets.githubusercontent.com/x")!))
     for bad in ["http://github.com/x", "https://github.com.evil.example/x", "https://api.cle0726.cv/x"] {
         #expect(!real.allows(URL(string: bad)!))
