@@ -1,7 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.gateway.ExecApprovalItem
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.PinkieCard
@@ -83,7 +83,7 @@ internal fun DirectChatPane(
   notice: @Composable () -> Unit = {},
   cards: List<PinkieCard> = emptyList(),
   answers: PinkieCards = app.pinkieCards,
-  approvals: List<ExecApprovalItem> = emptyList(),
+  approvals: List<GatewayExecApprovalSummary> = emptyList(),
   activePlan: PinkieWorkPlan? = null,
   computerConnected: Boolean = false,
   activeTask: DispatchedComputerTask? = null,
