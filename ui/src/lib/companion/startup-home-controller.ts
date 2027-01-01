@@ -244,7 +244,7 @@ export function createStartupHomeController(
     });
 
   const greetingCache = new Map<string, string>();
-  const previous = new Map<StartupHomeMode, string>();
+  let returnChat = "";
   const recent = new Map<StartupHomeMode, StartupHomeRecentEntry[]>();
   const loadingRecent = new Set<StartupHomeMode>();
   const recentFocus = new WeakMap<
@@ -334,14 +334,6 @@ export function createStartupHomeController(
       return "chat";
     }
     return isKnownStartupMode(agent) ? agent : "chat";
-  };
-
-  const remember = (): void => {
-    const selected = currentMode();
-    const key = currentSessionKey();
-    if (key.startsWith(`agent:${agentForMode(selected)}:`)) {
-      previous.set(selected, key);
-    }
   };
 
   const schedule = (): void => {
@@ -1372,7 +1364,6 @@ export function createStartupHomeController(
       return;
     }
     if (active) {
-      remember();
       draft = null;
       schedule();
       return;
@@ -1403,6 +1394,15 @@ export function createStartupHomeController(
       return null;
     }
     return pane;
+  };
+
+  const cancelModeDraft = (): void => {
+    if (busy) {
+      operation += 1;
+      releaseDraft();
+      busy = false;
+      root.removeAttribute("data-laolao-startup-busy");
+    }
   };
 
   const bindListeners = (): void => {
@@ -1514,25 +1514,34 @@ export function createStartupHomeController(
       leave();
     });
 
-    addListener(win, "laolao:mode-transition-start", () => {
+    addListener(win, "laolao:mode-transition-start", (event) => {
       switchingSince = nowFn();
+      const key =
+        (event as CustomEvent<{ fromSessionKey?: string }>).detail?.fromSessionKey ??
+        currentSessionKey();
+      if (key.startsWith("agent:main:")) {
+        const state = activePane(key)?.state;
+        returnChat =
+          !active &&
+          state?.sessionKey === key &&
+          (state.chatMessages?.length || state.chatSending || state.chatRunId)
+            ? key
+            : "";
+      }
     });
 
     addListener(win, "laolao:mode-session-handoff", (rawEvent) => {
-      if (!switchingSince) {
-        switchingSince = nowFn();
-      }
+      switchingSince ||= nowFn();
       const detail = (rawEvent as CustomEvent<{ sessionKey?: string; mode?: string }>).detail;
       expectedModeSession = detail?.sessionKey ?? "";
-      if (isKnownStartupMode(detail?.mode) && expectedModeSession) {
-        previous.set(detail.mode, expectedModeSession);
+      // Only resume the exact chat chosen by the router. Entering home would
+      // replace it with a blank draft as soon as the transition finishes.
+      if (detail?.mode === "chat" && returnChat && expectedModeSession === returnChat) {
+        expectedModeSession = "";
+        leave();
+        return;
       }
-      if (busy) {
-        operation += 1;
-        releaseDraft();
-        busy = false;
-        root.removeAttribute("data-laolao-startup-busy");
-      }
+      cancelModeDraft();
       enter();
     });
 
@@ -1557,19 +1566,11 @@ export function createStartupHomeController(
       if (!active) {
         return;
       }
-      if (busy) {
-        operation += 1;
-        releaseDraft();
-        busy = false;
-        root.removeAttribute("data-laolao-startup-busy");
-      }
-      remember();
+      cancelModeDraft();
       schedule();
     });
 
-    addListener(win, "laolao:splash-leaving", () => {
-      prepareReveal();
-    });
+    addListener(win, "laolao:splash-leaving", prepareReveal);
 
     addListener(win, "laolao:splash-cleared", (rawEvent) => {
       if (!active) {
@@ -1613,13 +1614,10 @@ export function createStartupHomeController(
     });
     launchDecision = decision;
     active = decision.active;
-    if (active) {
-      root.setAttribute("data-laolao-startup-home", "1");
-    }
-    remember();
     bindListeners();
 
     if (active) {
+      root.setAttribute("data-laolao-startup-home", "1");
       const splash = doc.getElementById("laolao-splash");
       if (!splash) {
         ready = true;

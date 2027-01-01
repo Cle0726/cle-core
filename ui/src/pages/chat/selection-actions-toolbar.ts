@@ -106,13 +106,12 @@ export function installSelectionToolbar(
 
   const candidate = (): Candidate | null => {
     const selection = doc.getSelection();
-    const text = String(selection ?? "").trim();
-    if (
-      !selection ||
-      !isSelectionTextAllowed(text) ||
-      !selection.rangeCount ||
-      selection.isCollapsed
-    ) {
+    // Selection.toString() can flush layout on every auto-follow scroll.
+    if (!selection || !selection.rangeCount || selection.isCollapsed) {
+      return null;
+    }
+    const text = selection.toString().trim();
+    if (!isSelectionTextAllowed(text)) {
       return null;
     }
     const range = selection.getRangeAt(0);

@@ -75,6 +75,23 @@ function createScrollEvent(scrollHeight: number, scrollTop: number, clientHeight
 /* ------------------------------------------------------------------ */
 
 describe("handleChatScroll", () => {
+  it("does not let a queued bottom event undo wheel-up before its scroll arrives", () => {
+    const { host } = createScrollHost();
+    const state = {
+      ...host,
+      chatFollowLocked: true,
+      chatUserNearBottom: false,
+      chatWheelUpUntil: performance.now() + 500,
+    };
+    handleChatScroll(state, createScrollEvent(2000, 1500, 500));
+    expect(state.chatFollowLocked).toBe(true);
+    handleChatScroll(state, createScrollEvent(2000, 900, 500));
+    expect(state.chatFollowLocked).toBe(true);
+    expect(state.chatWheelUpUntil).toBeUndefined();
+    handleChatScroll(state, createScrollEvent(2000, 1500, 500));
+    expect(state.chatFollowLocked).toBe(false);
+  });
+
   it("sets chatUserNearBottom=true when within the 450px threshold", () => {
     const { host } = createScrollHost({});
     // distanceFromBottom = 2000 - 1600 - 400 = 0 → clearly near bottom
@@ -460,6 +477,31 @@ describe("streaming scroll behavior", () => {
     vi.restoreAllMocks();
   });
 
+  it("lets observed mixed replies follow actual size changes instead of polling pending layout", async () => {
+    const { host, container } = createScrollHost({
+      scrollHeight: 2000,
+      scrollTop: 1600,
+      clientHeight: 400,
+    });
+    host.chatHasAutoScrolled = true;
+    scheduleChatScroll(host, false, false, { observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(2000);
+    expect(host.chatScrollTimeout).toBeNull();
+    container.scrollHeight = 2600;
+    vi.advanceTimersByTime(200);
+    expect(container.scrollTop).toBe(2000);
+    scheduleChatScroll(host, false, false, { source: "resize", observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(2600);
+    host.chatFollowLocked = true;
+    host.chatUserNearBottom = false;
+    container.scrollTop = 1200;
+    scheduleChatScroll(host, false, false, { source: "resize", observedStream: true });
+    await host.updateComplete;
+    expect(container.scrollTop).toBe(1200);
+  });
+
   it("multiple rapid scheduleChatScroll calls do not scroll when user is scrolled up", async () => {
     const { host, container } = createScrollHost({
       scrollHeight: 2000,
@@ -651,6 +693,18 @@ describe("programmatic scroll guard", () => {
 
     // Event was suppressed — chatNewMessagesBelow must stay unchanged.
     expect(host.chatNewMessagesBelow).toBe(false);
+  });
+
+  it("keeps following a rounded WebView target as more text arrives, but respects a reader", () => {
+    const { host } = createScrollHost({});
+    host.chatIsProgrammaticScroll = true;
+    host.chatProgrammaticScrollTarget = 13154;
+    host.chatLastScrollTop = 12561;
+    handleChatScroll(host, createScrollEvent(13800, 12560.8, 593));
+    expect(host.chatFollowLocked).toBe(false);
+    expect(host.chatUserNearBottom).toBe(true);
+    handleChatScroll(host, createScrollEvent(13800, 12559, 593));
+    expect(host.chatFollowLocked).toBe(true);
   });
 
   it("suppressed programmatic scroll preserves direction bookkeeping for the next user scroll-up", () => {

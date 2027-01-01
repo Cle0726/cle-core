@@ -132,7 +132,8 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-foote
 /* A tool group is already a continuous stream; individual summaries must
    not replay entrance animations when the native owner updates the group. */
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(:has(> link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+      ~ body
   )
   :is(
     .chat-group--activity,
@@ -150,14 +151,16 @@ html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-foote
    rounded corners. Restore this only without the original sheet so the
    still-installed owner remains untouched. */
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(:has(> link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+      ~ body
   )
   .chat-group.tool
   > .chat-group-messages {
   grid-column: 1 / -1;
 }
 :where(
-    html:not(:has(link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(:has(> link[href*="laolao-tool-stream.css"]:not([disabled]):not([data-pinkie-parked])))
+      ~ body
   )
   .chat-group.tool
   .chat-bubble--tool-shell {

@@ -90,6 +90,68 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-laolao-mode");
 });
 
+describe("returning to an open chat after a mode tour", () => {
+  it.each([
+    ["open conversation", KEY, true, false, false],
+    ["reply in flight", KEY, false, true, false],
+    ["empty home", KEY, false, false, true],
+    ["different fallback after archiving", OTHER, true, false, true],
+  ] as const)(
+    "respects the router destination: %s",
+    async (_, target, history, running, showHome) => {
+      let route = KEY;
+      const root = document.documentElement;
+      root.dataset.laolaoMode = "chat";
+      const main = document.createElement("section");
+      main.className = "chat-main";
+      document.body.append(main);
+      const { pane } = addPane(main, KEY, true);
+      Object.assign(pane.state, {
+        chatMessages: history ? [{ role: "user" }] : [],
+        chatRunId: running ? "active-run" : null,
+      });
+      const createSession = vi.fn(async () => "agent:main:blank");
+      const navigateSession = vi.fn();
+      const home = createStartupHomeController({
+        getHref: () => `http://localhost/chat?session=${route}`,
+        getNavigationType: () => "reload",
+        sessionStorage: null,
+        localStorage: null,
+        gwRequest: vi.fn(async () => ({ sessions: [] })),
+        getSidebarMode: () => "chat",
+        createSession,
+        navigateSession,
+      });
+      cleanup.push(() => home.destroy());
+      home.start();
+      const switchTo = (mode: string, sessionKey: string) => {
+        const emit = (name: string, detail: object) =>
+          window.dispatchEvent(new CustomEvent(name, { detail }));
+        emit("laolao:mode-transition-start", { mode, fromSessionKey: route });
+        emit("laolao:mode-session-handoff", { mode, sessionKey });
+        route = sessionKey;
+        pane.state.sessionKey = route;
+        root.dataset.laolaoMode = mode;
+        emit("laolao:modechange", { mode });
+        emit("laolao:mode-transition-finished", { mode, sessionKey });
+        emit("pinkie:session-selected", { sessionKey });
+      };
+      switchTo("project", "agent:project:main");
+      expect(home.active).toBe(true);
+      switchTo("thinking", "agent:thinking:main");
+      switchTo("chat", target);
+      expect(home.active).toBe(showHome);
+      expect(root.hasAttribute("data-laolao-startup-home")).toBe(showHome);
+      if (!showHome) {
+        await Promise.resolve();
+        expect(home.getStatus().draft).toBeNull();
+        expect(createSession).not.toHaveBeenCalled();
+        expect(navigateSession).not.toHaveBeenCalled();
+      }
+    },
+  );
+});
+
 describe("startup-home window-capture ownership", () => {
   it.each(["keydown", "click"] as const)(
     "does not steal an event an earlier cooperative owner has already canceled (%s)",

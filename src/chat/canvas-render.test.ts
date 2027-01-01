@@ -1,5 +1,5 @@
 // Canvas-render tests cover [embed] shortcode extraction and text stripping.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { extractCanvasFromText, extractCanvasShortcodes } from "./canvas-render.ts";
 
 describe("extractCanvasShortcodes", () => {
@@ -99,6 +99,18 @@ describe("extractCanvasShortcodes edge cases", () => {
 });
 
 describe("extractCanvasFromText", () => {
+  it("skips JSON parsing for command logs but accepts indented objects", () => {
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      extractCanvasFromText("  step 1\n".repeat(500), "exec");
+      expect(parse).not.toHaveBeenCalled();
+      const json = '\n {"kind":"canvas","source":{"type":"url","url":"https://s.test"}}';
+      expect(extractCanvasFromText(json, "exec")).toBeDefined();
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it("returns undefined for empty or non-JSON input", () => {
     expect(extractCanvasFromText(undefined)).toBeUndefined();
     expect(extractCanvasFromText("")).toBeUndefined();

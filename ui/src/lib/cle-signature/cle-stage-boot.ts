@@ -13,7 +13,7 @@
 import { TOOL_LABELS } from "../../pages/chat/phrases.ts";
 import { CLE_ANIMATION } from "./animation-api.ts";
 import { CLE_MARK_SVG, CLE_MARK_SVG_DATA_URI } from "./mark-svg.ts";
-import { CLE_SIGNATURE } from "./signature-geometry.ts";
+import { CLE_SIGNATURE, prepareSignatureSamples } from "./signature-geometry.ts";
 import {
   createCleSpaceFactory,
   resolveClePixelRatio,
@@ -281,6 +281,33 @@ export function startCleStage(
   });
 
   controller.start();
+
+  // WebView2 can spend most of the first tool frame sampling the two ink
+  // paths. Use spare time only; the normal synchronous path remains available.
+  const windowsWebView =
+    doc.documentElement.dataset.pinkiePlatform === "windows" ||
+    (target as { chrome?: { webview?: unknown } }).chrome?.webview !== undefined;
+  if (windowsWebView && typeof win.requestIdleCallback === "function") {
+    const samples = prepareSignatureSamples(doc);
+    const warm = (idle: IdleDeadline) => {
+      if (controller.disposed || doc.hidden) {
+        return;
+      }
+      const end = performance.now() + 4;
+      try {
+        while (idle.timeRemaining() > 1 && performance.now() < end) {
+          if (samples.next().done) {
+            return;
+          }
+        }
+      } catch {
+        // Detached SVG measurement is optional; measure on demand instead.
+        return;
+      }
+      win.requestIdleCallback(warm);
+    };
+    win.requestIdleCallback(warm);
+  }
 
   const domWatch = asObject(pinkie.domWatch) as DomWatchLike | undefined;
   const watchHandle = domWatch?.watch?.(".chat-thread-inner", () => controller.schedule(), {

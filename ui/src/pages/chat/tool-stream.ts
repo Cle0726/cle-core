@@ -678,7 +678,12 @@ function handlePreambleProgressEvent(host: ToolStreamHost, payload: AgentEventPa
   return true;
 }
 
-export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPayload) {
+// Tool snapshots own their update (batched partials, synchronous result).
+// The outer event dispatcher must not also repaint the previous snapshot.
+export function handleAgentEvent(
+  host: ToolStreamHost,
+  payload?: AgentEventPayload,
+): "skip-page-update" | void {
   if (!payload) {
     return;
   }
@@ -688,7 +693,7 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
   // agent events arrive with the server's engine runId.
   const sessionKey = typeof payload.sessionKey === "string" ? payload.sessionKey : undefined;
   if (sessionKey && !uiSessionEventMatches(host, sessionKey, toTrimmedString(payload.agentId))) {
-    return;
+    return "skip-page-update";
   }
 
   // Handle compaction events
@@ -713,6 +718,11 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
   }
 
   if (payload.stream !== "tool") {
+    // The chat event carries the actual text. The parallel raw assistant
+    // notification belongs to the status/process controllers, not this pane.
+    if (payload.stream === "assistant") {
+      return "skip-page-update";
+    }
     return;
   }
 
@@ -769,6 +779,10 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
     host.toolStreamById.set(toolCallId, entry);
     host.toolStreamOrder.push(toolCallId);
   } else {
+    if (phase === "update" && entry.name === name && entry.output === (output || undefined)) {
+      entry.updatedAt = now;
+      return "skip-page-update";
+    }
     entry.name = name;
     if (args !== undefined) {
       entry.args = args;
@@ -786,4 +800,5 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
   entry.message = buildToolStreamMessage(entry);
   trimToolStream(host);
   scheduleToolStreamSync(host, phase === "result");
+  return "skip-page-update";
 }

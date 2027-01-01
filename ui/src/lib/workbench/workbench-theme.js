@@ -4,10 +4,17 @@ export function createWorkbenchTheme(root) {
   function cssColor(value, fallback) {
     const probe = document.createElement("span");
     probe.style.color = value;
-    probe.style.display = "none";
-    document.body.append(probe);
-    const c = getComputedStyle(probe).color;
-    probe.remove();
+    // CSSOM already canonicalizes literal sRGB colors on a detached element.
+    // Appending one span per token during a mode switch forced the entire
+    // conversation to recalculate styles between each read. Keep the original
+    // computed-style path for inherited, relative and unresolved colors.
+    let c = probe.style.color;
+    if (!/^rgba?\([\d.,\s]+\)$/.test(c)) {
+      probe.style.display = "none";
+      document.body.append(probe);
+      c = getComputedStyle(probe).color;
+      probe.remove();
+    }
     const m = c.match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?/);
     if (!m) {
       return fallback;
@@ -55,7 +62,8 @@ export function createWorkbenchTheme(root) {
     }; // reach：从 from 往 to 挪到对 bg 够 min:1 为止（行号按固定比例日间只有 1.7~2.1:1）
   // C.le. 主题：底色、强调色取当前模式的 CSS 变量；语法色固定一套碧琪粉 + C.le. 蓝。
   function themeColors() {
-    const v = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const style = getComputedStyle(document.documentElement);
+    const v = (name) => style.getPropertyValue(name).trim();
     const elevated = cssColor(v("--bg-elevated") || "#2a2030", { r: 42, g: 32, b: 48, a: 1 });
     const text = cssColor(v("--text") || "#efe5ea", { r: 239, g: 229, b: 234, a: 1 });
     const accent = cssColor(v("--accent") || "#ff7aa2", { r: 255, g: 122, b: 162, a: 1 });

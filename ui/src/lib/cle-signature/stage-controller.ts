@@ -8,6 +8,12 @@
  * - 显式生命周期 start() / scan() / schedule() / suspend() / resume() / dispose()，不依赖 DOM 观察器。
  */
 
+import {
+  pinkieResetOpenToolRuns,
+  pinkieSetToolRunOpen,
+  pinkieToolRunIsOpen,
+  type VirtualToolRunMeta,
+} from "../../pages/chat/chat-timeline-view.ts";
 import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.ts";
 import type { CleSpaceFactoryOptions, CleSpaceInstance } from "./space.ts";
 import { createSteps, liveKind, type StepsQueue } from "./steps.ts";
@@ -1607,8 +1613,9 @@ export function createCleStageController(
               previous?.session === key &&
               previous.at >= run.since &&
               previous.ended === undefined
-            )
+            ) {
               return;
+            }
             if (id) {
               const purpose = toolPurpose(normToolName(d.name), d.args, k);
               storedArgs[id] = {
@@ -1719,6 +1726,7 @@ export function createCleStageController(
   function handleSessionSelected(): void {
     lastContextKey = getSessionKey();
     openRuns.clear();
+    pinkieResetOpenToolRuns();
     if (live) {
       live.removeAttribute("data-cle-run");
       live = null;
@@ -1747,6 +1755,28 @@ export function createCleStageController(
     return names
       ? { t: localizeToolDetailZh((names.textContent ?? "").replace(/\s+/g, " ")), m: false }
       : null;
+  }
+
+  function runLabelFromKinds(
+    items: ReadonlyArray<{ kind: string; detail: string; id: string }>,
+  ): string {
+    const refiner = currentRefiner();
+    const count: Record<string, number> = {};
+    for (const item of items) {
+      const k = item.kind || "exec";
+      count[k] = (count[k] || 0) + 1;
+    }
+    const kinds = Object.keys(count);
+    const said = kinds
+      .slice(0, 2)
+      .map((k) => {
+        const one = count[k] === 1 ? items.find((r) => (r.kind || "exec") === k) : undefined;
+        const rec = one ? sessionRecord(one.id) : undefined;
+        const detail = rec?.t || (one?.detail ? localizeToolDetailZh(one.detail) : "");
+        return formatDoneWord(k, count[k], detail, refiner);
+      })
+      .join("，");
+    return kinds.length > 2 ? `${said}，共 ${items.length} 步` : said;
   }
 
   function runLabel(rows: Element[]): string {
@@ -1793,15 +1823,18 @@ export function createCleStageController(
           (failed ? "未成功 · " : "") +
           cleanPurpose(known.purpose) +
           (elapsed ? " · " + elapsed : "");
-        if (b.getAttribute("data-step-title") !== label) b.setAttribute("data-step-title", label);
+        if (b.getAttribute("data-step-title") !== label) {
+          b.setAttribute("data-step-title", label);
+        }
         b.toggleAttribute("data-step-failed", Boolean(failed));
       } else if (b.hasAttribute("data-step-title")) {
         b.removeAttribute("data-step-title");
         b.removeAttribute("data-step-failed");
       }
       const existing = b.querySelector(":scope > .cle-args");
-      if (existing && existing.textContent !== known?.t) existing.remove();
-      else if (existing) {
+      if (existing && existing.textContent !== known?.t) {
+        existing.remove();
+      } else if (existing) {
         continue;
       }
       if (!known?.t) {
@@ -1858,10 +1891,12 @@ export function createCleStageController(
       }
 
       for (const list of runs) {
-        const head = list[0];
+        const head = list[0] as HTMLElement & { pinkieVirtualRun?: VirtualToolRunMeta | null };
+        const virtualRun = head.pinkieVirtualRun ?? null;
         const rows = list.flatMap((g) => [...g.querySelectorAll(".chat-tool-msg-summary")]);
-        const key = (rows[0] && callIdOf(rows[0])) || "";
-        const open = openRuns.has(key);
+        const key = virtualRun?.key || (rows[0] && callIdOf(rows[0])) || "";
+        const open = openRuns.has(key) || pinkieToolRunIsOpen(key);
+        const useVirtual = Boolean(virtualRun && virtualRun.members.length > 1 && !open);
         for (const g of list) {
           if (g.hasAttribute("data-cle-folded") === open) {
             g.toggleAttribute("data-cle-folded", !open);
@@ -1891,12 +1926,24 @@ export function createCleStageController(
         if (btn.getAttribute("aria-expanded") !== String(open)) {
           btn.setAttribute("aria-expanded", String(open));
         }
+        const vMembers = useVirtual ? virtualRun!.members : null;
+        const lastVirtual = vMembers ? vMembers[vMembers.length - 1] : null;
         const lastRow = rows[rows.length - 1];
-        const kind = lastRow?.getAttribute("data-tool-kind") || "exec";
+        const kind = lastVirtual
+          ? sessionRecord(lastVirtual.id)?.k || lastVirtual.kind || "exec"
+          : lastRow?.getAttribute("data-tool-kind") || "exec";
         if (btn.dataset.kind !== kind) {
           btn.dataset.kind = kind;
         }
-        const a = lastRow ? argsOf(lastRow) : null;
+        const a = lastVirtual
+          ? sessionRecord(lastVirtual.id)?.t
+            ? sessionRecord(lastVirtual.id)!
+            : lastVirtual.detail
+              ? { t: localizeToolDetailZh(lastVirtual.detail), m: false }
+              : null
+          : lastRow
+            ? argsOf(lastRow)
+            : null;
         // Resolve each row once. The time span of parallel calls is wall time,
         // never the sum of overlapping tool durations.
         let failures = 0,
@@ -1904,39 +1951,76 @@ export function createCleStageController(
           lastEnd = 0;
         let groupPurpose = "",
           hasCurrent = false,
-          settled = rows.length > 0;
-        for (const row of rows) {
-          const id = callIdOf(row);
-          const rec = storedArgs[id];
-          if (
-            row.hasAttribute("data-step-failed") ||
-            row.classList.contains("chat-tool-msg-summary--error")
-          )
-            failures++;
-          if (!rec || rec.session !== session) {
-            settled = false;
-            continue;
+          settled = vMembers ? vMembers.length > 0 : rows.length > 0;
+        const totalRows = vMembers ? vMembers.length : rows.length;
+        if (vMembers) {
+          for (const member of vMembers) {
+            const id = member.id;
+            const rec = storedArgs[id];
+            if (member.failed || rec?.failed) {
+              failures++;
+            }
+            if (!rec || rec.session !== session) {
+              settled = false;
+              continue;
+            }
+            if (currentPurpose && id === currentId) {
+              hasCurrent = true;
+            }
+            if (rec.purpose) {
+              groupPurpose = rec.purpose;
+            }
+            if (rec.ended === undefined) {
+              settled = false;
+            } else {
+              firstAt = Math.min(firstAt, rec.at);
+              lastEnd = Math.max(lastEnd, rec.ended);
+            }
           }
-          if (currentPurpose && id === currentId) hasCurrent = true;
-          if (rec.purpose) groupPurpose = rec.purpose;
-          if (rec.ended === undefined) settled = false;
-          else {
-            firstAt = Math.min(firstAt, rec.at);
-            lastEnd = Math.max(lastEnd, rec.ended);
+        } else {
+          for (const row of rows) {
+            const id = callIdOf(row);
+            const rec = storedArgs[id];
+            if (
+              row.hasAttribute("data-step-failed") ||
+              row.classList.contains("chat-tool-msg-summary--error")
+            ) {
+              failures++;
+            }
+            if (!rec || rec.session !== session) {
+              settled = false;
+              continue;
+            }
+            if (currentPurpose && id === currentId) {
+              hasCurrent = true;
+            }
+            if (rec.purpose) {
+              groupPurpose = rec.purpose;
+            }
+            if (rec.ended === undefined) {
+              settled = false;
+            } else {
+              firstAt = Math.min(firstAt, rec.at);
+              lastEnd = Math.max(lastEnd, rec.ended);
+            }
           }
         }
-        if (failures) hasFailures = true;
+        if (failures) {
+          hasFailures = true;
+        }
         const elapsed = settled ? compactTime(lastEnd - firstAt) : "";
         const summary = groupPurpose
-          ? rows.length === 1
+          ? totalRows === 1
             ? cleanPurpose(groupPurpose)
-            : rows.length + " 个步骤"
+            : totalRows + " 个步骤"
           : "";
         // Once the only group ends, let the existing turn summary expand it.
         const onlyGroup =
           !liveCard && Boolean(summary) && runs.length === 1 && kids.length === list.length;
         const hideCurrent = (hasCurrent || onlyGroup) && Boolean(key);
-        if (hasCurrent || onlyGroup) currentKey = key;
+        if (hasCurrent || onlyGroup) {
+          currentKey = key;
+        }
         btn.toggleAttribute("data-current-step", hideCurrent);
         if (hideCurrent && btn.hasAttribute("data-bump")) {
           btn.removeAttribute("data-bump");
@@ -1946,9 +2030,17 @@ export function createCleStageController(
         btn.toggleAttribute("data-purpose", Boolean(summary));
         // Read/exec retain their separate filename/command chips. The localized
         // search wording and other headings still join their textual detail.
+        const runTitle = vMembers
+          ? runLabelFromKinds(
+              vMembers.map((m) => ({
+                id: m.id,
+                kind: sessionRecord(m.id)?.k || m.kind || "exec",
+                detail: m.detail,
+              })),
+            )
+          : runLabel(rows);
         const base =
-          summary ||
-          (text && kind !== "read" && kind !== "exec" ? `${runLabel(rows)}：` : runLabel(rows));
+          summary || (text && kind !== "read" && kind !== "exec" ? `${runTitle}：` : runTitle);
         const label = failures ? base + " · " + failures + " 步未成功" : base;
         const b = btn.querySelector("b");
         if (b && b.textContent !== label) {
@@ -1980,10 +2072,13 @@ export function createCleStageController(
       if (card && (currentKey || card.hasAttribute("data-open-key"))) {
         const sum = summaryOf(card);
         if (currentKey) {
-          if (card.dataset.openKey !== currentKey) card.dataset.openKey = currentKey;
+          if (card.dataset.openKey !== currentKey) {
+            card.dataset.openKey = currentKey;
+          }
           const expanded = String(openRuns.has(currentKey));
-          if (sum && sum.getAttribute("aria-expanded") !== expanded)
+          if (sum && sum.getAttribute("aria-expanded") !== expanded) {
             sum.setAttribute("aria-expanded", expanded);
+          }
         } else {
           card.removeAttribute("data-open-key");
           sum?.removeAttribute("aria-expanded");
@@ -2087,12 +2182,15 @@ export function createCleStageController(
       event.preventDefault();
       event.stopPropagation();
       const key = btn.dataset.key ?? "";
-      if (openRuns.has(key)) {
-        openRuns.delete(key);
-      } else {
+      const nextOpen = !(openRuns.has(key) || pinkieToolRunIsOpen(key));
+      if (nextOpen) {
         openRuns.add(key);
+      } else {
+        openRuns.delete(key);
       }
+      pinkieSetToolRunOpen(key, nextOpen, btn);
       shapeRows();
+      schedule();
       return;
     }
     const sum = target.closest(".pinkie-process > .pinkie-process__summary");
@@ -2100,9 +2198,15 @@ export function createCleStageController(
       event.preventDefault();
       const key = sum.parentElement?.dataset.openKey;
       if (key) {
-        if (openRuns.has(key)) openRuns.delete(key);
-        else openRuns.add(key);
+        const nextOpen = !(openRuns.has(key) || pinkieToolRunIsOpen(key));
+        if (nextOpen) {
+          openRuns.add(key);
+        } else {
+          openRuns.delete(key);
+        }
+        pinkieSetToolRunOpen(key, nextOpen, sum);
         shapeRows();
+        schedule();
       }
     }
   };

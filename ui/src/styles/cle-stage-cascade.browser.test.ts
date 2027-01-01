@@ -100,6 +100,35 @@ describe("native CLE stage owns its unboxed row with retained Product cascade", 
   );
 });
 
+it("updates static ink and retained labels when only the head owner changes", () => {
+  const { frame, doc } = mount(false);
+  try {
+    doc.querySelector("summary")!.innerHTML =
+      '<span class="cle-glyph--static"><svg></svg></span>' +
+      '<span class="cle-status"><span>working</span></span>';
+    const check = (native: boolean) => {
+      const style = (selector: string) =>
+        frame.contentWindow!.getComputedStyle(doc.querySelector(selector)!);
+      expect(style(".cle-glyph--static svg").display).toBe(native ? "block" : "inline");
+      expect(style(".cle-status > span").textOverflow).toBe(native ? "ellipsis" : "clip");
+    };
+    check(true);
+    const owner = doc.createElement("link");
+    owner.rel = "stylesheet";
+    owner.href = "data:text/css,#laolao-cle-stage.css";
+    doc.head.append(owner);
+    check(false);
+    owner.setAttribute("disabled", "");
+    check(true);
+    owner.removeAttribute("disabled");
+    check(false);
+    owner.remove();
+    check(true);
+  } finally {
+    frame.remove();
+  }
+});
+
 it("styles the classless process label from retained Product JS without styling message prose", () => {
   const { frame, doc } = mount(false);
   try {

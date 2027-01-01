@@ -859,10 +859,10 @@ describe("chat history render window", () => {
       timestamp: index,
       content: "item " + index,
     }));
-    const html = document.documentElement;
-    const old = html.dataset.pinkiePlatform;
+    const root = document.documentElement;
+    const old = root.dataset.pinkiePlatform;
     try {
-      html.dataset.pinkiePlatform = "windows";
+      root.dataset.pinkiePlatform = "windows";
       const raf = vi.fn(() => 1);
       vi.stubGlobal("requestAnimationFrame", raf);
       renderChatView({ messages, stream: "still writing" });
@@ -871,9 +871,9 @@ describe("chat history render window", () => {
       expect(raf).toHaveBeenCalledTimes(1);
     } finally {
       if (old == null) {
-        delete html.dataset.pinkiePlatform;
+        delete root.dataset.pinkiePlatform;
       } else {
-        html.dataset.pinkiePlatform = old;
+        root.dataset.pinkiePlatform = old;
       }
     }
   });
@@ -2487,6 +2487,41 @@ describe("chat composer sizing", () => {
     await Promise.resolve();
     expect(reads).toBe(0);
 
+    const root = document.documentElement;
+    const previous = root.getAttribute("data-laolao-mode");
+    try {
+      root.dataset.laolaoModePending = "chat";
+      root.dataset.cleLive = "1";
+      root.dataset.pinkieRunning = "";
+      root.dataset.pinkieAway = "";
+      root.dataset.pinkieRest = "";
+      root.dataset.laolaoModeEnter = "1";
+      root.dataset.laolaoStartupReady = "1";
+      render(renderChat(props), container);
+      await Promise.resolve();
+      expect(reads).toBe(0);
+      delete root.dataset.laolaoModePending;
+      delete root.dataset.cleLive;
+      root.dataset.laolaoMode = previous === "chat" ? "project" : "chat";
+      render(renderChat(props), container);
+      await Promise.resolve();
+      expect(reads).toBeGreaterThan(0);
+    } finally {
+      delete root.dataset.laolaoModePending;
+      delete root.dataset.cleLive;
+      delete root.dataset.pinkieRunning;
+      delete root.dataset.pinkieAway;
+      delete root.dataset.pinkieRest;
+      delete root.dataset.laolaoModeEnter;
+      delete root.dataset.laolaoStartupReady;
+      if (previous === null) {
+        delete root.dataset.laolaoMode;
+      } else {
+        root.dataset.laolaoMode = previous;
+      }
+    }
+
+    reads = 0;
     render(renderChat({ ...props, draft: "Another draft" }), container);
     await Promise.resolve();
     expect(reads).toBeGreaterThan(0);

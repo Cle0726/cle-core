@@ -112,6 +112,47 @@ describe("session view memory", () => {
     vi.useRealTimers();
   });
 
+  it("does not schedule a layout read for a confirmed bottom follow; a manual scroll still wins", () => {
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    try {
+      state.chatIsProgrammaticScroll = true;
+      thread.scrollTop = 10 * ROW - VIEW;
+      thread.dispatchEvent(new Event("scroll"));
+      expect(timer).not.toHaveBeenCalled();
+      // Reader moved before the next frame cleared the programmatic flag.
+      thread.scrollTop = 550;
+      thread.dispatchEvent(new Event("scroll"));
+      expect(timer).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(200);
+      keeper.disconnect();
+      keeper.connect();
+      keeper.enter();
+      const back = renderThread(pane, ids("a"));
+      keeper.rendered();
+      expect(back.scrollTop).toBe(550);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it("does not measure an empty loading shell, but follows the first real rows", () => {
+    keeper.leave();
+    Object.assign(state, makeState("b"), { chatMessages: [], chatLoading: true });
+    keeper.enter();
+    const empty = document.createElement("div");
+    empty.className = "chat-thread";
+    pane.replaceChildren(empty);
+    const read = vi.fn(() => VIEW);
+    Object.defineProperty(empty, "scrollHeight", { get: read });
+    keeper.rendered();
+    expect(read).not.toHaveBeenCalled();
+    state.chatMessages = messages("b");
+    state.chatLoading = false;
+    const loaded = renderThread(pane, ids("b"));
+    keeper.rendered();
+    expect(loaded.scrollTop).toBe(10 * ROW - VIEW);
+  });
+
   it("comes back to the message that was being read", () => {
     thread.scrollTop = 550;
     const child = open("b");

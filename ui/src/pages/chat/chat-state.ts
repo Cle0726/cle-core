@@ -98,7 +98,12 @@ import {
   reconcileChatRunLifecycle,
   reconcileStaleChatRunAfterSessionStatePublication,
 } from "./run-lifecycle.ts";
-import { scheduleChatScroll, handleChatScroll, resetChatScroll } from "./scroll.ts";
+import {
+  followChatBottomClean,
+  scheduleChatScroll,
+  handleChatScroll,
+  resetChatScroll,
+} from "./scroll.ts";
 import { cacheChatMessages, readChatMessagesFromCache } from "./session-message-cache.ts";
 import {
   handleAgentEvent,
@@ -1155,9 +1160,39 @@ export function createPageState(
   return state;
 }
 
+// A tool snapshot can already paint the latest text. While the two streams
+// overlap, publish all text to state immediately, but ask Lit for at most one
+// extra bubble paint per frame. Never delay a terminal or the first reply.
+const replyFrames = new WeakMap<ChatPageHost, number>();
+
+function cancelReplyFrame(state: ChatPageHost) {
+  const frame = replyFrames.get(state);
+  if (frame !== undefined) {
+    replyFrames.delete(state);
+    cancelAnimationFrame(frame);
+  }
+}
+
+function scheduleMixedReply(state: ChatPageHost) {
+  if (replyFrames.has(state)) {
+    return;
+  }
+  const session = state.sessionKey;
+  const run = state.chatRunId;
+  const frame = requestAnimationFrame(() => {
+    replyFrames.delete(state);
+    if (session === state.sessionKey && run === state.chatRunId && state.chatStream) {
+      requestPageUpdate(state);
+    }
+  });
+  replyFrames.set(state, frame);
+}
+
 export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventFrame) {
   if (event.event === "chat") {
     const update = event.payload as ChatEventPayload | undefined;
+    const priorRun = state.chatRunId;
+    const priorStream = state.chatStream;
     if (
       typeof window !== "undefined" &&
       update?.sessionKey === state.sessionKey &&
@@ -1165,12 +1200,29 @@ export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventF
     ) {
       window.dispatchEvent(new CustomEvent("pinkie:work-reply", { detail: event }));
     }
-    handleChatGatewayEvent(
-      state as unknown as ChatState,
-      event.payload as ChatEventPayload | undefined,
-    );
-    replayPendingSessionMessageReload(state, event.payload as ChatEventPayload | undefined);
-    requestPageUpdate(state);
+    handleChatGatewayEvent(state as unknown as ChatState, update);
+    replayPendingSessionMessageReload(state, update);
+    // The gateway still owns session aliases and run-id matching. A background
+    // delta or a repeated snapshot can leave the current pane untouched.
+    if (
+      update?.state === "delta" &&
+      priorRun === state.chatRunId &&
+      priorStream &&
+      priorStream !== state.chatStream &&
+      state.chatStream &&
+      state.chatToolMessages?.length &&
+      typeof requestAnimationFrame === "function" &&
+      !globalThis.document?.hidden
+    ) {
+      scheduleMixedReply(state);
+    } else if (
+      update?.state !== "delta" ||
+      priorRun !== state.chatRunId ||
+      priorStream !== state.chatStream
+    ) {
+      cancelReplyFrame(state);
+      requestPageUpdate(state);
+    }
     return;
   }
   if (event.event === "chat.side_result") {
@@ -1180,8 +1232,9 @@ export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventF
     return;
   }
   if (event.event === "agent" || event.event === "session.tool") {
-    handleAgentEvent(state as never, event.payload as never);
-    requestPageUpdate(state);
+    if (handleAgentEvent(state as never, event.payload as never) !== "skip-page-update") {
+      requestPageUpdate(state);
+    }
     return;
   }
   if (event.event === "session.operation") {
@@ -1220,6 +1273,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
   private scrollContentChangedAfterUpdate = false;
   private forceScrollAfterUpdate = false;
   private chatThreadResizeObserver: ResizeObserver | null = null;
+  private chatThreadResizeObserved = false;
   private chatThreadResizeTargets:
     | {
         thread: Element;
@@ -1268,6 +1322,9 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
   }
 
   readonly requestUpdate = () => {
+    if (this.stateValue) {
+      cancelReplyFrame(this.stateValue);
+    }
     this.composerPersistence.persistChangedState();
     this.captureRenderLifecycleChanges();
     this.host.requestUpdate();
@@ -1316,6 +1373,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
 
     this.chatThreadResizeObserver?.disconnect();
     this.chatThreadResizeObserver = null;
+    this.chatThreadResizeObserved = false;
     this.chatThreadResizeTargets = undefined;
     if (!thread || !content) {
       return;
@@ -1323,16 +1381,38 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
 
     // Streamed markdown and mobile composer controls can finish sizing after
     // Lit's update. Follow the rendered geometry so the viewport stays pinned.
+    // ResizeObserver runs after layout and before paint, so following the
+    // bottom here avoids forcing a second synchronous style/layout pass.
     this.chatThreadResizeObserver = new ResizeObserver(() => {
+      this.chatThreadResizeObserved = true;
       const currentState = this.stateValue;
       if (!currentState || currentState.chatManualRefreshInFlight) {
         return;
       }
-      scheduleChatScroll(currentState, false, false, { source: "resize" });
+      const observedStream = this.observingMixedTurn(currentState);
+      if (
+        observedStream &&
+        thread instanceof HTMLElement &&
+        followChatBottomClean(currentState, thread)
+      ) {
+        return;
+      }
+      scheduleChatScroll(currentState, false, false, {
+        source: "resize",
+        observedStream,
+      });
     });
     this.chatThreadResizeObserver.observe(thread);
     this.chatThreadResizeObserver.observe(content);
     this.chatThreadResizeTargets = { thread, content };
+  }
+
+  private observingMixedTurn(state: TState) {
+    return Boolean(
+      this.chatThreadResizeTargets?.content.isConnected &&
+      state.chatToolMessages.length &&
+      (state.chatStream || state.chatStreamSegments.length),
+    );
   }
 
   hostUpdated() {
@@ -1351,7 +1431,21 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
     if (!state || state.chatManualRefreshInFlight) {
       return;
     }
-    scheduleChatScroll(state, force, false, { contentChanged });
+    const observedStream = this.observingMixedTurn(state);
+    if (
+      observedStream &&
+      this.chatThreadResizeObserved &&
+      !force &&
+      state.chatHasAutoScrolled &&
+      state.chatUserNearBottom &&
+      !state.chatFollowLocked
+    ) {
+      return;
+    }
+    scheduleChatScroll(state, force, false, {
+      contentChanged,
+      observedStream,
+    });
   }
 
   restoreComposer(options: { preserveCurrent?: boolean } = {}) {
@@ -1396,6 +1490,7 @@ export class ChatStateController<TState extends ChatPageHost> implements Reactiv
     }
     const state = this.stateValue;
     if (state) {
+      cancelReplyFrame(state);
       clearSessionWorkspaceTimers(state);
     }
     state?.realtimeTalkSession?.stop();

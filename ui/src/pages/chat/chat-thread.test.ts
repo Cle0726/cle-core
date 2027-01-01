@@ -1,6 +1,7 @@
 // Control UI tests cover build chat items behavior.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MessageGroup } from "../../lib/chat/chat-types.ts";
+import * as messageNormalizer from "../../lib/chat/message-normalizer.ts";
 import { extractToolCards } from "../../lib/chat/tool-cards.ts";
 import {
   buildCachedChatItems,
@@ -28,6 +29,25 @@ function createProps(overrides: Partial<BuildChatItemsProps> = {}): BuildChatIte
     ...overrides,
   };
 }
+
+it("does not reparse completed tool snapshots when only the reply grows", () => {
+  const content = '{"stdout":"completed"}';
+  const tool = { role: "toolResult", toolName: "exec", toolCallId: "a", content };
+  const props = createProps({ toolMessages: [tool] });
+  const parse = vi.spyOn(JSON, "parse");
+  try {
+    buildChatItems(props);
+    expect(parse).toHaveBeenCalledWith(content);
+    parse.mockClear();
+    buildChatItems({ ...props, stream: "more text" });
+    expect(parse).not.toHaveBeenCalledWith(content);
+    const result = '{"stdout":"different"}';
+    buildChatItems({ ...props, toolMessages: [{ ...tool, content: result }] });
+    expect(parse).toHaveBeenCalledWith(result);
+  } finally {
+    parse.mockRestore();
+  }
+});
 
 it("retains history DOM across a sliding page, not across sessions or duplicate rows", () => {
   const messages = Array.from({ length: 102 }, (_, i) => ({
@@ -744,6 +764,25 @@ describe("buildChatItems", () => {
         isStreaming: true,
       },
     ]);
+  });
+
+  it("reuses cleaned tool boundaries without reusing a stale prefix or in-place edit", () => {
+    const strip = vi.spyOn(messageNormalizer, "stripMessageDisplayMetadataText");
+    try {
+      const first = { text: "First.", ts: 1 };
+      const second = { text: "First. Next.", ts: 2 };
+      const render = (stream: string) =>
+        buildChatItems(createProps({ streamSegments: [first, second], stream }))
+          .filter((item) => item.kind === "stream")
+          .map((item) => item.text);
+      expect(render("First. Next. A")).toEqual(["First.", "Next.", "A"]);
+      expect(render("First. Next. AB")).toEqual(["First.", "Next.", "AB"]);
+      expect(strip.mock.calls.filter(([text]) => text === second.text)).toHaveLength(1);
+      first.text = "Edited.";
+      expect(render("First. Next. ABC")).toEqual(["Edited.", "First. Next.", "ABC"]);
+    } finally {
+      strip.mockRestore();
+    }
   });
 
   it("deduplicates accumulated stream snapshots around tool cards", () => {

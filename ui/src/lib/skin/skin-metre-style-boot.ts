@@ -66,6 +66,33 @@ export function installMetreSkinStyles(
   style.setAttribute("data-cle-skin", "metre");
   style.textContent = metreCss;
   let disposed = false;
+  let parkTimer: number | undefined;
+
+  // Keep the sheet in cascade order, but don't match thousands of Metre
+  // selectors against every streamed chat fragment in unrelated modes.
+  const syncMedia = () => {
+    const mode = doc.documentElement.dataset.laolaoMode;
+    const pending = doc.documentElement.dataset.laolaoModePending;
+    if (!mode || mode === "metre" || pending === "metre") {
+      target.clearTimeout(parkTimer);
+      parkTimer = undefined;
+      if (style.media) {
+        style.removeAttribute("media");
+      }
+    } else if (!style.isConnected) {
+      style.media = "not all";
+    } else if (!style.media && parkTimer === undefined) {
+      // Let outgoing board and flying-note animations finish first.
+      parkTimer = target.setTimeout(() => {
+        parkTimer = undefined;
+        const current = doc.documentElement.dataset.laolaoMode;
+        const currentPending = doc.documentElement.dataset.laolaoModePending;
+        if (!disposed && current && current !== "metre" && currentPending !== "metre") {
+          style.media = "not all";
+        }
+      }, 2000);
+    }
+  };
   const sync = (): void => {
     if (disposed) {
       return;
@@ -74,12 +101,13 @@ export function installMetreSkinStyles(
       style.remove();
       return;
     }
-    // Keep the original bundled CSS position between Product's prelude and
-    // its later stylesheets. The static native platform sheet's font rules
-    // cannot outrank the more specific Metre rules.
+    syncMedia();
     const nativeEntry = Array.from(
       doc.head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]'),
     ).find((link) => /\/assets\/index(?:-[\w-]+)?\.css$/.test(stylesheetPath(link)));
+    // Keep the original bundled CSS position between Product's prelude and
+    // its later stylesheets. The static native platform sheet's font rules
+    // cannot outrank the more specific Metre rules.
     if (nativeEntry) {
       if (nativeEntry.nextSibling !== style) {
         doc.head.insertBefore(style, nativeEntry.nextSibling);
@@ -91,37 +119,39 @@ export function installMetreSkinStyles(
 
   const win = target as Window & typeof globalThis;
   const env = { doc, MutationObserverCtor: win.MutationObserver };
-  const observer =
+  // Never observe document.body / chat-thread streaming mutations: only watch
+  // <head> for stylesheet changes and <html> attributes for mode switches.
+  const headObserver =
     typeof win.MutationObserver === "function"
       ? createObserver((records) => {
           if (
             records.some((record) => {
               if (record.type === "attributes") {
-                return record.target === doc.documentElement || record.target.nodeName === "LINK";
+                return record.target.nodeName === "LINK";
               }
-              if (record.target === doc.head) {
-                return true;
-              }
-              return [...record.addedNodes, ...record.removedNodes].some((node) => {
-                if (node === style || node.nodeName === "LINK") {
-                  return true;
-                }
-                return (
-                  node.nodeType === 1 &&
-                  Boolean((node as Element).querySelector('link[rel~="stylesheet"]'))
-                );
-              });
+              return (
+                record.target === doc.head ||
+                [...record.addedNodes, ...record.removedNodes].some(
+                  (node) => node === style || node.nodeName === "LINK",
+                )
+              );
             })
           ) {
             sync();
           }
         }, env)
       : null;
-  observer?.observe(doc.documentElement, {
+  headObserver?.observe(doc.head, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["href", "rel", "disabled", "media", "data-pinkie-parked", "data-laolao-mode"],
+    attributeFilter: ["href", "rel", "disabled", "media", "data-pinkie-parked"],
+  });
+  const rootObserver =
+    typeof win.MutationObserver === "function" ? createObserver(() => sync(), env) : null;
+  rootObserver?.observe(doc.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-laolao-mode", "data-laolao-mode-pending"],
   });
   target.addEventListener("laolao:modechange", sync);
   target.addEventListener("pageshow", sync);
@@ -141,7 +171,9 @@ export function installMetreSkinStyles(
         return;
       }
       disposed = true;
-      observer?.disconnect();
+      target.clearTimeout(parkTimer);
+      headObserver?.disconnect();
+      rootObserver?.disconnect();
       target.removeEventListener("laolao:modechange", sync);
       target.removeEventListener("pageshow", sync);
       target.removeEventListener("resize", sync);

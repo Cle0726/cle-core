@@ -304,8 +304,11 @@ export function pinkieHistoryRenderOptions<T extends object>(options: T): T {
 }
 
 export function pinkieHistoryPane(options: HistoryOptions = {}): HistoryPane | null {
+  const doc = globalThis.document;
   const panes = Array.from(
-    globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || [],
+    (typeof doc?.getElementsByTagName === "function"
+      ? doc.getElementsByTagName("openclaw-chat-pane")
+      : doc?.querySelectorAll?.("openclaw-chat-pane")) || [],
   ) as unknown as HistoryPane[];
   const sameSession = (pane: HistoryPane) =>
     !options.sessionKey || pane.state?.sessionKey === options.sessionKey;
@@ -650,4 +653,143 @@ export function pinkieTimelineMore(event: Event, key: string): unknown {
   return pinkieTimelineUpdate(event.currentTarget, () => {
     pinkieTimelineView(key).count += 80;
   });
+}
+
+/* ── Tool-run & process-list virtualization state ─────────────────────────── */
+export const VIRTUAL_PROCESS_ROW_THRESHOLD = 20;
+export const VIRTUAL_PROCESS_WINDOW_SIZE = 16;
+export const VIRTUAL_PROCESS_OVERSCAN = 6;
+export const VIRTUAL_PROCESS_ESTIMATED_ROW_PX = 36;
+
+export type VirtualToolRunMember = {
+  id: string;
+  kind: string;
+  failed: boolean;
+  detail: string;
+};
+
+export type VirtualToolRunMeta = {
+  key: string;
+  members: VirtualToolRunMember[];
+};
+
+const openToolRuns = new Set<string>();
+const processVirtualWindows = new Map<string, { start: number; end: number; total: number }>();
+
+export function pinkieToolRunIsOpen(key: string): boolean {
+  return Boolean(key) && openToolRuns.has(key);
+}
+
+export function pinkieSetToolRunOpen(
+  key: string,
+  open: boolean,
+  target?: EventTarget | null,
+): boolean {
+  if (!key) {
+    return false;
+  }
+  const changed = open ? !openToolRuns.has(key) : openToolRuns.has(key);
+  if (open) {
+    openToolRuns.add(key);
+  } else {
+    openToolRuns.delete(key);
+  }
+  if (changed && target) {
+    pinkieTimelineUpdate(target, () => {});
+  } else if (changed) {
+    timelineViewVersion += 1;
+  }
+  return open;
+}
+
+export function pinkieToggleToolRun(key: string, target?: EventTarget | null): boolean {
+  return pinkieSetToolRunOpen(key, !pinkieToolRunIsOpen(key), target);
+}
+
+export function pinkieResetOpenToolRuns(): void {
+  if (openToolRuns.size || processVirtualWindows.size) {
+    openToolRuns.clear();
+    processVirtualWindows.clear();
+    timelineViewVersion += 1;
+  }
+}
+
+export function pinkieProcessVirtualWindow(
+  cardKey: string,
+  total: number,
+): { start: number; end: number } {
+  if (total <= VIRTUAL_PROCESS_ROW_THRESHOLD) {
+    return { start: 0, end: total };
+  }
+  const saved = processVirtualWindows.get(cardKey);
+  if (!saved) {
+    const start = Math.max(0, total - VIRTUAL_PROCESS_WINDOW_SIZE);
+    return { start, end: total };
+  }
+  // If the reader was parked at the live tail, keep following new steps smoothly.
+  if (saved.end >= saved.total) {
+    const start = Math.max(0, total - VIRTUAL_PROCESS_WINDOW_SIZE);
+    saved.start = start;
+    saved.end = total;
+    saved.total = total;
+    return { start, end: total };
+  }
+  const start = Math.max(0, Math.min(saved.start, total - 1));
+  const end = Math.max(start + 1, Math.min(saved.end, total));
+  saved.start = start;
+  saved.end = end;
+  saved.total = total;
+  return { start, end };
+}
+
+export function pinkieSyncProcessVirtualWindows(
+  thread: HTMLElement,
+  viewportBox: { top: number; bottom: number },
+): void {
+  const boxes = thread.querySelectorAll<HTMLElement>(
+    ".pinkie-process__rows[data-pinkie-virtual-total]",
+  );
+  if (!boxes.length) {
+    return;
+  }
+  let changed = false;
+  for (const box of boxes) {
+    const cardKey = box.dataset.pinkieVirtualCard || "";
+    const total = Number(box.dataset.pinkieVirtualTotal || 0);
+    if (!cardKey || total <= VIRTUAL_PROCESS_ROW_THRESHOLD) {
+      continue;
+    }
+    const rect = box.getBoundingClientRect();
+    if (rect.bottom < viewportBox.top - 400 || rect.top > viewportBox.bottom + 400) {
+      continue;
+    }
+    const rowPx = VIRTUAL_PROCESS_ESTIMATED_ROW_PX;
+    const relTop = Math.max(0, viewportBox.top - rect.top);
+    const relBottom = Math.max(relTop, viewportBox.bottom - rect.top);
+    const nextStart = Math.max(0, Math.floor(relTop / rowPx) - VIRTUAL_PROCESS_OVERSCAN);
+    const nextEnd = Math.min(
+      total,
+      Math.max(
+        nextStart + VIRTUAL_PROCESS_WINDOW_SIZE,
+        Math.ceil(relBottom / rowPx) + VIRTUAL_PROCESS_OVERSCAN,
+      ),
+    );
+    const prev = processVirtualWindows.get(cardKey) ?? {
+      start: Number(box.dataset.pinkieVirtualStart || 0),
+      end: Number(box.dataset.pinkieVirtualEnd || total),
+      total,
+    };
+    if (
+      Math.abs(nextStart - prev.start) >= 3 ||
+      Math.abs(nextEnd - prev.end) >= 3 ||
+      (nextEnd === total && prev.end !== total) ||
+      (nextStart === 0 && prev.start !== 0)
+    ) {
+      processVirtualWindows.set(cardKey, { start: nextStart, end: nextEnd, total });
+      changed = true;
+    }
+  }
+  if (changed) {
+    pinkieTimelineUpdate(thread, () => {});
+  }
 }

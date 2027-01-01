@@ -173,8 +173,12 @@ export function extractCanvasFromText(
   outputText: string | undefined,
   _toolName?: string,
 ): CanvasPreview | undefined {
-  const parsed = outputText ? asOptionalRecord(safeParseJson(outputText)) : undefined;
-  return coerceCanvasPreview(parsed);
+  // Only JSON objects can carry a canvas. Ordinary streaming stdout should
+  // not allocate a SyntaxError for every preview probe.
+  if (!outputText || !/^\s*\{/.test(outputText)) {
+    return undefined;
+  }
+  return coerceCanvasPreview(asOptionalRecord(safeParseJson(outputText)));
 }
 
 /** Extracts [embed ...] shortcodes outside code fences and returns stripped text. */
