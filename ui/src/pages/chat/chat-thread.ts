@@ -617,6 +617,21 @@ function sanitizeStreamText(text: string): string {
   return stripped.trim().length > 0 ? stripped : "";
 }
 
+// Each tool can freeze another cumulative snapshot. Do not rescan all the
+// old reply prefixes for display metadata on every stdout fragment. Keep
+// ownership with the segment, not a session-global cache of large strings.
+const segmentText = new WeakMap<ChatStreamSegment, { raw: string; clean: string }>();
+function sanitizedSegmentText(segment: ChatStreamSegment): string {
+  const raw = segment.text;
+  const cached = segmentText.get(segment);
+  if (cached && cached.raw === raw) {
+    return cached.clean;
+  }
+  const clean = sanitizeStreamText(raw);
+  segmentText.set(segment, { raw, clean });
+  return clean;
+}
+
 function shouldRenderQueuedSendInThread(item: ChatQueueItem): boolean {
   if (typeof item.sendSubmittedAtMs !== "number" || item.sendState === "failed") {
     return false;
@@ -916,7 +931,7 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
   for (let i = 0; i < maxLen; i++) {
     if (i < indexedSegments.length) {
       const segment = indexedSegments[i];
-      const text = sanitizeStreamText(segment.text);
+      const text = sanitizedSegmentText(segment);
       const usesAccumulatedText = streamSegmentUsesAccumulatedText(segment);
       const visibleText = usesAccumulatedText
         ? trimAccumulatedStreamPrefix(text, previousAccumulatedStreamText)
@@ -952,7 +967,7 @@ export function buildChatItems(input: BuildChatItemsProps): Array<ChatItem | Mes
     }
   }
   for (const segment of keyedSegments) {
-    const text = sanitizeStreamText(segment.text);
+    const text = sanitizedSegmentText(segment);
     if (text.length === 0) {
       continue;
     }
