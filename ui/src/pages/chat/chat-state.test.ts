@@ -4,7 +4,12 @@ import {
   applyRemoteSlashCommandsResult,
   resetChatSlashCommandMetadataForTest,
 } from "./chat-commands.ts";
-import { refreshChatMetadata, resolveChatAvatarUrl, type ChatPageHost } from "./chat-state.ts";
+import {
+  handlePageGatewayEvent,
+  refreshChatMetadata,
+  resolveChatAvatarUrl,
+  type ChatPageHost,
+} from "./chat-state.ts";
 
 vi.mock("../../app/assistant-identity.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/assistant-identity.ts")>()),
@@ -13,6 +18,70 @@ vi.mock("../../app/assistant-identity.ts", async (importOriginal) => ({
 
 afterEach(() => {
   resetChatSlashCommandMetadataForTest();
+});
+
+describe("gateway tool output batching", () => {
+  it.each(["agent", "session.tool"])(
+    "publishes only flushed %s snapshots and never loses a final result",
+    (event) => {
+      vi.useFakeTimers();
+      try {
+        const requestUpdate = vi.fn();
+        const state = {
+          sessionKey: "agent:main:current",
+          chatRunId: "run",
+          chatStream: "before command",
+          chatStreamSegments: [],
+          toolStreamById: new Map(),
+          toolStreamOrder: [],
+          toolStreamSyncTimer: null,
+          chatToolMessages: [],
+          requestUpdate,
+        } as unknown as ChatPageHost;
+        const emit = (phase: string, text: string, sessionKey = state.sessionKey) =>
+          handlePageGatewayEvent(state, {
+            type: "event",
+            event,
+            payload: {
+              stream: "tool",
+              runId: "run",
+              sessionKey,
+              ts: 10,
+              seq: 1,
+              data: {
+                toolCallId: "one",
+                name: "exec",
+                phase,
+                ...(phase === "result" ? { result: text } : { partialResult: text }),
+              },
+            },
+          });
+        emit("start", "");
+        for (let i = 0; i < 50; i++) {
+          emit("update", "line " + i);
+        }
+        expect(requestUpdate).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(80);
+        expect(requestUpdate).toHaveBeenCalledTimes(1);
+        expect(state.chatStreamSegments).toMatchObject([
+          { text: "before command", toolCallId: "one" },
+        ]);
+        expect(state.chatToolMessages[0]?.content).toMatchObject([{}, { text: "line 49" }]);
+        emit("update", "line 49");
+        emit("update", "other tab", "agent:main:other");
+        vi.advanceTimersByTime(100);
+        expect(requestUpdate).toHaveBeenCalledTimes(1);
+        emit("update", "one more");
+        emit("result", "finished");
+        expect(state.chatToolMessages[0]?.content).toMatchObject([{}, { text: "finished" }]);
+        expect(requestUpdate).toHaveBeenCalledTimes(2);
+        vi.advanceTimersByTime(100);
+        expect(requestUpdate).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("resolveChatAvatarUrl", () => {

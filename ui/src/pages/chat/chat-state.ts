@@ -1180,8 +1180,9 @@ export function handlePageGatewayEvent(state: ChatPageHost, event: GatewayEventF
     return;
   }
   if (event.event === "agent" || event.event === "session.tool") {
-    handleAgentEvent(state as never, event.payload as never);
-    requestPageUpdate(state);
+    if (handleAgentEvent(state as never, event.payload as never) !== "skip-page-update") {
+      requestPageUpdate(state);
+    }
     return;
   }
   if (event.event === "session.operation") {
