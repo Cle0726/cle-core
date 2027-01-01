@@ -653,6 +653,18 @@ describe("programmatic scroll guard", () => {
     expect(host.chatNewMessagesBelow).toBe(false);
   });
 
+  it("keeps following a rounded WebView target as more text arrives, but respects a reader", () => {
+    const { host } = createScrollHost({});
+    host.chatIsProgrammaticScroll = true;
+    host.chatProgrammaticScrollTarget = 13154;
+    host.chatLastScrollTop = 12561;
+    handleChatScroll(host, createScrollEvent(13800, 12560.8, 593));
+    expect(host.chatFollowLocked).toBe(false);
+    expect(host.chatUserNearBottom).toBe(true);
+    handleChatScroll(host, createScrollEvent(13800, 12559, 593));
+    expect(host.chatFollowLocked).toBe(true);
+  });
+
   it("suppressed programmatic scroll preserves direction bookkeeping for the next user scroll-up", () => {
     const { host } = createScrollHost({});
     host.chatUserNearBottom = true;

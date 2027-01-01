@@ -166,12 +166,19 @@ export function handleChatScroll(host: ChatScrollHost, event: Event) {
   // Only suppress if scrollTop is still at or above the position we scrolled to;
   // if it dropped below, the user scrolled up during the guard window and we must
   // process the event so streaming stops pinning them back to the bottom.
-  const isUserScrollUp = delta < 0;
+  // WebView2 reports fractional scrollTop at desktop zoom, but scrollHeight
+  // and clientHeight are integers. A target rounded down by less than one CSS
+  // pixel isn't a reader scrolling up, even if the next chunk has arrived.
+  const atProgrammaticTarget =
+    host.chatIsProgrammaticScroll &&
+    Math.abs(scrollTop + container.clientHeight - host.chatProgrammaticScrollTarget) < 1;
+  const isUserScrollUp = delta < 0 && !(delta > -1 && atProgrammaticTarget);
   const isDeliberateScrollUp = delta < -HEADER_HIDE_SCROLL_DELTA;
   if (
     host.chatIsProgrammaticScroll &&
     !isUserScrollUp &&
-    container.scrollTop >= host.chatProgrammaticScrollTarget - container.clientHeight
+    (atProgrammaticTarget ||
+      scrollTop >= host.chatProgrammaticScrollTarget - container.clientHeight)
   ) {
     return;
   }
