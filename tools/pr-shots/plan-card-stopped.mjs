@@ -80,11 +80,46 @@ const aboveLastUserMessage = (page) =>
     return Boolean(card.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+async function answeredAfterUser(page) {
+  try {
+    await page.waitForFunction(
+      () => {
+        const groups = [
+          ...document.querySelectorAll(
+            ".chat-thread-inner .chat-group.user, .chat-thread-inner .chat-group.assistant",
+          ),
+        ].filter((group) => !group.closest(".pinkie-process"));
+        return groups.at(-1)?.classList.contains("assistant");
+      },
+      null,
+      { timeout: 30_000 },
+    );
+  } catch (error) {
+    console.log(await describeThread(page));
+    throw error;
+  }
+}
+
+// Printed when a step fails, so the log alone says what the page showed.
+const describeThread = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".chat-thread-inner .chat-group, .pk-plan")]
+      .map((node) => {
+        const state = node.dataset.state ? ` [${node.dataset.state}]` : "";
+        return `${node.className}${state} :: ${node.textContent.replace(/\s+/g, " ").slice(0, 90)}`;
+      })
+      .join("\n"),
+  );
+
 // A run the composer did not start, then stopped: it spins, then it does not.
 async function runThenStop(page, gateway) {
   await assertStopped(page);
   const run = { runId: "plan-run-1", sessionKey: "main" };
-  await gateway.emitGatewayEvent("agent", { ...run, stream: "lifecycle", data: { phase: "start" } });
+  await gateway.emitGatewayEvent("agent", {
+    ...run,
+    stream: "lifecycle",
+    data: { phase: "start" },
+  });
   const card = await cardIn(page, "running");
   assert.equal(await card.locator(".pk-plan__count").textContent(), "2 / 4");
   await gateway.emitGatewayEvent("chat", { ...run, state: "aborted" });
@@ -113,8 +148,9 @@ await captureShots({
     await input.fill("顺便导出成表格");
     await page.locator(".agent-chat__input .chat-send-btn").first().click();
     const request = await gateway.waitForRequest("chat.send");
-    const run = { runId: request.params.idempotencyKey, sessionKey: "main" };
-    await gateway.patchSession("main", {
+    const { sessionKey } = request.params;
+    const run = { runId: request.params.idempotencyKey, sessionKey };
+    await gateway.patchSession(sessionKey, {
       activeRunIds: [run.runId],
       hasActiveRun: true,
       status: "running",
@@ -124,16 +160,19 @@ await captureShots({
       stream: "lifecycle",
       data: { phase: "start" },
     });
+    const reply = "好，我把导出表格加进清单，接着做。";
     await gateway.emitGatewayEvent("chat", {
       ...run,
       state: "delta",
+      deltaText: reply,
       message: {
         role: "assistant",
-        content: [{ type: "text", text: "好，我把导出表格加进清单。" }],
+        content: [{ type: "text", text: reply }],
         timestamp: Date.now(),
       },
     });
-    await page.getByText("好，我把导出表格加进清单。").first().waitFor({ timeout: 30_000 });
+    // The new turn has to exist before the rewritten list can move into it.
+    await answeredAfterUser(page);
     await assertStopped(page);
     assert.equal(await aboveLastUserMessage(page), true);
 
@@ -145,9 +184,15 @@ await captureShots({
       data: { name: "plan_update", phase: "result", toolCallId: "call-plan-2" },
     });
     await page.waitForTimeout(500);
-    const added = [...first.map((status, index) => [texts[index], status]), ["导出成表格", "pending"]];
+    const added = [
+      ...first.map((status, index) => [texts[index], status]),
+      ["导出成表格", "pending"],
+    ];
     await gateway.resolveDeferred("pinkie.plan.get", planOf(added, Date.now()));
-    const card = await cardIn(page, "running");
+    const card = await cardIn(page, "running").catch(async (error) => {
+      console.log(await describeThread(page));
+      throw error;
+    });
     await page.waitForFunction(() => document.querySelectorAll(".pk-plan__item").length === 5);
     assert.equal(await card.locator(".pk-plan__count").textContent(), "2 / 5");
     assert.equal(await aboveLastUserMessage(page), false);
