@@ -72,6 +72,34 @@ type ResultCallback = (payload: unknown) => void;
 type ToastPayload = { message?: string; path?: string; actionLabel?: string };
 type PanelSize = { width: number; height: number };
 
+type ActiveMaterialBridge = {
+  available: () => boolean;
+  request: (target: MaterialTarget, action: string) => Promise<NativeMaterialResult>;
+  revealToast: (payload: ToastPayload) => void;
+};
+
+const activeMaterialBridges = new WeakMap<Window, ActiveMaterialBridge>();
+
+export function hasActiveMaterialBridge(win: Window): boolean {
+  return activeMaterialBridges.get(win)?.available() ?? false;
+}
+
+export function requestActiveMaterialAction(
+  win: Window,
+  target: MaterialTarget,
+  action: string,
+): Promise<NativeMaterialResult> {
+  const bridge = activeMaterialBridges.get(win);
+  if (!bridge || !bridge.available()) {
+    return Promise.reject(new Error("当前环境不支持原生文件预览。"));
+  }
+  return bridge.request(target, action);
+}
+
+export function showActiveMaterialToast(win: Window, payload: ToastPayload): void {
+  activeMaterialBridges.get(win)?.revealToast(payload);
+}
+
 const RESULT_GLOBAL = "__laolaoMaterialPreviewResult";
 const TOAST_GLOBAL = "__laolaoMaterialPreviewToast";
 const SIZE_STORAGE_KEY = "laolao-material-preview-size-v2";
@@ -501,6 +529,16 @@ export function createMaterialPreviewPanel(
     rail: Element | null = null,
   ): Promise<void> {
     if (action === "preview") {
+      if (target.kind !== "external") {
+        const tabEvent = new CustomEvent("pinkie:open-file-tab", {
+          detail: { path: target.path },
+          cancelable: true,
+        });
+        if (!doc.dispatchEvent(tabEvent)) {
+          closePreview(rail);
+          return Promise.resolve();
+        }
+      }
       if (messageHandler("laolaoBrowserWorkspace")) {
         closePreview(rail);
       }
@@ -925,11 +963,21 @@ export function createMaterialPreviewPanel(
       });
   }
 
+  const bridgeEntry: ActiveMaterialBridge = {
+    available: nativeBridgeAvailable,
+    request: requestNativeAction,
+    revealToast,
+  };
+  activeMaterialBridges.set(win, bridgeEntry);
+
   function dispose(): void {
     if (disposed) {
       return;
     }
     disposed = true;
+    if (activeMaterialBridges.get(win) === bridgeEntry) {
+      activeMaterialBridges.delete(win);
+    }
     // Each abandon/cancel deletes only its own entry; Set and Map iteration
     // tolerates deleting the current entry.
     for (const abandon of sidebarAbandons) {
