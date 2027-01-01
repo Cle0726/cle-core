@@ -11,9 +11,19 @@ import {
 import { modelBrand, modelGroup } from "./model-display.ts";
 import type { ModelLike } from "./model-family-folding.ts";
 
+const modelLikesCache = new WeakMap<readonly ModelCatalogEntry[], ModelLike[]>();
+const catalogByRefCache = new WeakMap<
+  readonly ModelCatalogEntry[],
+  Map<string, ModelCatalogEntry>
+>();
+
 /** Catalog entries as the pure engine's `ModelLike`. */
 export function toModelLikes(catalog: readonly ModelCatalogEntry[]): ModelLike[] {
-  return catalog.map((entry) => {
+  const cached = modelLikesCache.get(catalog);
+  if (cached && cached.length === catalog.length) {
+    return cached;
+  }
+  const built = catalog.map((entry) => {
     // Older catalog endpoints may include richer route metadata even though
     // the common UI catalog type contains only the shared fields. Preserve
     // the fields used by family folding (API boundaries and legal efforts).
@@ -39,6 +49,8 @@ export function toModelLikes(catalog: readonly ModelCatalogEntry[]): ModelLike[]
         typeof route.thinkingDefault === "string" ? route.thinkingDefault : undefined,
     };
   });
+  modelLikesCache.set(catalog, built);
+  return built;
 }
 
 export function qualified(entry: { id: string; provider: string }): string {
@@ -54,7 +66,18 @@ export function findCatalogEntryByRef(
   if (!wanted) {
     return undefined;
   }
-  return catalog.find((entry) => qualified(entry).toLowerCase() === wanted);
+  let index = catalogByRefCache.get(catalog);
+  if (!index || index.size === 0 && catalog.length > 0) {
+    index = new Map<string, ModelCatalogEntry>();
+    for (const entry of catalog) {
+      const key = qualified(entry).toLowerCase();
+      if (!index.has(key)) {
+        index.set(key, entry);
+      }
+    }
+    catalogByRefCache.set(catalog, index);
+  }
+  return index.get(wanted);
 }
 
 export type PickerCatalogRequest = CatalogRpc;

@@ -4009,8 +4009,25 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
     return true;
   }
 
+  let audioIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleAudioSuspend(ctx: AudioContext): void {
+    if (audioIdleTimer) {
+      clearTimeout(audioIdleTimer);
+    }
+    audioIdleTimer = setTimeout(() => {
+      audioIdleTimer = null;
+      if (audio.ctx === ctx && ctx.state === "running" && typeof ctx.suspend === "function") {
+        void ctx.suspend().catch(() => {});
+      }
+    }, 3000);
+  }
+
   function ensureAudio(): AudioContext | null {
     if (audio.ctx) {
+      if (audio.ctx.state === "suspended" && typeof audio.ctx.resume === "function") {
+        void audio.ctx.resume().catch(() => {});
+      }
+      scheduleAudioSuspend(audio.ctx);
       return audio.ctx;
     }
     const AC = getWebAudioCtor(winRef);
@@ -4035,6 +4052,7 @@ export function createStudyGameFx(options: StudyGameFxOptions = {}): StudyGameFx
     audio.wet.gain.value = 0.28;
     audio.wet.connect(conv);
     conv.connect(audio.master);
+    scheduleAudioSuspend(ctx);
     return ctx;
   }
 

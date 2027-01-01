@@ -311,22 +311,44 @@ export function routedFamilyId(family: ModelFamily, level: string): string {
   return sorted[0] ? family.byLevel[sorted[0]] : family.canonical;
 }
 
+const dynamicFamilyBucketsCache = new WeakMap<
+  readonly ModelLike[],
+  { length: number; buckets: Map<string, ModelLike[]> }
+>();
+
+function dynamicFamilyBuckets(catalog: readonly ModelLike[]): Map<string, ModelLike[]> {
+  const cached = dynamicFamilyBucketsCache.get(catalog);
+  if (cached && cached.length === catalog.length) {
+    return cached.buckets;
+  }
+  const buckets = new Map<string, ModelLike[]>();
+  for (const entry of catalog) {
+    if (entry.available === false) {
+      continue;
+    }
+    const base = entry.id.replace(FAMILY_SUFFIX, "");
+    const key = `${entry.provider}\0${modelOrigin(entry)}\0${base}`;
+    const list = buckets.get(key);
+    if (list) {
+      list.push(entry);
+    } else {
+      buckets.set(key, [entry]);
+    }
+  }
+  dynamicFamilyBucketsCache.set(catalog, { length: catalog.length, buckets });
+  return buckets;
+}
+
 export function dynamicFamily(
   model: ModelLike | null | undefined,
   catalog: readonly ModelLike[] | null | undefined,
 ): ModelFamily | null {
-  if (!model) {
+  if (!model || !catalog?.length) {
     return null;
   }
   const base = model.id.replace(FAMILY_SUFFIX, "");
-  const variants = (catalog ?? []).filter(
-    (entry) =>
-      entry.provider === model.provider &&
-      entry.available !== false &&
-      modelOrigin(entry) === modelOrigin(model) &&
-      (entry.id === base ||
-        (FAMILY_SUFFIX.test(entry.id) && entry.id.replace(FAMILY_SUFFIX, "") === base)),
-  );
+  const key = `${model.provider}\0${modelOrigin(model)}\0${base}`;
+  const variants = dynamicFamilyBuckets(catalog).get(key) ?? [];
   if (variants.length < 2) {
     return null;
   }
