@@ -38,7 +38,7 @@ final class PinkieModel {
     let rooms: PinkieRooms
     let front = RoomFront()
     let memory: PinkieMemory
-    let plan: PinkiePlanStore
+    let plan: PinkieWorkPlanStore
     let live: PinkieLive
     let workbench: PocketWorkClient
     let directChat: PinkieDirectChat
@@ -87,7 +87,7 @@ final class PinkieModel {
         self.chats = PinkieChats(request: request)
         self.rooms = PinkieRooms(request: request)
         self.memory = PinkieMemory(request: request)
-        self.plan = PinkiePlanStore(request: request)
+        self.plan = PinkieWorkPlanStore(request: request)
         self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
         self.directChat = PinkieDirectChat()

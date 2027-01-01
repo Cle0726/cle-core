@@ -3,7 +3,7 @@ import Observation
 import OpenClawChatUI
 import OpenClawKit
 
-struct PinkiePlanItem: Codable, Equatable, Identifiable, Sendable {
+struct PinkieWorkPlanItem: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var text: String
     /// "pending", "in_progress" or "completed".
@@ -35,20 +35,20 @@ struct PinkiePlanItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct PinkiePlan: Codable, Equatable, Sendable {
+struct PinkieWorkPlan: Codable, Equatable, Sendable {
     static let defaultTitle = "工作计划"
 
     var title: String
     var explanation: String
-    var items: [PinkiePlanItem]
+    var items: [PinkieWorkPlanItem]
     var sessionKey: String?
     var runId: String?
     var updatedAt: Int64?
 
     init(
-        title: String = PinkiePlan.defaultTitle,
+        title: String = PinkieWorkPlan.defaultTitle,
         explanation: String = "",
-        items: [PinkiePlanItem],
+        items: [PinkieWorkPlanItem],
         sessionKey: String? = nil,
         runId: String? = nil,
         updatedAt: Int64? = nil
@@ -69,7 +69,7 @@ struct PinkiePlan: Codable, Equatable, Sendable {
         let rawTitle = (try box.decodeIfPresent(String.self, forKey: .title) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = rawTitle.isEmpty ? Self.defaultTitle : rawTitle
         self.explanation = (try box.decodeIfPresent(String.self, forKey: .explanation) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawItems = try box.decodeIfPresent([PinkiePlanItem].self, forKey: .items) ?? []
+        let rawItems = try box.decodeIfPresent([PinkieWorkPlanItem].self, forKey: .items) ?? []
         self.items = rawItems.enumerated().compactMap { index, item in
             guard !item.text.isEmpty else { return nil }
             var fixed = item
@@ -84,7 +84,7 @@ struct PinkiePlan: Codable, Equatable, Sendable {
     var doneCount: Int { self.items.filter { $0.status == "completed" }.count }
     var totalCount: Int { self.items.count }
     var isFinished: Bool { !self.items.isEmpty && self.doneCount == self.totalCount }
-    var activeItem: PinkiePlanItem? { self.items.first { $0.status == "in_progress" } }
+    var activeItem: PinkieWorkPlanItem? { self.items.first { $0.status == "in_progress" } }
     var progressFraction: Double { self.totalCount > 0 ? Double(self.doneCount) / Double(self.totalCount) : 0 }
 
     var headline: String {
@@ -96,7 +96,7 @@ struct PinkiePlan: Codable, Equatable, Sendable {
     }
 
     /// Parses live `plan_update` tool call arguments so the card updates without waiting for an RPC round-trip.
-    static func fromToolArgs(_ raw: Any?, sessionKey: String) -> PinkiePlan? {
+    static func fromToolArgs(_ raw: Any?, sessionKey: String) -> PinkieWorkPlan? {
         let dict: [String: Any]
         if let codable = raw as? [String: AnyCodable] {
             dict = codable.mapValues(\.value)
@@ -113,7 +113,7 @@ struct PinkiePlan: Codable, Equatable, Sendable {
         } else {
             return nil
         }
-        let items: [PinkiePlanItem] = rawList.enumerated().compactMap { index, entry in
+        let items: [PinkieWorkPlanItem] = rawList.enumerated().compactMap { index, entry in
             let row: [String: Any]
             if let c = entry as? [String: AnyCodable] { row = c.mapValues(\.value) }
             else if let p = entry as? [String: Any] { row = p }
@@ -121,10 +121,10 @@ struct PinkiePlan: Codable, Equatable, Sendable {
             let text = (row["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
             let id = (row["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return PinkiePlanItem(id: id.isEmpty ? "\(index + 1)" : id, text: text, status: row["status"] as? String ?? "pending")
+            return PinkieWorkPlanItem(id: id.isEmpty ? "\(index + 1)" : id, text: text, status: row["status"] as? String ?? "pending")
         }
         guard !items.isEmpty else { return nil }
-        return PinkiePlan(
+        return PinkieWorkPlan(
             title: dict["title"] as? String ?? Self.defaultTitle,
             explanation: dict["explanation"] as? String ?? "",
             items: items,
@@ -136,8 +136,8 @@ struct PinkiePlan: Codable, Equatable, Sendable {
 /// Fetches and tracks the active conversation's work plan (`pinkie.plan.get` + live `plan_update` tool events).
 @MainActor
 @Observable
-final class PinkiePlanStore {
-    private(set) var plan: PinkiePlan?
+final class PinkieWorkPlanStore {
+    private(set) var plan: PinkieWorkPlan?
     private(set) var sessionKey = ""
     private(set) var supported = true
 
@@ -172,7 +172,7 @@ final class PinkiePlanStore {
         guard !canonical.isEmpty else { return }
         if canonical != self.sessionKey { self.select(sessionKey: canonical) }
         guard let latest = calls.last(where: { $0.name == "plan_update" }),
-              let parsed = PinkiePlan.fromToolArgs(latest.args?.value, sessionKey: canonical)
+              let parsed = PinkieWorkPlan.fromToolArgs(latest.args?.value, sessionKey: canonical)
         else { return }
         if parsed != self.plan {
             self.plan = parsed
@@ -186,7 +186,7 @@ final class PinkiePlanStore {
         guard self.supported else { return }
         let askedEpoch = self.epoch
         do {
-            struct Reply: Decodable { var plan: PinkiePlan? }
+            struct Reply: Decodable { var plan: PinkieWorkPlan? }
             let data = try await self.request("pinkie.plan.get", jsonText(["sessionKey": canonical]), 12)
             guard self.epoch == askedEpoch, self.sessionKey == canonical else { return }
             let decoded = try JSONDecoder().decode(Reply.self, from: data).plan

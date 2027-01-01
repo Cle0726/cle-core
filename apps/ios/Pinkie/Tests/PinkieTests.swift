@@ -843,13 +843,13 @@ struct PlanAndMobileUXTests {
           {"id":"2","text":"同步到电脑端","status":"in_progress"}
         ],"sessionKey":"agent:main:pinkie-phone"}}
         """
-        let store = PinkiePlanStore(request: pc.request)
+        let store = PinkieWorkPlanStore(request: pc.request)
         await store.refresh(sessionKey: "agent:main:pinkie-phone")
         let plan = try #require(store.plan)
         #expect(plan.title == "整理课表")
         #expect(plan.doneCount == 1 && plan.totalCount == 2 && !plan.isFinished)
 
-        let live = try #require(PinkiePlan.fromToolArgs([
+        let live = try #require(PinkieWorkPlan.fromToolArgs([
             "title": "整理课表",
             "items": [
                 ["id": "1", "text": "读取教务课表", "status": "completed"],
@@ -862,7 +862,7 @@ struct PlanAndMobileUXTests {
         store.select(sessionKey: "agent:main:other")
         #expect(store.plan == nil)
 
-        let oldGateway = PinkiePlanStore { _, _, _ in
+        let oldGateway = PinkieWorkPlanStore { _, _, _ in
             throw PinkieProblem(text: "unknown method: pinkie.plan.get", code: "INVALID_REQUEST")
         }
         await oldGateway.refresh(sessionKey: "agent:main:pinkie-phone")

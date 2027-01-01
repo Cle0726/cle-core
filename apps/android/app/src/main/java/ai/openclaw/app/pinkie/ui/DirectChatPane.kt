@@ -6,7 +6,7 @@ import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
-import ai.openclaw.app.pinkie.PinkiePlan
+import ai.openclaw.app.pinkie.PinkieWorkPlan
 import ai.openclaw.app.pinkie.timetable.Timetable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,7 +84,7 @@ internal fun DirectChatPane(
   cards: List<PinkieCard> = emptyList(),
   answers: PinkieCards = app.pinkieCards,
   approvals: List<ExecApprovalItem> = emptyList(),
-  activePlan: PinkiePlan? = null,
+  activePlan: PinkieWorkPlan? = null,
   computerConnected: Boolean = false,
   activeTask: DispatchedComputerTask? = null,
   computerStatus: String? = null,

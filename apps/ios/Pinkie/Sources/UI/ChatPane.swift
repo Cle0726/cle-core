@@ -52,7 +52,7 @@ struct ChatPane: View {
     @Bindable var chat: OpenClawChatViewModel
     let cards: PinkieCards
     let memory: PinkieMemory
-    var plan: PinkiePlanStore? = nil
+    var plan: PinkieWorkPlanStore? = nil
     var connected = true
     var member: PinkieMembership?
     var onPlans: (GrowFrom) -> Void = { _ in }

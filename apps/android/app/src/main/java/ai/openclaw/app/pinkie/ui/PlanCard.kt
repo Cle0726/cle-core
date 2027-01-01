@@ -1,7 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
-import ai.openclaw.app.pinkie.PinkiePlan
-import ai.openclaw.app.pinkie.PinkiePlanItem
+import ai.openclaw.app.pinkie.PinkieWorkPlan
+import ai.openclaw.app.pinkie.PinkieWorkPlanItem
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 /** Inline mobile work plan card rendered right before live progress or final output. */
 @Composable
 internal fun MobilePlanCard(
-  plan: PinkiePlan,
+  plan: PinkieWorkPlan,
   running: Boolean,
   modifier: Modifier = Modifier,
 ) {
@@ -144,7 +144,7 @@ internal fun MobilePlanCard(
 
 @Composable
 private fun PlanStepRow(
-  item: PinkiePlanItem,
+  item: PinkieWorkPlanItem,
   running: Boolean,
 ) {
   val colors = LocalGlass.current

@@ -7,7 +7,7 @@ struct DirectChatPane: View {
     let timetable: Timetable
     var member: PinkieMembership?
     var cards: PinkieCards? = nil
-    var plan: PinkiePlanStore? = nil
+    var plan: PinkieWorkPlanStore? = nil
     var computerConnected = false
     var activeTask: DispatchedComputerTask? = nil
     var computerStatus: String? = nil
@@ -183,7 +183,7 @@ struct DirectChatPane: View {
         ScrollViewReader { page in
             ScrollView {
                 let messages = self.direct.messages
-                let activePlan: PinkiePlan? = {
+                let activePlan: PinkieWorkPlan? = {
                     guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
                     if self.activeTask != nil || messages.last?.fromComputer == true { return p }
                     return nil

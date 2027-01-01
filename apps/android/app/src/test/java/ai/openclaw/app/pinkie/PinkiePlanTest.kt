@@ -17,7 +17,7 @@ class PinkiePlanTest {
     runTest {
       val asked = mutableListOf<Pair<String, String>>()
       val store =
-        PinkiePlanStore { method, params, _ ->
+        PinkieWorkPlanStore { method, params, _ ->
           asked += method to params
           """{"plan":{"title":"整理课表","explanation":"同步并核对下周安排","items":[{"id":"1","text":"读取教务课表","status":"completed"},{"id":"2","text":"同步到电脑端","status":"in_progress"}],"sessionKey":"agent:main:pinkie-phone"}}"""
         }
@@ -53,7 +53,7 @@ class PinkiePlanTest {
     runTest {
       var calls = 0
       val store =
-        PinkiePlanStore { _, _, _ ->
+        PinkieWorkPlanStore { _, _, _ ->
           calls++
           throw IllegalStateException("unknown method: pinkie.plan.get")
         }

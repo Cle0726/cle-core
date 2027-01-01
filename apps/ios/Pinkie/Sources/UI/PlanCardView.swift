@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Inline mobile work plan card rendered right before live progress or final output.
 struct MobilePlanCard: View {
-    let plan: PinkiePlan
+    let plan: PinkieWorkPlan
     let running: Bool
     @State private var userExpanded: Bool?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -91,7 +91,7 @@ struct MobilePlanCard: View {
     }
 
     @ViewBuilder
-    private func stepRow(_ item: PinkiePlanItem) -> some View {
+    private func stepRow(_ item: PinkieWorkPlanItem) -> some View {
         let done = item.status == "completed"
         let active = item.status == "in_progress"
         HStack(alignment: .top, spacing: 8) {

@@ -25,17 +25,17 @@ internal fun normalizePlanStatus(raw: String?): String =
   }
 
 @Serializable
-data class PinkiePlanItem(
+data class PinkieWorkPlanItem(
   val id: String = "",
   val text: String = "",
   val status: String = "pending",
 )
 
 @Serializable
-data class PinkiePlan(
+data class PinkieWorkPlan(
   val title: String = DEFAULT_PLAN_TITLE,
   val explanation: String = "",
-  val items: List<PinkiePlanItem> = emptyList(),
+  val items: List<PinkieWorkPlanItem> = emptyList(),
   val sessionKey: String? = null,
   val runId: String? = null,
   val updatedAt: Long? = null,
@@ -59,23 +59,23 @@ data class PinkiePlan(
 
 @Serializable
 private data class PlanReply(
-  val plan: PinkiePlan? = null,
+  val plan: PinkieWorkPlan? = null,
 )
 
-internal fun normalizePlan(raw: PinkiePlan?): PinkiePlan? {
+internal fun normalizePlan(raw: PinkieWorkPlan?): PinkieWorkPlan? {
   if (raw == null) return null
   val items =
     raw.items.mapIndexedNotNull { index, item ->
       val text = item.text.trim()
       if (text.isEmpty()) return@mapIndexedNotNull null
-      PinkiePlanItem(
+      PinkieWorkPlanItem(
         id = item.id.trim().ifEmpty { "${index + 1}" },
         text = text,
         status = normalizePlanStatus(item.status),
       )
     }
   if (items.isEmpty()) return null
-  return PinkiePlan(
+  return PinkieWorkPlan(
     title = raw.title.trim().ifEmpty { DEFAULT_PLAN_TITLE },
     explanation = raw.explanation.trim(),
     items = items,
@@ -89,7 +89,7 @@ internal fun normalizePlan(raw: PinkiePlan?): PinkiePlan? {
 internal fun planFromToolArgs(
   args: JsonObject?,
   sessionKey: String,
-): PinkiePlan? {
+): PinkieWorkPlan? {
   if (args == null) return null
   val array = args["items"] as? JsonArray ?: return null
   val items =
@@ -108,7 +108,7 @@ internal fun planFromToolArgs(
           .orEmpty()
       val id = rawId.ifEmpty { "${index + 1}" }
       val status = normalizePlanStatus((obj["status"] as? JsonPrimitive)?.contentOrNull)
-      PinkiePlanItem(id = id, text = text, status = status)
+      PinkieWorkPlanItem(id = id, text = text, status = status)
     }
   if (items.isEmpty()) return null
   val rawTitle =
@@ -122,11 +122,11 @@ internal fun planFromToolArgs(
       ?.contentOrNull
       ?.trim()
       .orEmpty()
-  return PinkiePlan(title = title, explanation = explanation, items = items, sessionKey = sessionKey)
+  return PinkieWorkPlan(title = title, explanation = explanation, items = items, sessionKey = sessionKey)
 }
 
 /** Tracks the active conversation's work plan (`pinkie.plan.get` + live `plan_update` tool calls). */
-class PinkiePlanStore(
+class PinkieWorkPlanStore(
   private val request: suspend (method: String, paramsJson: String, timeoutMs: Long) -> String,
 ) {
   private val json =
@@ -135,8 +135,8 @@ class PinkiePlanStore(
       coerceInputValues = true
     }
 
-  private val _plan = MutableStateFlow<PinkiePlan?>(null)
-  val plan: StateFlow<PinkiePlan?> = _plan.asStateFlow()
+  private val _plan = MutableStateFlow<PinkieWorkPlan?>(null)
+  val plan: StateFlow<PinkieWorkPlan?> = _plan.asStateFlow()
 
   @Volatile
   private var currentSession = ""

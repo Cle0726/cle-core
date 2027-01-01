@@ -12,9 +12,9 @@ import ai.openclaw.app.pinkie.PinkieDraft
 import ai.openclaw.app.pinkie.PinkieLink
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieMemory
-import ai.openclaw.app.pinkie.PinkiePlanStore
 import ai.openclaw.app.pinkie.PinkieRooms
 import ai.openclaw.app.pinkie.PinkieShareInbox
+import ai.openclaw.app.pinkie.PinkieWorkPlanStore
 import ai.openclaw.app.pinkie.phoneChatFile
 import ai.openclaw.app.pinkie.phoneDirectory
 import ai.openclaw.app.pinkie.timetable.ClassReminders
@@ -61,7 +61,7 @@ class NodeApp : Application() {
   val pinkieMemory: PinkieMemory by lazy { PinkieMemory { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
   /** Live work plan for the active conversation on the connected computer. */
-  val pinkiePlan: PinkiePlanStore by lazy { PinkiePlanStore { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
+  val pinkiePlan: PinkieWorkPlanStore by lazy { PinkieWorkPlanStore { method, params, timeoutMs -> ensureRuntime().operatorRequest(method, params, timeoutMs) } }
 
   /** Text or pictures shared into Pinkie from other apps. */
   val pinkieShare: PinkieShareInbox = PinkieShareInbox()
