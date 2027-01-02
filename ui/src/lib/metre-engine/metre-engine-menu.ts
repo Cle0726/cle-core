@@ -544,7 +544,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     const reasoning = activeModel?.reasoning;
     if (activeModel && reasoning?.options?.length) {
       const currentVal = store.currentReasoningValue(engineId, activeModel.slug);
-      const bar = h("div", "pk-eng-menu__levels pk-eng-menu__levels--effort");
+      const bar = h("div", "pk-eng-menu__effort");
       bar.innerHTML = `<div class="pk-eng-menu__label">思考等级 · ${esc(store.modelName(engineId, activeModel.slug))}</div>`;
       for (const opt of reasoning.options) {
         const seg = h("button", "pk-eng-seg", esc(reasoningLabel(opt.id, opt.label)));
@@ -592,10 +592,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     }
     for (const row of accounts) {
       const isCurrent = pref().engine === row.id;
-      const card = h(
-        "div",
-        "pk-eng-quota-card" + (isCurrent ? " pk-eng-quota-card--active" : ""),
-      );
+      const card = h("div", "pk-eng-quota-card" + (isCurrent ? " pk-eng-quota-card--active" : ""));
       const top = h("div", "pk-eng-quota-card__top");
       const meta = [row.plan ? planZh(row.plan) : "", row.version ? "v" + row.version : ""]
         .filter(Boolean)
@@ -630,7 +627,10 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
         const list = h("div", "pk-eng-quota-list");
         for (const w of windows) {
           const used = Math.max(0, Math.min(100, Number(w.usedPercent) || 0));
-          const rem = Math.max(0, Math.min(100, Math.round(Number(w.remainingPercent ?? 100 - used))));
+          const rem = Math.max(
+            0,
+            Math.min(100, Math.round(Number(w.remainingPercent ?? 100 - used))),
+          );
           const tone = used >= 100 ? "out" : used >= 80 ? "warn" : "";
           const reset = w.resetAt ? when(w.resetAt) : "";
           const rowEl = h(

@@ -194,7 +194,7 @@ describe("metre-engine UX upgrades", () => {
     await menu.open(engineBtn, "models", "antigravity");
     const segs = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
-        "body > .pk-eng-menu .pk-eng-menu__levels--effort .pk-eng-seg",
+        "body > .pk-eng-menu .pk-eng-menu__effort .pk-eng-seg",
       ),
     );
     expect(segs.map((s) => s.textContent)).toEqual(["低", "中", "高", "极高"]);
@@ -203,7 +203,9 @@ describe("metre-engine UX upgrades", () => {
 
   it("renders all-accounts quota comparison view and switches accounts in one click", async () => {
     const { menu, calls } = setupUxHarness();
-    const anchor = document.querySelector<HTMLButtonElement>(".pk-eng-controls__left > .pk-eng-chip")!;
+    const anchor = document.querySelector<HTMLButtonElement>(
+      ".pk-eng-controls__left > .pk-eng-chip",
+    )!;
     await menu.openQuotas(anchor);
 
     const cards = Array.from(document.querySelectorAll(".pk-eng-quota-card"));
@@ -216,9 +218,9 @@ describe("metre-engine UX upgrades", () => {
 
     cards[1]!.querySelector<HTMLButtonElement>("button")!.click();
     await flush();
-    expect(calls.some(([m, p]) => m === "pinkie.engines.choose" && p.engine === "antigravity-2")).toBe(
-      true,
-    );
+    expect(
+      calls.some(([m, p]) => m === "pinkie.engines.choose" && p.engine === "antigravity-2"),
+    ).toBe(true);
   });
 
   it("displays context window ring and detail popover", () => {
@@ -245,7 +247,9 @@ describe("metre-engine UX upgrades", () => {
     expect(chip?.textContent).toContain("demo.txt");
 
     // Existing sent attachment pill also renders in user row.
-    expect(document.querySelector(".pk-eng-you .pk-eng-filepill")?.textContent).toContain("spec.txt");
+    expect(document.querySelector(".pk-eng-you .pk-eng-filepill")?.textContent).toContain(
+      "spec.txt",
+    );
 
     document.querySelector<HTMLButtonElement>(".pk-eng-send")!.click();
     await flush();

@@ -90,6 +90,13 @@ export function createWhiteboardWindow(
       doc.head.append(style);
       doc.title = "白板";
       doc.documentElement.lang = "zh-CN";
+      for (const el of [doc.documentElement, doc.body]) {
+        el.style.margin = "0";
+        el.style.padding = "0";
+        el.style.width = "100%";
+        el.style.height = "100%";
+        el.style.overflow = "hidden";
+      }
       syncTheme();
       callbacks.commit();
       callbacks.releaseBackdrop();

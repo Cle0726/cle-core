@@ -594,11 +594,22 @@ export function createChatTabs(
     const sidebar = Array.from(doc.querySelectorAll<HTMLElement>(".session-row-host")).find(
       (node) => node.dataset.sessionKey === key,
     );
+    const usableTabTitle = (candidate: string | undefined | null): string => {
+      const value = candidate?.trim() ?? "";
+      if (
+        !value ||
+        value === key ||
+        /^(?:agent:[a-z0-9_-]+:|(?:direct|dm|group|channel):[^\s]+$)/i.test(value)
+      ) {
+        return "";
+      }
+      return value;
+    };
     const label =
-      sidebar?.querySelector(".sidebar-recent-session__name")?.textContent?.trim() ||
-      row?.label ||
-      row?.derivedTitle ||
-      (row?.displayName !== key && row?.displayName) ||
+      usableTabTitle(sidebar?.querySelector(".sidebar-recent-session__name")?.textContent) ||
+      usableTabTitle(row?.label) ||
+      usableTabTitle(row?.derivedTitle) ||
+      usableTabTitle(row?.displayName) ||
       "新对话";
     const moved = strip.parentElement !== header;
     if (moved) {

@@ -213,7 +213,7 @@ export function translateBiqiNotice(
       ? "还没开始回复就出错了。再发一次；还不行就点「原文」看具体原因。"
       : "碧琪还没来得及回话就卡住了。再发一次试试；还不行就点「原文」看看具体原因。";
   }
-  if (options.fallback === false || (hasCjk && !leadingLatin) || !LATIN_WORD.test(text)) {
+  if (options.fallback === false || hasCjk || !LATIN_WORD.test(text)) {
     return null;
   }
   return metre
