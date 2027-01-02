@@ -12,11 +12,31 @@ function text(role: string, value: string, extra: Record<string, unknown> = {}) 
 describe("isInternalUserRow", () => {
   it("hides only user control rows, never assistant rows", () => {
     expect(isInternalUserRow(text("user", "[pinkie-watchdog] ping"))).toBe(true);
+    expect(
+      isInternalUserRow(
+        text(
+          "user",
+          "【接着做】刚才电脑或碧琪重启了，这件事没有做完。先核对现场。\n\n原来的要求：\n做完整理",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalUserRow(
+        text(
+          "user",
+          "[Fri 2027-01-01 20:55 PST] 【压缩续工恢复】上一轮在自动压缩后的交接阶段中断。",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isInternalUserRow(text("user", "Pre-compaction memory flush. Store durable notes.")),
+    ).toBe(true);
     expect(isInternalUserRow(text("user", "hi", { __openclaw: { kind: "pending-send" } }))).toBe(
       true,
     );
     expect(isInternalUserRow({ role: "user", content: [] })).toBe(true);
     expect(isInternalUserRow(text("user", "hello"))).toBe(false);
+    expect(isInternalUserRow(text("user", "接着做刚才的PPT"))).toBe(false);
     expect(isInternalUserRow({ role: "assistant", content: [] })).toBe(false);
     expect(isInternalUserRow(text("assistant", "[pinkie-watchdog] ping"))).toBe(false);
   });

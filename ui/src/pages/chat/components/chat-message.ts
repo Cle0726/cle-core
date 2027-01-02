@@ -47,6 +47,11 @@ import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import "../../../components/tooltip.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
+import {
+  askAnswerPlainCopyText,
+  parseAskAnswer,
+  type ParsedAskAnswer,
+} from "../ask-user-helpers.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
@@ -59,6 +64,7 @@ import {
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import { localizedToolDetail } from "../phrases.ts";
+import { parseUserQuotedReply, type ParsedUserQuotedReply } from "../reply-quote-helpers.ts";
 import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
 import { hasLegacyToolStreamOwner } from "../tool-stream-bridge.ts";
 import {
@@ -600,7 +606,8 @@ export function laolaoDeliveryPath(value: unknown): string | null {
     return null;
   }
   if (
-    /^(?:\/Users\/[^/]+\/|\/home\/[^/]+\/|[a-z]:[\\/]Users[\\/][^\\/]+[\\/]|~[\\/])/i.test(path) &&
+    (/^(?:\/Users\/[^/]+\/|\/home\/[^/]+\/|[a-z]:[\\/]Users[\\/][^\\/]+[\\/]|~[\\/])/i.test(path) ||
+      (/^\/Volumes\/[^/]+\/.+/i.test(path) && !/^\/Volumes\/Macintosh HD(?:\/|$)/i.test(path))) &&
     !path.includes("\0")
   ) {
     return path;
@@ -1968,146 +1975,158 @@ function renderAssistantAttachments(
   if (attachments.length === 0) {
     return nothing;
   }
-  return html`
-    <div class="chat-assistant-attachments">
-      ${laolaoDeliveryAttachments(attachments).map(({ attachment }) => {
-        // Super Pinkie patch apply-control-ui-file-delivery: a local deliverable is handed to
-        // Pinkie's native card before any availability check; it never fetches a media ticket.
-        const deliveryPath = laolaoDeliveryPath(attachment.url);
-        if (deliveryPath) {
-          return html`<div
-            class="chat-assistant-attachment-card laolao-delivery-card"
-            data-laolao-material-path=${deliveryPath}
-            data-laolao-material-kind=${attachment.kind}
-            data-laolao-material-name=${attachment.label}
-            @laolao-delivery-ready=${() => onAssistantAttachmentLoaded?.()}
-          ></div>`;
-        }
-        const availability = resolveAssistantAttachmentAvailability(
-          attachment.url,
-          localMediaPreviewRoots,
-          basePath,
-          authToken,
-          onRequestUpdate,
+  const rendered: Array<ReturnType<typeof html>> = [];
+  for (const { attachment } of laolaoDeliveryAttachments(attachments)) {
+    // Super Pinkie patch apply-control-ui-file-delivery: a local deliverable is handed to
+    // Pinkie's native card before any availability check; it never fetches a media ticket.
+    const deliveryPath = laolaoDeliveryPath(attachment.url);
+    if (deliveryPath) {
+      rendered.push(html`<div
+        class="chat-assistant-attachment-card laolao-delivery-card"
+        data-laolao-material-path=${deliveryPath}
+        data-laolao-material-kind=${attachment.kind}
+        data-laolao-material-name=${attachment.label}
+        @laolao-delivery-ready=${() => onAssistantAttachmentLoaded?.()}
+      ></div>`);
+      continue;
+    }
+    const availability = resolveAssistantAttachmentAvailability(
+      attachment.url,
+      localMediaPreviewRoots,
+      basePath,
+      authToken,
+      onRequestUpdate,
+    );
+    const attachmentUrl =
+      availability.status === "available"
+        ? buildAssistantAttachmentUrl(attachment.url, basePath, availability.mediaTicket)
+        : null;
+    // Skip dead "Unavailable / Outside allowed folders" cards when a local file
+    // cannot be previewed directly; valid files already open via inline links / delivery cards.
+    if (!attachmentUrl && availability.status === "unavailable") {
+      continue;
+    }
+    if (attachment.kind === "image") {
+      if (!attachmentUrl) {
+        rendered.push(
+          renderAssistantAttachmentStatusCard({
+            path: attachment.url,
+            kind: "image",
+            label: attachment.label,
+            badge: "Checking...",
+          }),
         );
-        const attachmentUrl =
-          availability.status === "available"
-            ? buildAssistantAttachmentUrl(attachment.url, basePath, availability.mediaTicket)
-            : null;
-        if (attachment.kind === "image") {
-          if (!attachmentUrl) {
-            return renderAssistantAttachmentStatusCard({
-              path: attachment.url,
-              kind: "image",
-              label: attachment.label,
-              badge: availability.status === "checking" ? "Checking..." : "Unavailable",
-              reason: availability.status === "unavailable" ? availability.reason : undefined,
-            });
-          }
-          return html`
-            <img
-              data-pk-attachment-path=${attachment.url}
-              src=${attachmentUrl}
-              alt=${attachment.label}
-              class="chat-message-image"
-              role="button"
-              tabindex="0"
-              @keydown=${handleMessageImageKeyDown}
-              @click=${() => openExternalUrlSafe(attachmentUrl, { allowDataImage: true })}
-            />
-          `;
-        }
-        if (attachment.kind === "audio") {
-          return html`
-            <div
-              class="chat-assistant-attachment-card chat-assistant-attachment-card--audio"
-              data-pk-attachment-path=${attachment.url}
-            >
-              <div class="chat-assistant-attachment-card__header">
-                <span class="chat-assistant-attachment-card__title">${attachment.label}</span>
-                ${!attachmentUrl
-                  ? html`<span
-                      class="chat-assistant-attachment-badge chat-assistant-attachment-badge--muted"
-                      >${availability.status === "checking" ? "Checking..." : "Unavailable"}</span
-                    >`
-                  : attachment.isVoiceNote
-                    ? html`<span class="chat-assistant-attachment-badge">Voice note</span>`
-                    : nothing}
-              </div>
-              ${attachmentUrl
-                ? html`<audio
-                    controls
-                    preload="metadata"
-                    src=${attachmentUrl}
-                    @loadedmetadata=${() => onAssistantAttachmentLoaded?.()}
-                  ></audio>`
-                : availability.status === "unavailable"
-                  ? html`<div class="chat-assistant-attachment-card__reason">
-                      ${availability.reason}
-                    </div>`
-                  : nothing}
-            </div>
-          `;
-        }
-        if (attachment.kind === "video") {
-          if (!attachmentUrl) {
-            return renderAssistantAttachmentStatusCard({
-              path: attachment.url,
-              kind: "video",
-              label: attachment.label,
-              badge: availability.status === "checking" ? "Checking..." : "Unavailable",
-              reason: availability.status === "unavailable" ? availability.reason : undefined,
-            });
-          }
-          return html`
-            <div
-              class="chat-assistant-attachment-card chat-assistant-attachment-card--video"
-              data-pk-attachment-path=${attachment.url}
-            >
-              <video
+        continue;
+      }
+      rendered.push(html`
+        <img
+          data-pk-attachment-path=${attachment.url}
+          src=${attachmentUrl}
+          alt=${attachment.label}
+          class="chat-message-image"
+          role="button"
+          tabindex="0"
+          @keydown=${handleMessageImageKeyDown}
+          @click=${() => openExternalUrlSafe(attachmentUrl, { allowDataImage: true })}
+        />
+      `);
+      continue;
+    }
+    if (attachment.kind === "audio") {
+      rendered.push(html`
+        <div
+          class="chat-assistant-attachment-card chat-assistant-attachment-card--audio"
+          data-pk-attachment-path=${attachment.url}
+        >
+          <div class="chat-assistant-attachment-card__header">
+            <span class="chat-assistant-attachment-card__title">${attachment.label}</span>
+            ${!attachmentUrl
+              ? html`<span
+                  class="chat-assistant-attachment-badge chat-assistant-attachment-badge--muted"
+                  >Checking...</span
+                >`
+              : attachment.isVoiceNote
+                ? html`<span class="chat-assistant-attachment-badge">Voice note</span>`
+                : nothing}
+          </div>
+          ${attachmentUrl
+            ? html`<audio
                 controls
                 preload="metadata"
                 src=${attachmentUrl}
                 @loadedmetadata=${() => onAssistantAttachmentLoaded?.()}
-              ></video>
-              <a
-                class="chat-assistant-attachment-card__link"
-                href=${attachmentUrl}
-                target="_blank"
-                rel="noreferrer"
-                >${attachment.label}</a
-              >
-              <button type="button" class="laolao-video-workspace-open">在侧栏打开</button>
-            </div>
-          `;
-        }
-        if (!attachmentUrl) {
-          return renderAssistantAttachmentStatusCard({
+              ></audio>`
+            : nothing}
+        </div>
+      `);
+      continue;
+    }
+    if (attachment.kind === "video") {
+      if (!attachmentUrl) {
+        rendered.push(
+          renderAssistantAttachmentStatusCard({
             path: attachment.url,
-            kind: "document",
+            kind: "video",
             label: attachment.label,
-            badge: availability.status === "checking" ? "Checking..." : "Unavailable",
-            reason: availability.status === "unavailable" ? availability.reason : undefined,
-          });
-        }
-        return html`
-          <div
-            class="chat-assistant-attachment-card pinkie-link-file"
-            data-pk-attachment-path=${attachment.url}
+            badge: "Checking...",
+          }),
+        );
+        continue;
+      }
+      rendered.push(html`
+        <div
+          class="chat-assistant-attachment-card chat-assistant-attachment-card--video"
+          data-pk-attachment-path=${attachment.url}
+        >
+          <video
+            controls
+            preload="metadata"
+            src=${attachmentUrl}
+            @loadedmetadata=${() => onAssistantAttachmentLoaded?.()}
+          ></video>
+          <a
+            class="chat-assistant-attachment-card__link"
+            href=${attachmentUrl}
+            target="_blank"
+            rel="noreferrer"
+            >${attachment.label}</a
           >
-            <span class="chat-assistant-attachment-card__icon">${icons.paperclip}</span>
-            <a
-              class="chat-assistant-attachment-card__link"
-              href=${attachmentUrl}
-              target="_blank"
-              rel="noreferrer"
-              >${attachment.label}</a
-            >
-          </div>
-        `;
-      })}
-    </div>
-  `;
+          <button type="button" class="laolao-video-workspace-open">在侧栏打开</button>
+        </div>
+      `);
+      continue;
+    }
+    if (!attachmentUrl) {
+      rendered.push(
+        renderAssistantAttachmentStatusCard({
+          path: attachment.url,
+          kind: "document",
+          label: attachment.label,
+          badge: "Checking...",
+        }),
+      );
+      continue;
+    }
+    rendered.push(html`
+      <div
+        class="chat-assistant-attachment-card pinkie-link-file"
+        data-pk-attachment-path=${attachment.url}
+      >
+        <span class="chat-assistant-attachment-card__icon">${icons.paperclip}</span>
+        <a
+          class="chat-assistant-attachment-card__link"
+          href=${attachmentUrl}
+          target="_blank"
+          rel="noreferrer"
+          >${attachment.label}</a
+        >
+      </div>
+    `);
+  }
+  if (rendered.length === 0) {
+    return nothing;
+  }
+  return html`<div class="chat-assistant-attachments">${rendered}</div>`;
 }
 
 function renderInlineToolCards(
@@ -2607,6 +2626,17 @@ export function renderGroupedMessage(
 
   // Detect pure-JSON messages and render as collapsible block
   const jsonResult = markdown && !opts.isStreaming ? detectJson(markdown) : null;
+  const parsedAskAnswer =
+    sourceRole === "user" && markdown && !opts.isStreaming ? parseAskAnswer(markdown) : null;
+  const parsedQuotedReply =
+    !parsedAskAnswer && sourceRole === "user" && markdown && !opts.isStreaming
+      ? parseUserQuotedReply(markdown)
+      : null;
+  const userCopyText = parsedAskAnswer
+    ? askAnswerPlainCopyText(parsedAskAnswer)
+    : parsedQuotedReply
+      ? parsedQuotedReply.body
+      : extractedText;
 
   const bubbleClasses = [
     "chat-bubble",
@@ -2826,9 +2856,17 @@ export function renderGroupedMessage(
                   </summary>
                   <pre class="chat-json-content"><code>${jsonResult.pretty}</code></pre>
                 </details>`
-              : markdown
-                ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
-                : nothing}
+              : parsedAskAnswer
+                ? renderAskAnswerBubble(parsedAskAnswer)
+                : parsedQuotedReply
+                  ? renderUserQuotedReplyBubble(
+                      parsedQuotedReply,
+                      opts.isStreaming,
+                      markdownRenderOptions,
+                    )
+                  : markdown
+                    ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
+                    : nothing}
             ${hasToolCards
               ? renderInlineToolCards(toolCards, {
                   toolRowLive: opts.toolRowLive,
@@ -2858,7 +2896,7 @@ export function renderGroupedMessage(
             class="chat-message-actions-row chat-message-actions-row--user pinkie-msg-row pinkie-msg-row--user"
           >
             ${renderMessageVariants(opts.messageActions, userEntryId, Boolean(opts.isPaneBusy))}
-            ${renderCopyButton(extractedText, "复制")}
+            ${renderCopyButton(userCopyText, "复制")}
             ${canEditUserMessage
               ? renderEditButton(
                   messageKey,
@@ -2912,6 +2950,85 @@ function openMentionRef(event: Event) {
       new CustomEvent("pinkie:open-session-in-mode", { detail: { sessionKey } }),
     );
   }
+}
+
+function renderUserQuotedReplyBubble(
+  parsed: ParsedUserQuotedReply,
+  isStreaming: boolean,
+  markdownRenderOptions: MarkdownRenderOptions,
+) {
+  const quoteLabel = parsed.sender ? `引用 ${parsed.sender}` : "引用原文";
+  return html`
+    <div class="chat-user-quoted-reply">
+      ${parsed.expandable
+        ? html`
+            <details class="chat-user-quote">
+              <summary class="chat-user-quote__summary">
+                <span class="chat-user-quote__head">
+                  <span class="chat-user-quote__label">
+                    <svg class="chat-user-quote__icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+                    </svg>
+                    <span>${quoteLabel}</span>
+                  </span>
+                  <span class="chat-user-quote__toggle" aria-hidden="true">
+                    <span class="chat-user-quote__toggle-more">展开</span>
+                    <span class="chat-user-quote__toggle-less">收起</span>
+                  </span>
+                </span>
+                <span class="chat-user-quote__preview">${parsed.previewText}</span>
+              </summary>
+              <div class="chat-user-quote__full">
+                ${renderMarkdownText(parsed.quoteMarkdown, false, markdownRenderOptions)}
+              </div>
+            </details>
+          `
+        : html`
+            <div class="chat-user-quote chat-user-quote--compact">
+              <div class="chat-user-quote__head">
+                <span class="chat-user-quote__label">
+                  <svg class="chat-user-quote__icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+                  </svg>
+                  <span>${quoteLabel}</span>
+                </span>
+              </div>
+              <div class="chat-user-quote__preview">${parsed.previewText}</div>
+            </div>
+          `}
+      ${renderMarkdownText(parsed.body, isStreaming, markdownRenderOptions)}
+    </div>
+  `;
+}
+
+function renderAskAnswerBubble(parsed: ParsedAskAnswer) {
+  const kicker = parsed.metre ? "回复提问" : "回复碧琪的提问";
+  const dirSource = parsed.note || parsed.choices.join(" ");
+  return html`
+    <div class="chat-text chat-ask-reply" dir="${detectTextDirection(dirSource)}">
+      <div class="chat-ask-reply__kicker" title=${parsed.question || kicker}>
+        <svg class="chat-ask-reply__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+        </svg>
+        <span>${kicker}</span>
+      </div>
+      ${parsed.choices.length
+        ? html`<div class="chat-ask-reply__choices" role="list" aria-label="已选回复选项">
+            ${parsed.choices.map(
+              (choice) => html`
+                <span class="chat-ask-reply__choice" role="listitem">
+                  <svg class="chat-ask-reply__check" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m3.5 8.5 3 3 6-6.5"></path>
+                  </svg>
+                  <span>${choice}</span>
+                </span>
+              `,
+            )}
+          </div>`
+        : nothing}
+      ${parsed.note ? html`<div class="chat-ask-reply__note">${parsed.note}</div>` : nothing}
+    </div>
+  `;
 }
 
 function renderMarkdownText(

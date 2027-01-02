@@ -609,6 +609,24 @@ html:is(
   grid-column: 1;
   grid-row: 1;
   min-width: 0;
+  overflow-x: clip;
+}
+html:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  )
+  :is(.chat-main, .agent-chat__composer-shell, .agent-chat__input) {
+  min-width: 0;
+  max-width: 100%;
+}
+html:is(
+    [data-laolao-workspace-split="1"],
+    [data-laolao-workspace-dock="1"],
+    [data-laolao-browser-workspace="1"]
+  )
+  .chat-main {
+  overflow-x: clip;
 }
 html:is(
     [data-laolao-workspace-split="1"],

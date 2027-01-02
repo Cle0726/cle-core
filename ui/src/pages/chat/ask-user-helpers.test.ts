@@ -6,9 +6,11 @@ import {
   ASK_CLOSED_LIMIT,
   ASK_MARKER,
   answerPrefix,
+  askAnswerPlainCopyText,
   findRestoreRecord,
   formatAskAnswer,
   isClosed,
+  parseAskAnswer,
   parseAskRecord,
   parseAskResult,
   positionAskCard,
@@ -66,6 +68,44 @@ describe("answer formatting", () => {
     expect(formatAskAnswer(record, [], "自己写", true)).toBe(
       "【回答提问】用哪个配色？\n我的想法：自己写",
     );
+  });
+
+  it("parses stored ask replies cleanly so chat bubbles hide Pinkie's long repeated prompt", () => {
+    const rawFreeText =
+      "【回答碧琪的提问】U 盘根目录有个 Windows 回收站（$RECYCLE.BIN），占 18G。怎么处理？\n我的想法：重复就清然后整理文件夹目录那个比赛的还是不动";
+    const parsedFree = parseAskAnswer(rawFreeText);
+    expect(parsedFree).toEqual({
+      metre: false,
+      question: "U 盘根目录有个 Windows 回收站（$RECYCLE.BIN），占 18G。怎么处理？",
+      choices: [],
+      note: "重复就清然后整理文件夹目录那个比赛的还是不动",
+    });
+    expect(askAnswerPlainCopyText(parsedFree!)).toBe(
+      "重复就清然后整理文件夹目录那个比赛的还是不动",
+    );
+
+    const parsedMulti = parseAskAnswer(
+      "【回答碧琪的提问】用哪个配色？\n我的选择：粉、蓝\n补充：第一行\n第二行",
+    );
+    expect(parsedMulti).toEqual({
+      metre: false,
+      question: "用哪个配色？",
+      choices: ["粉", "蓝"],
+      note: "第一行\n第二行",
+    });
+    expect(askAnswerPlainCopyText(parsedMulti!)).toBe("粉、蓝\n第一行\n第二行");
+
+    const parsedMetre = parseAskAnswer("【回答提问】确认方案？\n我的选择：方案 A");
+    expect(parsedMetre).toEqual({
+      metre: true,
+      question: "确认方案？",
+      choices: ["方案 A"],
+      note: "",
+    });
+    expect(askAnswerPlainCopyText(parsedMetre!)).toBe("方案 A");
+
+    expect(parseAskAnswer("普通聊天消息")).toBeNull();
+    expect(parseAskAnswer("【回答碧琪的提问】只有问题没有回答")).toBeNull();
   });
 });
 
