@@ -91,18 +91,20 @@ class PhoneUpdaterTest {
   @After
   fun stop() = server.shutdown()
 
-  private fun updater(automatic: Boolean = true) =
-    PhoneUpdater(
-      engine = UpdateEngine(updateHttpClient(), UpdateRoutes.from(server.url("/releases").toString())),
-      prefs = prefs,
-      dir = File(folder.root, "updates"),
-      installed = { ApkIdentity(PACKAGE, installedCode, setOf(installedCert), setOf(installedCert)) },
-      inspect = { candidate },
-      installer = installer,
-      scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-      automatic = automatic,
-      now = { clock },
-    )
+  private fun updater(
+    automatic: Boolean = true,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+  ) = PhoneUpdater(
+    engine = UpdateEngine(updateHttpClient(), UpdateRoutes.from(server.url("/releases").toString())),
+    prefs = prefs,
+    dir = File(folder.root, "updates"),
+    installed = { ApkIdentity(PACKAGE, installedCode, setOf(installedCert), setOf(installedCert)) },
+    inspect = { candidate },
+    installer = installer,
+    scope = scope,
+    automatic = automatic,
+    now = { clock },
+  )
 
   private fun PhoneUpdater.checked() = apply { runBlocking { check(manual = true).join() } }
 
@@ -196,12 +198,18 @@ class PhoneUpdaterTest {
 
   @Test
   fun aDownloadFinishingInTheBackgroundWaitsForTheAppToComeBack() {
-    val updater = updater().checked()
-    updater.start()
-    updater.awaitStep<UpdateStep.Ready>()
-    assertTrue(handed.isEmpty())
-    updater.onFront(true)
-    eventually { handed.size == 1 }
+    // Production handles Ready and onFront on the same main thread. A second dispatcher
+    // could call onFront between publishing Ready and the downloader checking front.
+    runBlocking {
+      val updater = updater(scope = this)
+      updater.check(manual = true).join()
+      updater.start()
+      withTimeout(10_000) { updater.state.first { it.step == UpdateStep.Ready } }
+      assertTrue(handed.isEmpty())
+      updater.onFront(true)
+    }
+    // Join all installer calls, not just the first one to reach the fake installer.
+    assertEquals(1, handed.size)
   }
 
   @Test
