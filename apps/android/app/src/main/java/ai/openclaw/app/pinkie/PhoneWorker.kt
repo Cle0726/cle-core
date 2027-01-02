@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ internal data class WorkReceipt(
   val text: String,
   val result: ComputerResult,
   val archived: Boolean = false,
+  val pending: Boolean = false,
 )
 
 /** One dispatch owns a fresh internal session. The user room is never a write/stop/archive target. */
@@ -124,6 +126,7 @@ internal class PhoneWorker(
         )
       if (ack.string("runId") != id || ack.string("status") !in setOf("started", "in_flight", "ok")) return uncertain
       var stopSent = false
+      var rechecked = false
       for (attempt in 0 until 150) {
         if (stopping && !stopSent) {
           progress("正在请求停止")
@@ -138,14 +141,22 @@ internal class PhoneWorker(
         }
         progress(if (stopSent) "等待停止确认" else "电脑处理中")
         val state =
-          call(
-            "agent.wait",
-            buildJsonObject {
-              put("runId", id)
-              put("timeoutMs", 4_000)
-            },
-            10_000L,
-          )
+          try {
+            call(
+              "agent.wait",
+              buildJsonObject {
+                put("runId", id)
+                put("timeoutMs", 4_000)
+              },
+              15_000L,
+            )
+          } catch (_: GatewayRequestOutcomeUnknown) {
+            // A cold desktop can stall the first wait. The accepted job is still running.
+            if (rechecked) return uncertain
+            rechecked = true
+            delay(450)
+            continue
+          }
         if (state.string("runId") != id) return uncertain
         val status = state.string("status")
         val stopped = state.string("stopReason") in setOf("rpc", "stop", "aborted")
@@ -217,6 +228,9 @@ internal class PhoneDispatch(
     parent: String,
     connected: () -> Boolean,
     request: suspend (String, String, Long) -> String,
+    inbox: PinkieDirectChat? = null,
+    host: String? = null,
+    resume: DshTicket? = null,
     reply: (String, WorkReceipt) -> Unit,
   ): Boolean {
     if (worker != null || !connected()) return false
@@ -225,25 +239,49 @@ internal class PhoneDispatch(
       request(method, params, timeout).also { check(connected()) }
     }
     val child = PhoneWorker(parent, checked)
+    val document =
+      if (task.engine != null || resume != null) {
+        if (host.isNullOrBlank() || inbox == null) return false
+        val ticket = resume ?: DshTicket(child.id, host, task.title)
+        if (resume != null) {
+          if (inbox.pendingDsh(host) != ticket) return false
+        } else if (!inbox.reserveDsh(ticket)) {
+          return false
+        }
+        DshJob(ticket, resume != null)
+      } else {
+        null
+      }
     worker = child
     settled = null
     _plan.value = null
-    _task.value = DispatchedComputerTask(child.id, task.title, "正在派发")
+    val receiptId = document?.ticket?.id ?: child.id
+    _task.value = DispatchedComputerTask(receiptId, task.title, "正在派发")
     job =
       scope.launch {
         val plans = PinkieWorkPlanStore(checked)
         try {
           val receipt =
-            child.run(task.prompt) { status ->
-              if (worker === child) _task.value = _task.value?.copy(status = status)
-              if (!child.stopping && (status == "电脑处理中" || status == "正在收取结果")) {
-                plans.refresh(child.key)
-                if (worker === child) _plan.value = plans.plan.value
+            if (document != null) {
+              document.run(child, task, checked) { status ->
+                if (worker === child) _task.value = _task.value?.copy(status = status)
+              }
+            } else {
+              child.run(task.prompt) { status ->
+                if (worker === child) _task.value = _task.value?.copy(status = status)
+                if (!child.stopping && (status == "电脑处理中" || status == "正在收取结果")) {
+                  plans.refresh(child.key)
+                  if (worker === child) _plan.value = plans.plan.value
+                }
               }
             }
           if (worker === child && connected()) {
-            settled = child.id + ":worker"
-            reply(child.id, receipt)
+            settled = receiptId + ":worker"
+            if (document == null) {
+              reply(child.id, receipt)
+            } else if (inbox?.receiveDsh(document.ticket, receipt) == true && receipt.archived) {
+              document.acknowledge(checked)
+            }
           }
         } finally {
           synchronized(this@PhoneDispatch) {

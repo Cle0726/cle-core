@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.ComputerResult
+import ai.openclaw.app.pinkie.ComputerTaskRequest
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.DirectComputer
 import ai.openclaw.app.pinkie.MemoryLoadState
@@ -148,6 +149,7 @@ internal fun HomeScreen(
   val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
   var preferPhoneChat by rememberSaveable { mutableStateOf(true) }
   val activeComputerTask by chat.dispatch.task.collectAsState()
+  val localReading by chat.local.reading.collectAsState()
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
   val shared by app.pinkieShare.pending.collectAsState()
@@ -244,6 +246,8 @@ internal fun HomeScreen(
           dispatch.start(
             task = task,
             parent = parentRoom.value,
+            host = gateway,
+            inbox = chat,
             connected = ::connected,
             request = { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) },
             reply = { id, receipt ->
@@ -254,12 +258,28 @@ internal fun HomeScreen(
     )
     onDispose { chat.setComputerBridge(availability = { DirectComputer.OFFLINE }, onDispatch = { false }) }
   }
-  LaunchedEffect(chat, connection.isConnected, gateway) {
+  val resumedHome = lifecycle == Lifecycle.State.RESUMED
+  LaunchedEffect(chat, connection.isConnected, gateway, resumedHome) {
     if (!connection.isConnected) {
       val task = chat.dispatch.task.value
       chat.dispatch.detach()
       if (task != null) {
         chat.appendComputerResult(task.title, "电脑已断开，未确认结果，没有自动重发。", task.id + ":offline", ComputerResult.OFFLINE)
+      }
+    } else if (resumedHome && chat.dispatch.task.value == null) {
+      val host = gateway ?: return@LaunchedEffect
+      val ticket = chat.pendingDsh(host) ?: return@LaunchedEffect
+      synchronized(chat) {
+        chat.dispatch.start(
+          task = ComputerTaskRequest(ticket.title, ""),
+          parent = viewModel.chatSessionKey.value,
+          host = host,
+          inbox = chat,
+          resume = ticket,
+          connected = { app.directChat === chat && viewModel.activeGatewayStableId.value == host && viewModel.gatewayConnectionDisplay.value.isConnected },
+          request = { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) },
+          reply = { _, _ -> },
+        )
       }
     }
   }
@@ -459,7 +479,7 @@ internal fun HomeScreen(
         }
         HomeBar(
           titleVisible = watching,
-          pending = running > 0 || activeComputerTask != null,
+          pending = running > 0,
           live = live,
           cards = cards,
           approval = approvals.isNotEmpty(),
@@ -469,7 +489,9 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           directMode = directMode,
           directState = directState,
-          hasComputerTask = activeComputerTask != null,
+          phoneWork = phoneActivity(localReading != null, activeComputerTask?.status),
+          app = app,
+          gateway = gateway,
           behind = behind,
           onSessions = { sheet = HomeSheet.SESSIONS },
           onScreen = { fullScreen = true },
@@ -686,7 +708,9 @@ private fun HomeBar(
   connected: Boolean,
   directMode: Boolean,
   directState: DirectChatState,
-  hasComputerTask: Boolean,
+  phoneWork: Signature?,
+  app: NodeApp,
+  gateway: String?,
   behind: HazeState,
   onSessions: () -> Unit,
   onScreen: () -> Unit,
@@ -704,6 +728,13 @@ private fun HomeBar(
   val barCue = if (directMode) "direct-phone" else sessionKey
   val barScope = if (directMode) "手机对话" else chatScope(sessionKey)
   val barSemantic = if (connected) "电脑在线" else "手机对话"
+  val posting =
+    !directMode &&
+      app.roomDrafts
+        .of(sessionKey, mainKey)
+        .posts
+        .visible(sessionKey, gateway)
+        .any { it.outcome == null }
   val clickLabel =
     if (directMode) {
       "Pinkie 对话 · 手机对话"
@@ -720,13 +751,15 @@ private fun HomeBar(
           connected = true,
           replying = !directState.streamingText.isNullOrBlank(),
         )
-      } else if (connected && (hasComputerTask || pending || approval || cards.isNotEmpty())) {
+      } else if (phoneWork != null && (!connected || (live.control == null && !approval && cards.none { !it.isNotice }))) {
+        phoneWork
+      } else if (connected && (pending || approval || cards.isNotEmpty() || live.control != null)) {
         signature(
-          pending = hasComputerTask || pending,
+          pending = pending,
           operating = live.working != null,
           controlled = live.control != null,
           connected = true,
-          waiting = approval || cards.isNotEmpty(),
+          waiting = approval || cards.any { !it.isNotice },
           tool = tool,
           action = action,
           replying = false,
@@ -736,7 +769,7 @@ private fun HomeBar(
       }
     } else {
       signature(
-        pending = pending,
+        pending = pending || posting,
         operating = live.working?.session == sessionKey,
         controlled = live.control != null,
         connected = connected,
@@ -746,7 +779,7 @@ private fun HomeBar(
         replying = !streaming.isNullOrBlank(),
       )
     }
-  val activeTool = if (directMode) tool.takeIf { hasComputerTask || pending } else tool
+  val activeTool = if (directMode) tool.takeIf { phoneWork == null && !directState.sending && pending } else tool
   Row(
     modifier =
       Modifier
@@ -773,7 +806,22 @@ private fun HomeBar(
         }
       } else if (!directMode && room != null) {
         val liveCaption = state.caption(barScope, activeTool).takeIf { state.busy }
-        RoomTitle(room.name, room.state, busy = state.busy, liveState = liveCaption, onBack = room.back)
+        androidx.compose.runtime.key(gateway, sessionKey) {
+          // A run started elsewhere has no local send. Never borrow another room's activity.
+          val follow = titleVisible && state == Signature.Name && room.working
+          var remoteBusy by remember(follow) { mutableStateOf(false) }
+          LaunchedEffect(follow) {
+            if (!follow) return@LaunchedEffect
+            quietly {
+              while (app.pinkieRooms.confirmWorking(sessionKey)) {
+                remoteBusy = true
+                delay(4_000)
+              }
+            }
+            remoteBusy = false
+          }
+          RoomTitle(room.name, room.state, busy = state.busy || remoteBusy, visible = titleVisible, liveState = liveCaption, onBack = room.back)
+        }
       } else {
         Column(
           modifier =

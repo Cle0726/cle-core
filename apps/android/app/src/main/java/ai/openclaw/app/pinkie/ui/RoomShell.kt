@@ -34,6 +34,7 @@ private val ROOM_BEHIND_MS = longArrayOf(500L, 2_000L, 5_000L, 15_000L)
 internal class RoomHere(
   val name: String,
   val state: String?,
+  val working: Boolean,
   val back: () -> Unit,
 )
 
@@ -51,7 +52,7 @@ internal fun roomHere(
   val support by app.pinkieRooms.support.collectAsState()
   if (directMode || !inRoom(key, mainKey, rooms, support)) return null
   val room = rooms.firstOrNull { it.key == key }
-  return RoomHere(roomName(key, mainKey, rooms, sessions), room?.let(::roomStateLabel)) {
+  return RoomHere(roomName(key, mainKey, rooms, sessions), room?.let(::roomStateLabel), room?.working == true && !room.archived) {
     viewModel.switchChatSession(phoneMain(mainKey))
   }
 }

@@ -53,7 +53,8 @@ internal fun LivingSignature(
 ) {
   val context = LocalContext.current
   val lettering = remember(context, color) { ChatLettering(context, color.toArgb()) }
-  var phase by remember { mutableFloatStateOf(0f) }
+  // At phase zero the gold is still outside the word. Light the first letters on frame one.
+  var phase by remember(cue) { mutableFloatStateOf(INK_FIRST_PHASE) }
   val period = cue.periodMs
   LaunchedEffect(cue, period, visible, scale) {
     if (cue == InkCue.Idle || period == 0 || !visible || scale <= 0f) return@LaunchedEffect

@@ -103,7 +103,7 @@ internal fun RibbonTitle(
       if (dragging && !state.urgent && scale > 0f) return@LaunchedEffect
       dragging = false
       var last = SystemClock.uptimeMillis()
-      stage.request(title, last, reduced = scale <= 0f)
+      stage.present(title, last, reduced = scale <= 0f)
       frame = stage.frame
       while (stage.moving || stage.wakeAt != null) {
         val wake = stage.wakeAt

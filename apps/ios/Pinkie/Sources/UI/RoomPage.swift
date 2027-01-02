@@ -97,23 +97,45 @@ struct RoomTitle: View {
     var busy = false
     var liveState: String? = nil
     let onBack: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
+    @State private var began: Date?
+
+    private var heading: some View {
+        Text(self.name)
+            .songLine(self.name, 18, .bold, relativeTo: .headline)
+            .foregroundStyle(Glass.ink)
+            .lineLimit(1)
+    }
 
     var body: some View {
         let subtitle = self.liveState?.isEmpty == false ? self.liveState : self.state
         Button(action: self.onBack) {
             VStack(spacing: 1) {
-                Text(self.name)
-                    .songLine(self.name, 18, .bold, relativeTo: .headline)
-                    .foregroundStyle(Glass.ink)
-                    .lineLimit(1)
-                HStack(spacing: 5) {
-                    if self.busy {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(Glass.accent)
-                            .scaleEffect(0.72)
-                            .frame(width: 12, height: 12)
+                self.heading.overlay {
+                    if let began, !self.still, self.phase == .active {
+                        TimelineView(.animation(minimumInterval: 1.0 / 24)) { tick in
+                            let elapsed = max(0, tick.date.timeIntervalSince(began))
+                            let p = (InkState.firstPhase + elapsed * 1000 / Double(InkCue.think.score.periodMs)).truncatingRemainder(dividingBy: 1)
+                            let x = CGFloat(p * 1.72 - 0.36)
+                            LinearGradient(colors: [.clear, Glass.gold, .clear],
+                                           startPoint: UnitPoint(x: x - 0.3, y: 0.5),
+                                           endPoint: UnitPoint(x: x + 0.3, y: 0.5))
+                                .mask(self.heading)
+                                .accessibilityHidden(true)
+                        }
                     }
+                }
+                .task(id: self.busy) {
+                    if self.busy {
+                        self.began = .now
+                    } else if let began {
+                        let remaining = max(0, InkState.firstBeatMs - Int(Date.now.timeIntervalSince(began) * 1000))
+                        try? await Task.sleep(for: .milliseconds(remaining))
+                        if !Task.isCancelled { self.began = nil }
+                    }
+                }
+                HStack(spacing: 5) {
                     Text(subtitle.map { "‹ 主对话 · \($0)" } ?? "‹ 主对话")
                         .font(.song(12, relativeTo: .caption))
                         .foregroundStyle(self.busy ? Glass.accent : Glass.inkSoft)

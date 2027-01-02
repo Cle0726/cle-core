@@ -80,6 +80,7 @@ extension DirectChatMessage {
         case "【电脑回复 · 整理本页提纲】": return "本页提纲"
         case "【电脑回复 · 整理活动文档】": return "活动通知"
         case "【电脑回复 · 修改文档】": return "修订稿"
+        case "【电脑回复 · 整理文稿】": return "文稿"
         default: return nil
         }
     }

@@ -124,6 +124,17 @@ final class PinkieRooms {
         self.rooms[index].title = next.title
     }
 
+    /// Only a fresh answer for the visible side chat can extend the remote activity light.
+    func confirmWorking(_ key: String) async throws -> Bool {
+        let asked = self.owner
+        guard let before = self.room(key), before.working, !before.archived else { return false }
+        let current = try await self.list(archived: false)
+        guard asked == self.owner, let next = current.first(where: { $0.key == key }),
+              next.updatedAt >= before.updatedAt, let index = self.rooms.firstIndex(of: before) else { return false }
+        if !next.working { self.rooms[index].state = next.state }
+        return next.working
+    }
+
     /// A new side chat, or the one already open under this name.
     func create(title: String, about: String = "") async throws -> PinkieRoom {
         var params: [String: Any] = ["title": String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(roomTitleMax))]

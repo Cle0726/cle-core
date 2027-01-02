@@ -6,6 +6,16 @@ import org.junit.Test
 
 class LivingSignatureTest {
   @Test
+  fun firstBeatAlreadyLightsLettersAndDoesNotUseAnotherRoomsTool() {
+    val frame = InkFrame(InkTitle(Signature.Thinking))
+    assertTrue(frame.lightAt(0.14f, INK_FIRST_PHASE) > 0.9f)
+    assertEquals(Signature.Read, phoneActivity(true, null))
+    assertEquals(Signature.Write, phoneActivity(false, "正在撰写"))
+    assertEquals(Signature.Thinking, phoneActivity(false, "正在派发"))
+    assertEquals(null, phoneActivity(false, null))
+  }
+
+  @Test
   fun lightTravelsLeftToRightWithoutFlashingAcrossTheLoop() {
     assertEquals("Super Pinkie", CHAT_SIGNATURE)
     val thinking = InkFrame(InkTitle(Signature.Thinking))

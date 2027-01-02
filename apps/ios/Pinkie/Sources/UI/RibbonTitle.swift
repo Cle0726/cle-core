@@ -14,6 +14,7 @@ struct RibbonTitle: View {
     @State private var caption: String?
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var shown: InkState = .name
+    @State private var firstBeat = Date.distantPast
     @State private var shownTool: String?
     @State private var resume: CGFloat = 0
     @GestureState private var finger: CGFloat?
@@ -75,22 +76,20 @@ struct RibbonTitle: View {
         })
         .task(id: "\(self.cue):\(self.state.rawValue):\(self.candidate ?? "")") {
             let textOnly = self.state == self.shown && self.candidate != self.caption
-            let delay = textOnly ? 480 : self.state.delayMs(from: self.shown)
+            let stable = textOnly ? 480 : self.state.delayMs(from: self.shown)
+            let beat = self.state.firstBeatDelay(from: self.shown, elapsedMs: Int(Date.now.timeIntervalSince(self.firstBeat) * 1000))
+            let delay = self.still ? 0 : max(stable, beat)
             if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
             guard !Task.isCancelled else { return }
             self.resume = 0
             self.present(self.state)
         }
-        .task(id: "\(self.cue):\(self.state.busy)") {
-            guard self.state.busy else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled, !self.shown.busy else { return }
-            self.present(.thinking)
-        }
     }
 
     private func present(_ state: InkState) {
-        withAnimation(self.still ? nil : .easeInOut(duration: 0.255)) {
+        let first = state.busy && !self.shown.busy
+        if first { self.firstBeat = .now }
+        withAnimation(self.still || first ? nil : .easeInOut(duration: 0.255)) {
             self.shown = state
             self.shownTool = self.tool
             self.caption = self.scope.map { state.caption(scope: $0, tool: self.tool) }

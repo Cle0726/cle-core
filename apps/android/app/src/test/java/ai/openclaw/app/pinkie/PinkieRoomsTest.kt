@@ -48,6 +48,32 @@ class PinkieRoomsTest {
     }
 
   @Test
+  fun remoteLightFollowsOnlyTheCurrentWorkingRoomUntilItStops() =
+    runTest {
+      var state = "working"
+      val rooms =
+        rooms { line ->
+          if ("archived" in line) {
+            listed(row("c", "旧", 5, ""","archived":true,"state":"working""""))
+          } else {
+            listed(row("a", "作业", 1, ""","state":"$state""""), row("b", "闲聊"))
+          }
+        }
+      rooms.refresh()
+      assertTrue(!rooms.confirmWorking("b"))
+      assertTrue(!rooms.confirmWorking("c"))
+      assertEquals(2, asked.size)
+      assertTrue(rooms.confirmWorking("a"))
+      state = "waiting"
+      assertTrue(!rooms.confirmWorking("a"))
+      val current = rooms.rooms.value
+      assertTrue(current.single { it.key == "a" }.waiting)
+      assertTrue(!rooms.confirmWorking("a"))
+      assertEquals(4, asked.size)
+      assertTrue(asked.drop(2).all { "archived" !in it })
+    }
+
+  @Test
   fun anOldComputerIsNotAnError() =
     runTest {
       val rooms = rooms { refusal("unknown method: pinkie.rooms.list") }

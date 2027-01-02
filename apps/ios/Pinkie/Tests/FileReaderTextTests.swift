@@ -3,6 +3,88 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @Test func selectedDocumentKeepsPlainTextAndRejectsMalformedBinaryFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = folder.appending(path: "a.txt")
+        try Data("正文".utf8).write(to: text)
+        #expect(try SelectedDocument.read(text) == .text("正文"))
+        let document = folder.appending(path: "a.docx")
+        try Data("不是文档".utf8).write(to: document)
+        #expect(throws: PinkieProblem.self) { try SelectedDocument.read(document) }
+        try Data(repeating: 0, count: SelectedDocument.limit + 1).write(to: document)
+        #expect(throws: PinkieProblem.self) { try SelectedDocument.read(document) }
+    }
+
+    @MainActor @Test func calendarWorkerOnlyPreparesOneFutureEvent() throws {
+        let review = NoticeReview(due: 5000, check: "不进入日历的原文")
+        let worker = LocalAction()
+        let draft = try worker.calendar(title: " 分享会 ", review: review, now: 1)
+        #expect(draft.title == "分享会")
+        #expect(draft.begin.timeIntervalSince1970 == 5)
+        #expect(draft.end.timeIntervalSince(draft.begin) == 3600)
+        #expect(throws: PinkieProblem.self) { try worker.calendar(title: "重复", review: review, now: 1) }
+        #expect(throws: PinkieProblem.self) { try LocalAction().calendar(title: "过期", review: review, now: 5000) }
+    }
+
+    @MainActor @Test func dshChecksStatusOnceWhenTheConnectionSurvivesALostReply() async throws {
+        let pc = FakeComputer()
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone", request: pc.request)
+        let id = child.id.uuidString.lowercased()
+        let job = DshJob(ticket: DshTicket(id: id, host: "one", title: "文稿"), resume: false)
+        let answer = jsonText(["engine": "dsh", "status": "done", "runId": id, "text": "新稿"])
+        let request: PinkieRequest = { method, params, _ in
+            pc.asked.append(method)
+            guard method == "pinkie.dsh.status" else { throw PinkieProblem(text: "未收到响应") }
+            let fields = try JSONDecoder().decode([String: String].self, from: Data(params.utf8))
+            #expect(fields == ["runId": id])
+            return Data(answer.utf8)
+        }
+        let task = ComputerTaskRequest(title: "整理文稿", prompt: "写文稿", engine: "draft")
+        let receipt = try await job.run(child: child, task: task, request: request) { _ in }
+        #expect(pc.asked == ["pinkie.dsh.submit", "pinkie.dsh.status"])
+        #expect(receipt.text == "新稿" && !receipt.pending)
+    }
+
+    @MainActor @Test func dshReopensOnlyTheOriginalReceiptWithoutResubmitting() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let pc = FakeComputer()
+        let task = try #require(PhoneLocal.computerTask(from: #"<computer_task>{"title":"任务","prompt":"一次资料815","engine":"draft"}</computer_task>"#))
+        #expect(PhoneLocal.computerTask(from: #"<computer_task>{"title":"任务","prompt":"伪装","engine":"document"}</computer_task>"#) == nil)
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone", request: pc.request)
+        let ticket = DshTicket(id: child.id.uuidString.lowercased(), host: "one", title: task.title)
+        let chat = PinkieDirectChat(file: file, transport: { _, _ in "" })
+        chat.bind(username: "alice")
+        #expect(chat.reserveDsh(ticket))
+        let job = DshJob(ticket: ticket, resume: false)
+        let lost = try await job.run(child: child, task: task, request: pc.request) { _ in }
+        #expect(lost.pending)
+        #expect(chat.receiveDsh(ticket, lost))
+        let onDisk = try String(contentsOf: file, encoding: .utf8)
+        #expect(!onDisk.contains("一次资料815"))
+        let resumed = PinkieDirectChat(file: file, transport: { _, _ in "" })
+        resumed.bind(username: "alice")
+        #expect(resumed.pendingDsh("one") == ticket)
+        #expect(resumed.pendingDsh("two") == nil)
+        pc.answers["pinkie.dsh.status"] = jsonText([
+            "engine": "dsh", "status": "done", "runId": ticket.id, "text": "文稿 · TXT\n\n新稿\n\n— 全文结束 —",
+        ])
+        let retry = DshJob(ticket: ticket, resume: true)
+        let receipt = try await retry.run(child: child, task: task, request: pc.request) { _ in }
+        #expect(resumed.receiveDsh(ticket, receipt))
+        await retry.acknowledge(pc.request)
+        #expect(resumed.pendingDsh("one") == nil)
+        #expect(resumed.messages.last?.computerPaper?.content == "新稿\n")
+        #expect(pc.asked.map { String($0.prefix(while: { $0 != " " })) } == ["pinkie.dsh.submit", "pinkie.dsh.status", "pinkie.dsh.ack"])
+        #expect(!pc.asked[1].contains("一次资料815"))
+        #expect(resumed.reserveDsh(ticket))
+        resumed.bind(username: "bob")
+        #expect(resumed.pendingDsh("one") == nil)
+        #expect(!resumed.receiveDsh(ticket, receipt))
+    }
+
     @MainActor @Test func externalShareDoesNotReplaceAnInterruptedConversationOrConsumeItsRetry() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -87,6 +169,25 @@ struct FileReaderTextTests {
         #expect(keys.count == 2)
         #expect(pc.asked.count == 8)
         #expect(!pc.asked.contains { $0.contains(room) })
+    }
+
+    @MainActor @Test func lostWaitResponseOnlyRechecksTheAcknowledgedRun() async throws {
+        let pc = FakeComputer()
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone") { method, params, timeout in
+            let reply = try await pc.request(method, params, timeout)
+            if method == "agent.wait", pc.asked.count == 2 { throw PinkieProblem(text: "请求超时") }
+            return reply
+        }
+        let id = child.id.uuidString.lowercased()
+        pc.answers["chat.send"] = jsonText(["runId": id, "status": "started"])
+        pc.answers["agent.wait"] = jsonText(["runId": id, "status": "ok"])
+        pc.answers["chat.history"] = #"{"messages":[{"role":"assistant","content":"收到"}]}"#
+        pc.answers["sessions.patch"] = #"{"ok":true}"#
+        let receipt = try await child.run("测试") { _ in }
+        #expect(receipt.archived && receipt.text == "收到")
+        let methods = pc.asked.map { String($0.prefix(while: { $0 != " " })) }
+        #expect(methods == ["chat.send", "agent.wait", "agent.wait", "chat.history", "sessions.patch"])
+        #expect(pc.asked.last?.contains(child.key) == true)
     }
 
     @MainActor @Test func lostWorkerAcknowledgementNeverArchivesOrRetries() async throws {

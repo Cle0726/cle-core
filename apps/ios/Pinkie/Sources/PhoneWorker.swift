@@ -4,6 +4,7 @@ struct WorkReceipt {
     let text: String
     let result: ComputerResult
     var archived = false
+    var pending = false
 }
 
 /// One dispatch owns a fresh internal session. Never write to or archive the user room.
@@ -88,6 +89,7 @@ final class PhoneWorker {
             guard ack["runId"] as? String == run,
                   ["started", "in_flight", "ok"].contains(ack["status"] as? String ?? "") else { return unknown }
             var sentStop = false
+            var rechecked = false
             for _ in 0..<150 {
                 if self.stopping && !sentStop {
                     await progress("正在请求停止")
@@ -95,7 +97,16 @@ final class PhoneWorker {
                     sentStop = true
                 }
                 await progress(sentStop ? "等待停止确认" : "电脑处理中")
-                let state = try await self.call("agent.wait", ["runId": run, "timeoutMs": 4000], timeout: 10)
+                let state: [String: Any]
+                do {
+                    state = try await self.call("agent.wait", ["runId": run, "timeoutMs": 4000], timeout: 15)
+                } catch let problem as PinkieProblem where problem.code == nil && !rechecked {
+                    // Only the status read can be repeated. No second send, stop or archive.
+                    try Task.checkCancellation()
+                    rechecked = true
+                    try await Task.sleep(for: .milliseconds(450))
+                    continue
+                }
                 guard state["runId"] as? String == run, let status = state["status"] as? String else { return unknown }
                 let stopped = ["rpc", "stop", "aborted"].contains(state["stopReason"] as? String ?? "")
                 if status == "timeout" && !stopped && state["endedAt"] as? NSNumber == nil {

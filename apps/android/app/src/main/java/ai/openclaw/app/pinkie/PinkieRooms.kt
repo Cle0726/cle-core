@@ -114,6 +114,16 @@ class PinkieRooms(
     return room
   }
 
+  /** Only a fresh answer for the visible side chat can extend the remote activity light. */
+  internal suspend fun confirmWorking(key: String): Boolean {
+    val asked = owner
+    val before = _rooms.value.firstOrNull { it.key == key && it.working && !it.archived } ?: return false
+    val next = list(archived = false).firstOrNull { it.key == key } ?: return false
+    if (asked != owner || before !in _rooms.value || next.updatedAt < before.updatedAt) return false
+    if (!next.working) _rooms.value = _rooms.value.map { if (it == before) it.copy(state = next.state) else it }
+    return next.working
+  }
+
   /** A title can arrive after the end-of-turn refresh. Never replace a newer edit or state. */
   internal suspend fun refreshTopic(key: String) {
     val asked = owner

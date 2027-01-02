@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.chat.ChatSendOutcome
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import ai.openclaw.app.gateway.GatewaySession
 import kotlinx.coroutines.runBlocking
@@ -15,6 +16,140 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComputerHandoffTest {
+  @Test
+  fun documentDispatcherResumesOnlyTheReceiptAfterLostSubmitAckAndRestart() =
+    runTest {
+      val dir =
+        java.nio.file.Files
+          .createTempDirectory("phone-worker")
+          .toFile()
+      val file = java.io.File(dir, "chat.json")
+
+      fun open() = PinkieDirectChat(file, { _, _ -> error("no phone model") }, this).also { it.bind("alice") }
+      val host = "computer-one"
+      val room = "agent:main:pinkie-phone"
+      val chat = open()
+      val send = requireNotNull(parseComputerTask("""<computer_task>{"title":"成品","prompt":"仅限本次815","engine":"draft"}</computer_task>"""))
+      assertNull(parseComputerTask("""<computer_task>{"title":"成品","prompt":"不可冒充","engine":"document"}</computer_task>"""))
+      val calls = mutableListOf<String>()
+      var run = ""
+      assertTrue(
+        chat.dispatch.start(send, room, { true }, { method, raw, _ ->
+          calls += method
+          val p = Json.parseToJsonElement(raw).jsonObject
+          run = p.getValue("runId").jsonPrimitive.content
+          assertTrue(
+            p
+              .getValue("sessionKey")
+              .jsonPrimitive.content
+              .endsWith(":work-$run"),
+          )
+          assertEquals("draft", p.getValue("kind").jsonPrimitive.content)
+          assertEquals(run, open().pendingDsh(host)?.id)
+          error("ack lost")
+        }, inbox = chat, host = host) { _, _ -> error("no fallback") },
+      )
+      val active = requireNotNull(chat.pendingDsh(host))
+      // Coming to the foreground while still submitting must not start another status loop.
+      assertTrue(
+        !chat.dispatch.start(ComputerTaskRequest(active.title, ""), room, { true }, { _, _, _ -> error("already active") }, inbox = chat, host = host, resume = active) { _, _ -> error("no fallback") },
+      )
+      testScheduler.advanceUntilIdle()
+      assertEquals(listOf("pinkie.dsh.submit"), calls)
+      assertTrue(!file.readText().contains("仅限本次815"))
+      val reopened = open()
+      val ticket = requireNotNull(reopened.pendingDsh(host))
+      assertNull(reopened.pendingDsh("computer-two"))
+      assertEquals(run, ticket.id)
+      assertTrue(
+        reopened.dispatch.start(ComputerTaskRequest(ticket.title, ""), room, { true }, { method, raw, _ ->
+          calls += method
+          assertEquals("""{"runId":"$run"}""", raw)
+          if (method == "pinkie.dsh.ack") assertNull(open().pendingDsh(host))
+          """{"engine":"dsh","runId":"$run","status":"done","text":"文稿 · TXT\n\n新稿\n\n— 全文结束 —"}"""
+        }, inbox = reopened, host = host, resume = ticket) { _, _ -> error("no fallback") },
+      )
+      testScheduler.advanceUntilIdle()
+      assertEquals(listOf("pinkie.dsh.submit", "pinkie.dsh.status", "pinkie.dsh.ack"), calls)
+      assertNull(open().pendingDsh(host))
+      assertEquals("新稿\n", recentPapers(open().state.value.messages).single().paper.content)
+      assertTrue(!reopened.receiveDsh(ticket, WorkReceipt("重复", ComputerResult.REPLIED)))
+      assertTrue(reopened.reserveDsh(ticket))
+      reopened.bind("bob")
+      assertNull(reopened.pendingDsh(host))
+      assertTrue(!reopened.receiveDsh(ticket, WorkReceipt("迟到", ComputerResult.REPLIED)))
+      file.delete()
+      dir.delete()
+    }
+
+  @Test
+  fun aLostResponseOnAnOpenConnectionGetsOneReadOnlyRecovery() =
+    runTest {
+      for (outage in listOf(false, true)) {
+        val calls = mutableListOf<String>()
+        val worker = PhoneWorker("agent:main:pinkie-phone") { _, _, _ -> error("no chat.send") }
+        val job = DshJob(DshTicket(worker.id, "host", "文稿"), false)
+        val receipt =
+          job.run(worker, ComputerTaskRequest("整理文稿", "写文稿", "draft"), { method, raw, _ ->
+            calls += method
+            if (calls.size == 1 || outage) throw GatewayRequestOutcomeUnknown("request timeout")
+            assertEquals("""{"runId":"${worker.id}"}""", raw)
+            """{"engine":"dsh","runId":"${worker.id}","status":"done","text":"新稿"}"""
+          }) {}
+        assertEquals(listOf("pinkie.dsh.submit", "pinkie.dsh.status"), calls)
+        assertEquals(outage, receipt.pending)
+        if (!outage) assertEquals(ComputerResult.REPLIED, receipt.result)
+      }
+    }
+
+  @Test
+  fun documentStopTargetsOnlyTheActiveDshId() =
+    runTest {
+      val calls = mutableListOf<String>()
+      val worker = PhoneWorker("agent:main:pinkie-phone") { _, _, _ -> error("no chat.send") }
+      val job = DshJob(DshTicket(worker.id, "host", "文稿"), false)
+      val result =
+        job.run(worker, ComputerTaskRequest("整理文稿", "写文稿", "draft"), { method, raw, _ ->
+          calls += method
+          assertTrue(raw.contains(worker.id))
+          val state = if (calls.size == 1) "running" else "stopped"
+          """{"engine":"dsh","runId":"${worker.id}","status":"$state"}"""
+        }) { if (it == "正在准备") worker.stop() }
+      assertEquals(ComputerResult.STOPPED, result.result)
+      assertEquals(listOf("pinkie.dsh.submit", "pinkie.dsh.cancel"), calls)
+    }
+
+  @Test
+  fun lostWaitResponseOnlyRetriesAnAcknowledgedRunAndArchivesItsOwnKey() =
+    runTest {
+      for (outage in listOf(false, true)) {
+        val calls = mutableListOf<String>()
+        lateinit var worker: PhoneWorker
+        worker =
+          PhoneWorker("agent:main:pinkie-phone") { method, raw, _ ->
+            calls += method
+            when (method) {
+              "chat.send" -> """{"runId":"${worker.id}","status":"started"}"""
+              "agent.wait" -> {
+                assertTrue(raw.contains(worker.id))
+                if (calls.size == 2 || outage) throw GatewayRequestOutcomeUnknown("request timeout")
+                """{"runId":"${worker.id}","status":"ok"}"""
+              }
+              "chat.history" -> """{"messages":[{"role":"assistant","content":"收到"}]}"""
+              "sessions.patch" -> {
+                assertTrue(raw.contains(worker.key))
+                """{"ok":true}"""
+              }
+              else -> error(method)
+            }
+          }
+        val receipt = worker.run("测试") {}
+        assertEquals(!outage, receipt.archived)
+        val final = if (outage) emptyList() else listOf("chat.history", "sessions.patch")
+        assertEquals(listOf("chat.send", "agent.wait", "agent.wait") + final, calls)
+      }
+    }
+
   @Test
   fun onlyTheTerminalWorkersArchiveCanRetryAnActiveRunRefusal() =
     runTest {

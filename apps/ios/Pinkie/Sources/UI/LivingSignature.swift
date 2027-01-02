@@ -14,7 +14,7 @@ struct LivingSignature: View {
         let paused = self.still || self.scene == .background || self.cue == .idle || period == 0 || self.finger != nil
         return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { tick in
             let elapsed = max(0, tick.date.timeIntervalSince(self.start))
-            let phase = paused ? 0.0 : (elapsed * 1000 / Double(max(1, period))).truncatingRemainder(dividingBy: 1)
+            let phase = paused ? 0.0 : (InkState.firstPhase + elapsed * 1000 / Double(max(1, period))).truncatingRemainder(dividingBy: 1)
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
                     self.spark(at: 0, phase: phase)

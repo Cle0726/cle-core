@@ -376,7 +376,7 @@ class PinkieDirectChatTest {
       val chat = PinkieDirectChat(File(folder.root, "ends.json"), { _, _ -> "" }, scope = this)
       val cases =
         listOf(
-          Triple(ComputerResult.STOPPED, "请求停止", "aborted"),
+          Triple(ComputerResult.STOPPED, "已停止", "aborted"),
           Triple(ComputerResult.OFFLINE, "电脑断开", "error"),
           Triple(ComputerResult.FAILED, "电脑未完成", "error"),
           Triple(ComputerResult.DONE, "电脑完成", "final"),

@@ -4,6 +4,7 @@ import Foundation
 struct ComputerTaskRequest: Codable, Equatable, Sendable {
     var title: String
     var prompt: String
+    var engine: String? = nil
 }
 
 enum PhoneLocal {
@@ -20,6 +21,10 @@ enum PhoneLocal {
               let decoded = try? JSONDecoder().decode(ComputerTaskRequest.self, from: data) else { return nil }
         let prompt = decoded.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return nil }
+        if let engine = decoded.engine {
+            guard engine == "draft", prompt.utf16.count <= 1800 else { return nil }
+            return ComputerTaskRequest(title: "整理文稿", prompt: prompt, engine: "draft")
+        }
         let title = decoded.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return ComputerTaskRequest(title: title.isEmpty ? String(prompt.prefix(18)) : title, prompt: prompt)
     }

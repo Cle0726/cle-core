@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,9 @@ struct NoticeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var owner: Int?
     @State private var choosing = false
+    @State private var calendar: CalendarDraft?
+    @State private var documentPreview: URL?
+    @State private var scopedFile: URL?
     @State private var reading = false
     @State private var paperID: String?
     @State private var allPapers = false
@@ -49,7 +53,8 @@ struct NoticeSheet: View {
     }
 
     private var fileTypes: [UTType] {
-        [.plainText, UTType(filenameExtension: "md") ?? .text, .commaSeparatedText, .tabSeparatedText]
+        [.plainText, UTType(filenameExtension: "md") ?? .text, .commaSeparatedText, .tabSeparatedText,
+         .pdf, .jpeg, .png] + ["docx", "xlsx"].compactMap { UTType(filenameExtension: $0) }
     }
 
     private func back() {
@@ -132,19 +137,50 @@ struct NoticeSheet: View {
         .presentationCornerRadius(Glass.Radius.paper)
         .presentationBackground { Glass.paper.overlay(alignment: .top) { AirmailEdge() } }
         .onAppear { if self.owner == nil { self.owner = self.todos.generation } }
+        .sheet(item: self.$calendar) { event in
+            PhoneEventEditor(draft: event) { saved in
+                self.calendar = nil
+                guard saved, self.owner == self.todos.generation else { return }
+                self.direct.reportLocal(id: event.id, title: "日历：" + event.title, answer: "已存入日历。")
+                self.dismiss()
+            }.ignoresSafeArea()
+        }
+        .quickLookPreview(self.$documentPreview)
+        .onChange(of: self.documentPreview) { _, url in
+            if url == nil { self.releaseFile() }
+        }
+        .onDisappear { if self.documentPreview == nil { self.releaseFile() } }
+        .onChange(of: self.todos.generation) {
+            self.documentPreview = nil
+            self.releaseFile()
+            self.dismiss()
+        }
         .fileImporter(isPresented: self.$choosing, allowedContentTypes: self.fileTypes) { result in
             guard case .success(let url) = result else { return }
             self.reading = true
             Task { @MainActor in
                 defer { self.reading = false }
                 do {
-                    let text = try await Task.detached(priority: .userInitiated) { try LocalNotice.read(url) }.value
-                    self.open(text)
+                    let result = try await Task.detached(priority: .userInitiated) { try SelectedDocument.read(url) }.value
+                    guard self.owner == self.todos.generation else { return }
+                    switch result {
+                    case .text(let text): self.open(text)
+                    case .preview:
+                        self.releaseFile()
+                        if url.startAccessingSecurityScopedResource() { self.scopedFile = url }
+                        self.problem = nil
+                        self.documentPreview = url
+                    }
                 } catch {
                     self.problem = (error as? PinkieProblem)?.text ?? "没能打开文件，请重新选择。"
                 }
             }
         }
+    }
+
+    private func releaseFile() {
+        self.scopedFile?.stopAccessingSecurityScopedResource()
+        self.scopedFile = nil
     }
 
     private var choices: some View {
@@ -158,7 +194,7 @@ struct NoticeSheet: View {
             } label: {
                 Text("使用输入框文字").font(.song(16, .semibold)).frame(maxWidth: .infinity)
             }.buttonStyle(QuietPill()).disabled(self.reading || self.direct.draft.isEmpty)
-            Text("TXT · MD · CSV · TSV　64 KB")
+            Text("文本 · Word · Excel · PDF · 图片")
                 .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
             self.recentPapers
         }
@@ -353,6 +389,15 @@ struct NoticeSheet: View {
                 self.schedule
             }
             if !self.sent {
+                Button("在日历中打开") {
+                    guard self.owner == self.todos.generation, let review else { return }
+                    do {
+                        self.calendar = try LocalAction().calendar(title: self.clean, review: review)
+                        self.problem = nil
+                    } catch {
+                        self.problem = (error as? PinkieProblem)?.text ?? "请核对活动时间。"
+                    }
+                }.disabled(!self.ready).tint(Glass.accent)
                 Button {
                     self.preview = true
                     self.problem = nil
