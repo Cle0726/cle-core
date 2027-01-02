@@ -49,15 +49,16 @@ struct TimetableTests {
     }
 
     @Test func reminders() {
+        #expect(self.table.remindBefore == 30)
         let next = self.table.reminders(after: self.at("2027-01-10 12:00"), limit: 3)
-        #expect(next.map(\.at) == [self.at("2027-03-01 07:40"), self.at("2027-03-08 07:40"), self.at("2027-03-10 18:10")])
+        #expect(next.map(\.at) == [self.at("2027-03-01 07:30"), self.at("2027-03-08 07:30"), self.at("2027-03-10 18:00")])
         #expect(next.first?.lesson.reminderTitle == "08:00 · 教三 201")
         #expect(next.first?.lesson.reminderText == "高等数学 · 张老师")
-        #expect(self.table.reminders(after: self.at("2027-03-01 07:40"), limit: 1).map(\.at) == [self.at("2027-03-08 07:40")])
+        #expect(self.table.reminders(after: self.at("2027-03-01 07:30"), limit: 1).map(\.at) == [self.at("2027-03-08 07:30")])
         #expect(self.table.reminders(after: self.at("2027-08-01 00:00"), limit: 9).isEmpty)
         var early = self.table
         early.courses[0].start = "0:10"
-        #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).map(\.at) == [self.at("2027-02-28 23:50")])
+        #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).map(\.at) == [self.at("2027-02-28 23:40")])
         early.remindBefore = 0
         #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).isEmpty)
     }
@@ -205,11 +206,12 @@ struct TimetableImportTests {
         let watch = SchoolWatch(store: store, memory: memory, reader: NoticeReader { _, _ in "[]" })
         let site = LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://jwxt.demo.edu.cn/login", page: "https://jwxt.demo.edu.cn/home")
         watch.rememberSignedInSite(site)
-        #expect(memory.last == site)
+        #expect(memory.last == site.forRefresh)
+        #expect(memory.last?.address == "https://jwxt.demo.edu.cn/")
 
         // Search engine pages must never overwrite the remembered school login site.
         watch.rememberSignedInSite(LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://cn.bing.com/search?q=school", page: "https://cn.bing.com/search?q=school"))
-        #expect(memory.last == site)
+        #expect(memory.last == site.forRefresh)
 
         let proposed = Timetable(courses: [Course(id: "c1", name: "高等数学", day: 1, from: 1, to: 2, weeks: [1, 2])])
         await watch.consider(store.timetable, "fp-initial", proposed)

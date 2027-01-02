@@ -45,6 +45,7 @@ final class SchoolWatch {
     @ObservationIgnored let memory: SchoolMemory
     @ObservationIgnored private let store: TimetableStore
     @ObservationIgnored private var reader: NoticeReader
+    @ObservationIgnored private var abortVisit: (() -> Void)?
     private static let fresh: TimeInterval = 5 * 60
     private static let many = 4
     /// After the model did not answer, a look by itself leaves it alone this long.
@@ -139,6 +140,7 @@ final class SchoolWatch {
     /// After the user signed in and the classes were read: everything there is known, and watching begins.
     func begin(_ school: LastSchool, notices: [String], table: String? = nil) {
         self.memory.last = school
+        self.abortVisit?()
         _ = self.memory.untold(notices)
         if let table { self.memory.read(table) }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["school-changed"])
@@ -179,27 +181,92 @@ final class SchoolWatch {
 
     /// The model read a page that changed; when the user has not imported any classes yet, save them
     /// automatically so signing in alone is enough; otherwise keep old classes until the user checks.
-    func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async {
+    @discardableResult
+    func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async -> Bool {
         func classes(_ timetable: Timetable) -> Set<String> {
             Set(timetable.courses.filter { !$0.mine }.map { "\($0.name)|\($0.day)|\($0.from ?? 0)|\($0.to ?? 0)|\($0.start ?? "")|\($0.weeks)|\($0.room)" })
         }
-        if classes(old) == classes(proposed) { return self.memory.read(table) }
-        if old.courses.isEmpty, !proposed.courses.isEmpty {
-            try? self.store.update { $0 = proposed }
+        if classes(old) == classes(proposed) {
+            do {
+                try self.store.update {
+                    $0.semesterStart = proposed.semesterStart
+                    $0.slots = proposed.slots
+                }
+            } catch { return false }
+            self.memory.read(table)
+            return true
+        }
+        if classes(old).isEmpty, !classes(proposed).isEmpty {
+            do { try self.store.update { $0 = proposed } } catch { return false }
             self.memory.read(table)
             self.settle(read: true)
             await self.planWeek()
-            await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会定时自动更新")
-            return
+            await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会按周自动更新")
+            return true
         }
-        let found = changes(from: old, to: proposed, today: Day(Date()))
+        // Upgrade previously week-less imports automatically once exact per-week schedules are available.
+        let oldSchool = old.courses.filter { !$0.mine }
+        let proposedSchool = proposed.courses.filter { !$0.mine }
+        if !oldSchool.isEmpty, oldSchool.allSatisfy({ $0.weeks.isEmpty }), proposedSchool.contains(where: { !$0.weeks.isEmpty }) {
+            do { try self.store.update { $0 = proposed } } catch { return false }
+            self.memory.read(table)
+            self.settle(read: true)
+            await self.planWeek()
+            await self.show("weekly-repaired", "课表已按周更新", "已补全每周周次、教室和上课时间")
+            return true
+        }
+        // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
+        let today = Day(Date())
+        if let currentWeek = old.week(of: today) {
+            let maxWeeks = max(old.totalWeeks, proposed.totalWeeks)
+            let syncWeek = [currentWeek, currentWeek + 1].first { candidate in
+                guard candidate >= 1, candidate <= maxWeeks else { return false }
+                let days = old.days(of: candidate)
+                return !days.isEmpty
+                    && days.allSatisfy({ old.lessons(on: $0).isEmpty })
+                    && days.contains(where: { !proposed.lessons(on: $0).isEmpty })
+            }
+            if let syncWeek {
+                var seen = Set<String>()
+                let mergedCourses = (proposed.courses + old.courses).filter { seen.insert($0.id).inserted }
+                var mergedWeek = proposed
+                mergedWeek.courses = mergedCourses
+                mergedWeek.changes = old.changes
+                mergedWeek.totalWeeks = maxWeeks
+                do { try self.store.update { $0 = mergedWeek } } catch { return false }
+                self.memory.read(table)
+                self.settle(read: true)
+                await self.planWeek()
+                let isNext = syncWeek > currentWeek
+                await self.show(
+                    "week-sync-\(syncWeek)",
+                    isNext ? "第 \(syncWeek) 周课表已提前同步" : "第 \(syncWeek) 周课表已自动更新",
+                    isNext ? "下周课程和起床提醒已安排好" : "本周课程和起床提醒已安排好")
+                return true
+            }
+        }
+        let proposedWeeks = Set(proposedSchool.flatMap(\.weeks))
+        let updated: Timetable
+        if proposedWeeks.count == 1, proposedSchool.allSatisfy({ !$0.weeks.isEmpty }) {
+            let keepOtherWeeks = oldSchool.filter { !$0.weeks.isEmpty && $0.weeks.allSatisfy { !proposedWeeks.contains($0) } }
+            var seen = Set<String>()
+            var merged = proposed
+            merged.courses = (proposed.courses + keepOtherWeeks).filter { seen.insert($0.id).inserted }
+            merged.changes = old.changes
+            merged.totalWeeks = max(old.totalWeeks, proposed.totalWeeks)
+            updated = merged
+        } else {
+            updated = proposed
+        }
+        let found = changes(from: old, to: updated, today: today)
+        do { try self.store.update { $0 = updated } } catch { return false }
+        self.memory.read(table)
+        self.settle(read: true)
         self.remember(found)
-        let first = self.memory.differs(table)
-        self.changed = true
-        if first {
-            let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
-            await self.show("changed", "课表有变动，打开核对", what.isEmpty ? "学校的课表和手机里的不一样了" : what)
-        }
+        await self.planWeek()
+        let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
+        await self.show("changed", "课表已自动更新", what.isEmpty ? "最新课表和提醒已为你同步好" : what)
+        return true
     }
 
     private func settle(read: Bool) {
@@ -213,15 +280,19 @@ final class SchoolWatch {
     }
 
     private func visit(_ last: LastSchool, school: String, within seconds: Double) async -> (Visit, [String]) {
-        guard let adapter = (try? SchoolScripts.schools())?.lazy.flatMap(\.adapters).first(where: { $0.script == last.script }),
+        guard let source = (try? SchoolScripts.schools())?.first(where: { $0.id == last.id }),
+              let adapter = source.adapters.first(where: { $0.script == last.script }),
               let script = try? SchoolScripts.runnable(adapter) else { return (.nothing, []) }
+        let browser = adapter.readsByModel
+        if browser, !self.memory.keep || last.address.isEmpty { return (.nothing, []) }
+        let start = browser && !last.page.isEmpty ? last.page : last.address
         let site = SchoolSite(), signIn = SchoolVisit(self.memory)
         let (ends, end) = AsyncStream.makeStream(of: Visit.self)
         let old = self.store.timetable
         var proposed: (table: String, timetable: Timetable)?
         let watch = TableWatch(
             skip: { [memory] table in
-                if memory.knows(table) {
+                if old.courses.contains(where: { !$0.mine }), memory.knows(table) {
                     end.yield(.same)
                     return true
                 }
@@ -239,14 +310,52 @@ final class SchoolWatch {
                 proposed = (table, timetable)
                 end.yield(.same)
             })
-        let importing = TimetableImport(school: school, store: self.store, answers: last.answers, model: adapter.readsByModel ? self.tableModel : nil, watch: watch)
+        let importing = TimetableImport(school: school.isEmpty ? source.name : school, store: self.store, answers: last.answers, model: browser ? self.tableModel : nil, watch: watch)
+        let targetPrefix = old.weeklyRefreshTarget(at: Moment(Date())).map { "window.pinkieTargetWeek=\($0);" } ?? ""
         // The script for any page of the system need not be at the page the user was on; a page read by the model does.
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         var redirectedSSO = false
         var probedPortal = false
+        var triedSSOReentry = false
+        let allowedHosts = Set([URL(string: last.page)?.host, URL(string: last.address)?.host].compactMap(\.self))
+        self.abortVisit = { end.yield(.nothing) }
+        defer { self.abortVisit = nil }
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
+            if browser {
+                guard self.memory.keep, self.memory.last == last else {
+                    end.yield(.nothing)
+                    return
+                }
+                let action = pageSays(message)
+                if let fill = signIn.receive(origin, message) { site?.run(fill) }
+                if action == "form" || action == "qr" {
+                    if action == "form", !signIn.stuck { return }
+                    if !triedSSOReentry, !last.page.isEmpty, !last.address.isEmpty, last.address != last.page {
+                        triedSSOReentry = true
+                        site?.go(last.address)
+                        return
+                    }
+                    end.yield(.signIn)
+                    return
+                }
+                guard let host = URL(string: origin)?.host, host == site?.view.url?.host else { return }
+                if !allowedHosts.contains(host) {
+                    if (action == "clear" || action == "portal"), !redirectedSSO, !last.address.isEmpty {
+                        redirectedSSO = true
+                        site?.go(last.address)
+                    }
+                    return
+                }
+                if action == "clear" || action == "portal" {
+                    importing.begin(.nothing)
+                    site?.run(targetPrefix + script)
+                } else {
+                    importing.receive(message)
+                }
+                return
+            }
             importing.receive(message)
             if importing.needsSetup != nil { end.yield(.read) }
             if let fill = signIn.receive(origin, message) { site?.run(fill) }
@@ -287,9 +396,9 @@ final class SchoolWatch {
             default: break
             }
         }
-        site.listen()
+        site.listen(browser: browser)
         if last.desktop { site.switchPages() }
-        site.go(last.address)
+        site.go(start)
         let clock = Task {
             try await Task.sleep(for: .seconds(seconds))
             end.yield(.nothing)
@@ -301,8 +410,18 @@ final class SchoolWatch {
         }
         clock.cancel()
         importing.cancel()
+        let target = LastSchool.route(site.view.url?.absoluteString ?? "")
         site.close()
-        if let proposed { await self.consider(old, proposed.table, proposed.timetable) }
+        if let proposed {
+            guard self.memory.keep, self.memory.last == last, self.store.timetable == old,
+                  await self.consider(old, proposed.table, proposed.timetable) else { return (.nothing, []) }
+            if !target.isEmpty, self.memory.last == last {
+                var verified = last
+                verified.page = target
+                verified.answers = importing.answers
+                self.memory.last = verified
+            }
+        }
         return (visit, importing.notices)
     }
 

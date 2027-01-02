@@ -30,7 +30,9 @@ class ClassReminders(
   private companion object {
     const val CHANNEL_ID = "pinkie.classes"
     const val TAG = "class"
+    const val MORNING_TAG = "morning"
     const val LAST = "last"
+    const val LAST_MORNING = "last_morning"
   }
 
   private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -40,19 +42,33 @@ class ClassReminders(
   /** Shows what is due, then waits for the next class. */
   @Synchronized
   fun run(now: LocalDateTime = LocalDateTime.now()) {
+    val table = timetable()
     val last = seen.getString(LAST, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
     // A clock set back would otherwise silence everything until the old time returns.
-    timetable().due(last?.takeIf { !it.isAfter(now) }, now).forEach { show(it, now) }
+    table.due(last?.takeIf { !it.isAfter(now) }, now).forEach { show(it, now) }
+    val today = now.toLocalDate()
+    val morning = table.morningClass(today)
+    val lastMorning = seen.getString(LAST_MORNING, "").orEmpty()
+    val firstStart = table.lessonsOn(today).firstOrNull { it.startsAt != null }?.startsAt
+    if (morning != null && morning.due(now, lastMorning) && firstStart?.isAfter(now) == true) {
+      showMorning(morning, firstStart, now)
+      seen.edit { putString(LAST_MORNING, morning.date) }
+    }
     seen.edit { putString(LAST, now.toString()) }
     schedule(now)
     (context.applicationContext as? NodeApp)?.schoolWatch?.catchUp()
   }
 
   fun schedule(now: LocalDateTime = LocalDateTime.now()) {
+    val table = timetable()
     val intent = PendingIntent.getBroadcast(context, 0, Intent(context, ClassReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    // Also wakes when this week's classes are over, to look at next week.
-    val week = timetable().weekAhead(now.toLocalDate())?.at?.takeIf { it.isAfter(now) }
-    val next = listOfNotNull(timetable().nextReminder(now), week).minOrNull()
+    val hasSchool = (context.applicationContext as? NodeApp)?.schools?.last != null
+    // Also wakes at morning wake-up, daily 07:00/20:00 school checks, end-of-week summary, and next-week pre-fetch.
+    val morning = table.nextMorning(now)?.at
+    val week = table.weekAhead(now.toLocalDate())?.at?.takeIf { it.isAfter(now) }
+    val daily = if (hasSchool) table.nextDailyCheck(now) else null
+    val prefetch = if (hasSchool) table.nextWeekPrefetch(now) else null
+    val next = listOfNotNull(table.nextReminder(now), morning, week, daily, prefetch).minOrNull()
     if (next == null) {
       runCatching { alarms.cancel(intent) }
       return
@@ -65,6 +81,31 @@ class ClassReminders(
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
       }
     }
+  }
+
+  private fun showMorning(
+    morning: MorningClass,
+    firstStart: LocalDateTime,
+    now: LocalDateTime,
+  ) {
+    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    notifications.createNotificationChannel(NotificationChannel(CHANNEL_ID, "上课提醒", NotificationManager.IMPORTANCE_HIGH))
+    notifications.notify(
+      MORNING_TAG,
+      morning.date.hashCode(),
+      NotificationCompat
+        .Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_pinkie_notice)
+        .setContentTitle(morning.title)
+        .setContentText(morning.text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(morning.text))
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setContentIntent(PendingIntent.getActivity(context, 6, openTimetable(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        .setAutoCancel(true)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setTimeoutAfter(Duration.between(now, firstStart).toMillis().coerceAtLeast(60_000))
+        .build(),
+    )
   }
 
   private fun show(

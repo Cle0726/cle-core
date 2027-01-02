@@ -27,6 +27,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private(set) var unreachable = false
     @ObservationIgnored private var failed: URL?
     @ObservationIgnored private var httpFallbackURL: URL?
+    @ObservationIgnored private var browserMode = false
     @ObservationIgnored private var progressObservation: NSKeyValueObservation?
     var notice: Notice?
     @ObservationIgnored let view: WKWebView
@@ -45,6 +46,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         setup.allowsInlineMediaPlayback = true
         // By default iOS halts the scripts of a page that is in no window, and a look by itself would never end.
         setup.preferences.inactiveSchedulingPolicy = .none
+        setup.preferences.javaScriptCanOpenWindowsAutomatically = true
         self.view = WKWebView(frame: .zero, configuration: setup)
         super.init()
         self.view.navigationDelegate = self
@@ -60,10 +62,11 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     /// The page keeps its message handler, and with it this object, alive until `close`.
-    func listen() {
+    func listen(browser: Bool = false) {
+        self.browserMode = browser
         let pages = self.view.configuration.userContentController
         pages.add(self, name: "pinkieTimetable")
-        if let script = try? SchoolScripts.signIn() { pages.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
+        if let script = try? SchoolScripts.signIn(browser: browser) { pages.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
     }
 
     /// For a look by itself: behind everything in the app's window, where the page runs at full speed.
@@ -276,7 +279,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.unreachable = false
         self.failed = nil
         self.loading = true
-        if normalized.assumedHTTPS, var parts = URLComponents(url: normalized.url, resolvingAgainstBaseURL: false) {
+        if !self.browserMode, normalized.assumedHTTPS, var parts = URLComponents(url: normalized.url, resolvingAgainstBaseURL: false) {
             parts.scheme = "http"
             self.httpFallbackURL = parts.url
         } else {
@@ -455,6 +458,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     func webView(_: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        if self.browserMode { return (.performDefaultHandling, nil) }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust else { return (.performDefaultHandling, nil) }
         let host = challenge.protectionSpace.host
         let good = await Task.detached { [trust = Trust(trust)] in SecTrustEvaluateWithError(trust.value, nil) }.value

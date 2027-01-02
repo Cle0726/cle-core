@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import java.net.URI
 
 /** What the user signed in to a school's site with. [works] is false from an attempt until the school lets them in. */
 @Serializable
@@ -26,7 +27,68 @@ data class LastSchool(
   val desktop: Boolean = false,
   /** What the user answered the script, by question, so it need not ask again. */
   val answers: Map<String, String> = emptyMap(),
-)
+) {
+  // Migrate the retired LZZY form; other browser imports can start on any campus.
+  fun forRefresh(): LastSchool {
+    if (id != "LZZY" && script != "PINKIE-any.js") return this
+    val start = if (id == "LZZY") "https://zfjw.lzzy.net/sso/jziotlogin" else schoolRoute(address)
+    val target = if (id == "LZZY" && script != "PINKIE-any.js") "" else schoolRoute(page)
+    return copy(
+      script = "PINKIE-any.js",
+      address = start.ifEmpty { target },
+      page = target,
+      answers =
+        answers.filter { (key, value) ->
+          val choices = key.removePrefix("菜单：").split('|')
+          key.startsWith("菜单：") && choices.size in 2..8 && choices.all { it in schoolMenus } && value in choices
+        },
+    )
+  }
+}
+
+internal val schoolMenus = setOf("信息查询", "教学信息", "学业服务", "学习中心", "应用中心", "我的应用", "全部应用", "学生服务", "教学服务", "综合服务", "校园门户", "信息门户", "智慧校园", "教务系统", "教学管理", "教务管理")
+
+private val safeRouteQueryKeys = setOf("gnmkdm", "layout", "dotype", "menuid", "tab", "page")
+private val safeRouteQueryValue = Regex("^[A-Za-z0-9_.-]{1,32}$")
+private val authRoutePattern = Regex("login|token|auth|ticket|callback|logout|signout|qrcode|/\\.\\.", RegexOption.IGNORE_CASE)
+
+// Use the browser's own cookies. Keep only static menu/layout parameters, never tickets or tokens.
+internal fun schoolRoute(raw: String): String {
+  val url = runCatching { URI(raw) }.getOrNull() ?: return ""
+  if (url.scheme !in setOf("http", "https") || url.host == null || url.userInfo != null || isSearchEngineUrl(raw)) return ""
+  val base = url.scheme + "://" + url.rawAuthority
+
+  fun path(value: String): String {
+    if (!Regex("""(/[a-zA-Z0-9_.-]{0,48}){1,8}""").matches(value)) return "/"
+    if (authRoutePattern.containsMatchIn(value)) return "/"
+    return value
+  }
+  val rawPath = url.rawPath.orEmpty()
+  val query =
+    if (authRoutePattern.containsMatchIn(rawPath)) {
+      ""
+    } else {
+      url.rawQuery
+        ?.split('&')
+        ?.mapNotNull { pair ->
+          val eq = pair.indexOf('=')
+          if (eq <= 0) return@mapNotNull null
+          val key = pair.substring(0, eq)
+          val value = pair.substring(eq + 1)
+          if (key.lowercase() in safeRouteQueryKeys && safeRouteQueryValue.matches(value)) "$key=$value" else null
+        }?.take(4)
+        ?.takeIf { it.isNotEmpty() }
+        ?.joinToString("&", prefix = "?")
+        .orEmpty()
+    }
+  val hash =
+    url.rawFragment
+      ?.let(::path)
+      ?.takeUnless { it == "/" }
+      ?.let { "#$it" }
+      .orEmpty()
+  return base + path(rawPath) + query + hash
+}
 
 @Serializable
 private data class Remembered(
@@ -64,8 +126,8 @@ class SchoolMemory(
     set(value) = save(if (value) kept.copy(keep = true) else kept.copy(keep = false, signIns = emptyMap()))
 
   var last: LastSchool?
-    get() = kept.last
-    set(value) = save(kept.copy(last = value))
+    get() = kept.last?.forRefresh()
+    set(value) = save(kept.copy(last = value?.forRefresh()))
 
   val checkedAt: Long get() = kept.checkedAt
 

@@ -19,9 +19,9 @@
   "initial": "L",
   "adapters": [
    {
-    "name": "正方教务",
-    "script": "PINKIE-zhengfang.js",
-    "url": "http://zfjw.lzzy.net/xtgl/index_initMenu.html",
+    "name": "浏览器登录",
+    "script": "PINKIE-any.js",
+    "url": "https://zfjw.lzzy.net/sso/jziotlogin",
     "note": "",
     "by": "Pinkie"
    }

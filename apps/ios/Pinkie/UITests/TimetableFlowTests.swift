@@ -159,7 +159,9 @@ final class TimetableFlowTests: XCTestCase {
         @Sendable func read() {
             line.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, done, error in
                 heard.append(data ?? Data())
-                if done || error != nil || String(decoding: heard, as: UTF8.self).contains(";") { sent.fulfill() } else { read() }
+                // The Content-Type header also contains a semicolon. A split response needs another read.
+                let complete = String(decoding: heard, as: UTF8.self).range(of: #"asked=[0-9]+;"#, options: .regularExpression) != nil
+                if done || error != nil || complete { sent.fulfill() } else { read() }
             }
         }
         read()
@@ -251,12 +253,8 @@ final class TimetableFlowTests: XCTestCase {
         self.shot("a1-reading")
         self.seeStatus("本周额度已用完")
         self.shot("a2-refused")
-        let keepButton = self.app.buttons["存下来"]
-        self.tap(self.app.buttons["重试"]) { self.waitFor(keepButton, timeout: 40) }
-        XCTAssertTrue(self.waitFor(keepButton, timeout: 120), "没等到：核对一下")
-        self.shot("a3-review")
         let saveButton = self.app.buttons["保存"]
-        self.tap(keepButton) { self.waitFor(saveButton, timeout: 20) }
+        self.tap(self.app.buttons["重试"]) { self.waitFor(saveButton, timeout: 40) }
         XCTAssertTrue(self.waitFor(saveButton, timeout: 120), "没等到：时间和提醒")
         self.allowReminders()
         self.shot("a4-setup")
@@ -276,14 +274,7 @@ final class TimetableFlowTests: XCTestCase {
         self.night = true
         self.school("/other/move")
         self.open("--look-now", "--stand-in-model")
-        self.banner("课表有变动", "a6-changed")
-        _ = self.see("点这里核对")
-        self.shot("a7-changed-header")
-        self.tap(self.app.buttons["课表有变动，点这里核对"]) { self.waitFor(keepButton, timeout: 60) }
-        XCTAssertTrue(self.waitFor(keepButton, timeout: 120), "没等到：核对一下")
-        self.seeReview("实验楼105")
-        self.shot("a8-review-dark")
-        self.tap(keepButton) { self.waitForGone(keepButton, timeout: 20) }
+        self.banner("课表已自动更新", "a6-changed")
         let thisWeek = self.app.buttons.matching(NSPredicate(format: "label CONTAINS '本周'")).firstMatch
         self.tap(self.app.buttons["下一周"]) { thisWeek.waitForNonExistence(timeout: 20) }
         _ = self.see("实验楼105")

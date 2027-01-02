@@ -24,6 +24,7 @@ import ai.openclaw.app.pinkie.timetable.portalCandidatesFor
 import ai.openclaw.app.pinkie.timetable.probeFirstReachablePortal
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -99,7 +100,7 @@ internal fun SchoolsScreen(
   Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onBack)
-      GlassField(value = typed, onValueChange = { typed = it }, label = "搜学校", modifier = Modifier.weight(1f))
+      GlassField(value = typed, onValueChange = { typed = it }, label = "学校或网址", modifier = Modifier.weight(1f))
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       if (looksLikeSchoolUrl(typed)) {
@@ -114,7 +115,7 @@ internal fun SchoolsScreen(
       } else if (typed.isBlank()) {
         item(key = "open-browser") {
           Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(colors.cell)) {
-            PanelRow("打开浏览器登录学校") {
+            PanelRow("浏览器登录") {
               val (fallbackSchool, fallbackAdapter) = schools.fallbackAnySchool()
               onPick(fallbackSchool, fallbackAdapter, DEFAULT_SCHOOL_SEARCH_HOME)
             }
@@ -193,7 +194,6 @@ private fun SchoolBrowser(
   var allSchools by remember { mutableStateOf<List<School>>(emptyList()) }
   var activeSchool by remember { mutableStateOf(school) }
   var activeAdapter by remember { mutableStateOf(adapter) }
-  var keep by remember { mutableStateOf(app.schools.keep) }
   var signedIn by remember { mutableStateOf(false) }
   var scanning by remember { mutableStateOf(false) }
   var trouble by remember { mutableStateOf<String?>(null) }
@@ -202,7 +202,7 @@ private fun SchoolBrowser(
   var portalProbeJob by remember { mutableStateOf<Job?>(null) }
 
   fun syncMatchedSchool(address: String) {
-    if ((!adapter.readsByModel && adapter.url.isNotBlank()) || allSchools.isEmpty()) return
+    if (adapter.readsByModel || adapter.url.isNotBlank() || allSchools.isEmpty()) return
     val matched = allSchools.matchAdapter(address)
     if (matched != null) {
       if (activeSchool.id != matched.first.id || activeAdapter != matched.second) {
@@ -216,6 +216,11 @@ private fun SchoolBrowser(
   }
 
   fun rememberedEntrance(): String {
+    if (adapter.readsByModel) {
+      return adapter.url.ifBlank {
+        page.entrance.takeIf { it.isNotBlank() && !isSearchEngineUrl(it) } ?: page.view.url.orEmpty()
+      }
+    }
     if (activeAdapter.url.isNotBlank() && !isSsoLandingUrl(activeAdapter.url) && isSsoLandingUrl(page.address)) {
       return activeAdapter.url
     }
@@ -267,7 +272,10 @@ private fun SchoolBrowser(
     syncMatchedSchool(page.address)
     val currentUrl = page.address
     if (!currentUrl.startsWith("http") || isSearchEngineUrl(currentUrl)) return
-    keep = true
+    if (adapter.readsByModel) {
+      page.view.evaluateJavascript("window.pinkieFindSchedule?.()", null)
+      return
+    }
     app.schools.keep = true
     val useDedicated = activeAdapter.url.isNotBlank() && !activeAdapter.readsByModel
     val fallback = allSchools.fallbackAnySchool()
@@ -291,9 +299,50 @@ private fun SchoolBrowser(
   }
 
   LaunchedEffect(Unit) {
+    app.schools.keep = true
     allSchools = withContext(Dispatchers.IO) { runCatching { SchoolScripts(app.assets).schools() }.getOrDefault(emptyList()) }
-    page.listen(SchoolScripts(app.assets).signIn()) { origin, message ->
+    page.listen(SchoolScripts(app.assets).signIn(browser = adapter.readsByModel), browser = adapter.readsByModel) { origin, message ->
       if (page.failing) return@listen
+      if (adapter.readsByModel) {
+        val action = pageSays(message)
+        if (action == "signin") {
+          if (!isSearchEngineUrl(origin)) visit.receive(origin, message)
+          return@listen
+        }
+        val current = page.view.url ?: return@listen
+        if (isSearchEngineUrl(current) || hostOfUrl(origin) != hostOfUrl(current)) return@listen
+        visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
+        when (action) {
+          "form", "qr" -> {
+            if (page.entrance.isBlank()) page.recordSchoolEntrance(current)
+            importing.cancel()
+            signedIn = false
+            scanning = action == "qr"
+            statusNote = null
+          }
+          "clear", "portal" -> {
+            if (action == "portal" && !signedIn) return@listen
+            if (page.entrance.isBlank()) page.recordSchoolEntrance(current)
+            signedIn = true
+            scanning = false
+            trouble = null
+            CookieManager.getInstance().flush()
+            app.schoolWatch.rememberSignedInSite(
+              LastSchool(
+                id = activeSchool.id,
+                script = activeAdapter.script,
+                address = rememberedEntrance(),
+                page = current,
+                desktop = page.desktop,
+                answers = answers.toMap(),
+              ),
+            )
+            if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
+          }
+          else -> if (signedIn) importing.receive(message)
+        }
+        return@listen
+      }
       importing.receive(message)
       visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
       when (pageSays(message)) {
@@ -343,9 +392,10 @@ private fun SchoolBrowser(
     val hasCourses =
       app.timetable.state.value.courses
         .isNotEmpty()
-    // The model starts from the page it read; the other scripts from where the user went in.
+    // A school shortcut opens its public homepage. Automatic revisits use the saved page instead.
     val start =
       initialUrl
+        ?: adapter.url.takeIf { adapter.readsByModel && it.isNotBlank() }
         ?: if (last?.id == school.id && last.script == adapter.script && (adapter.url.isNotBlank() || hasCourses)) {
           last.page.takeIf { adapter.readsByModel && it.isNotBlank() } ?: last.address
         } else {
@@ -357,7 +407,9 @@ private fun SchoolBrowser(
   }
   LaunchedEffect(state.finished) {
     if (state.finished) {
-      app.schoolWatch.begin(LastSchool(activeSchool.id, activeAdapter.script, rememberedEntrance(), page = page.address, desktop = page.desktop, answers = answers), importing.notices, importing.table)
+      app.schools.keep = true
+      val current = if (adapter.readsByModel) page.view.url.orEmpty() else page.address
+      app.schoolWatch.begin(LastSchool(activeSchool.id, activeAdapter.script, rememberedEntrance(), page = current, desktop = page.desktop, answers = answers.toMap()), importing.notices, importing.table)
       onDone(state.needsSetup)
     }
   }
@@ -401,16 +453,16 @@ private fun SchoolBrowser(
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
             page.unreachable -> "网页打不开"
-            state.reading -> "找到课表，正在读…"
+            state.reading -> state.message ?: "正在读课表…"
             state.trouble != null -> state.trouble.orEmpty()
             // Saved, and about to leave this page: nothing left to read or to press.
             state.finished -> "已导入"
-            isSearchEngineUrl(page.address) -> "找到你的学校教务入口并登录，碧琪会自动记住登录并定时更新"
+            isSearchEngineUrl(page.address) -> "搜索学校官网"
             statusNote != null -> statusNote.orEmpty()
-            signedIn -> state.message ?: "已登录，正在后台自动找课表…"
+            signedIn -> state.message ?: "正在找课表…"
             trouble != null -> trouble.orEmpty()
-            scanning -> "微信扫码登录后自动导入"
-            else -> "登录学校平台后点「登录完成」，碧琪会自动调用模型找课表"
+            scanning -> if (adapter.readsByModel) "等待扫码" else "微信扫码登录后自动导入"
+            else -> "在学校页面登录"
           }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null || page.unreachable) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
         if (state.reading) {
@@ -419,11 +471,8 @@ private fun SchoolBrowser(
         }
         if (state.trouble != null || page.unreachable) {
           MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
-        }
-        Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
-          SwitchRow("保持登录", on = keep, enabled = true) {
-            keep = it
-            app.schools.keep = it
+          if (page.unreachable && page.address == adapter.url && adapter.portal.startsWith("https://")) {
+            QuietPill("教务管理系统（师生）", modifier = Modifier.fillMaxWidth()) { page.go(adapter.portal) }
           }
         }
         if (scanning && !page.unreachable) {
@@ -443,8 +492,8 @@ private fun SchoolBrowser(
             }
           }
         }
-        if (page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
-          MainPill(text = "登录完成，后台找课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { finishLoginInBackground() }
+        if ((!adapter.readsByModel || !signedIn) && page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
+          MainPill(text = if (adapter.readsByModel) "找课表" else "登录完成，后台找课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { finishLoginInBackground() }
         }
       }
     }

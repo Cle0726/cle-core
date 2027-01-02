@@ -20,6 +20,50 @@ struct LastSchool: Codable, Equatable, Sendable {
     var desktop = false
     /// What the user answered the script, by question, so it need not ask again.
     var answers: [String: String] = [:]
+
+    var forRefresh: LastSchool {
+        guard self.id == "LZZY" || self.script == "PINKIE-any.js" else { return self }
+        let start = self.id == "LZZY" ? "https://zfjw.lzzy.net/sso/jziotlogin" : Self.route(self.address)
+        let target = self.id == "LZZY" && self.script != "PINKIE-any.js" ? "" : Self.route(self.page)
+        let menus = self.answers.filter { key, choice in
+            guard key.hasPrefix("菜单：") else { return false }
+            let labels = String(key.dropFirst(3)).components(separatedBy: "|")
+            return (2...8).contains(labels.count) && labels.allSatisfy(Self.menuNames.contains) && labels.contains(choice)
+        }
+        return LastSchool(id: self.id, script: "PINKIE-any.js", address: start.isEmpty ? target : start, page: target, desktop: self.desktop, answers: menus)
+    }
+
+    static let menuNames: Set<String> = ["信息查询", "教学信息", "学业服务", "学习中心", "应用中心", "我的应用", "全部应用", "学生服务", "教学服务", "综合服务", "校园门户", "信息门户", "智慧校园", "教务系统", "教学管理", "教务管理"]
+
+    private static let safeRouteQueryKeys: Set<String> = ["gnmkdm", "layout", "dotype", "menuid", "tab", "page"]
+
+    // Let the browser handle sign-in. Keep only static menu/layout parameters, never tickets or tokens.
+    static func route(_ raw: String) -> String {
+        guard var url = URLComponents(string: raw), let scheme = url.scheme, ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, !SchoolSite.isSearchEngine(raw) else { return "" }
+        let authPattern = #"login|token|auth|ticket|callback|logout|signout|qrcode|/\.\."#
+        func path(_ value: String) -> String {
+            guard value.range(of: #"^(/[a-zA-Z0-9_.-]{0,48}){1,8}$"#, options: .regularExpression) != nil,
+                  value.range(of: authPattern, options: [.regularExpression, .caseInsensitive]) == nil else { return "/" }
+            return value
+        }
+        let rawPath = url.percentEncodedPath
+        if rawPath.range(of: authPattern, options: [.regularExpression, .caseInsensitive]) != nil {
+            url.query = nil
+        } else {
+            let safeQuery = (url.queryItems ?? []).filter { item in
+                guard Self.safeRouteQueryKeys.contains(item.name.lowercased()),
+                      let value = item.value,
+                      value.range(of: #"^[A-Za-z0-9_.-]{1,32}$"#, options: .regularExpression) != nil else { return false }
+                return true
+            }.prefix(4)
+            url.queryItems = safeQuery.isEmpty ? nil : Array(safeQuery)
+        }
+        url.path = path(rawPath)
+        let hash = path(url.percentEncodedFragment ?? "")
+        url.fragment = hash == "/" ? nil : hash
+        return url.string ?? ""
+    }
 }
 
 /// Schools forget their visitors after minutes; this does not. It lives in the keychain of this device:
@@ -69,8 +113,8 @@ final class SchoolMemory {
     }
 
     var last: LastSchool? {
-        get { self.kept.last }
-        set { self.kept.last = newValue }
+        get { self.kept.last?.forRefresh }
+        set { self.kept.last = newValue?.forRefresh }
     }
 
     var checkedAt: Date? {

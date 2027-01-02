@@ -70,15 +70,16 @@ class TimetableTest {
 
   @Test
   fun remindsBeforeEachClassOnce() {
-    assertEquals(at("2027-03-01T07:40"), timetable.nextReminder(at("2027-01-10T12:00")))
-    assertEquals(at("2027-03-08T07:40"), timetable.nextReminder(at("2027-03-01T07:40")))
-    assertEquals(at("2027-03-10T18:10"), timetable.nextReminder(at("2027-03-08T07:40")))
+    assertEquals(30, timetable.remindBefore)
+    assertEquals(at("2027-03-01T07:30"), timetable.nextReminder(at("2027-01-10T12:00")))
+    assertEquals(at("2027-03-08T07:30"), timetable.nextReminder(at("2027-03-01T07:30")))
+    assertEquals(at("2027-03-10T18:00"), timetable.nextReminder(at("2027-03-08T07:30")))
     assertNull(timetable.copy(remindBefore = 0).nextReminder(at("2027-03-01T00:00")))
     assertNull(timetable.nextReminder(at("2027-08-01T00:00")))
 
-    assertEquals(listOf(maths), timetable.due(null, at("2027-03-01T07:40")).map { it.course })
-    assertTrue(timetable.due(at("2027-03-01T07:40"), at("2027-03-01T07:41")).isEmpty())
-    // The phone was off at 7:40 and starts at 7:55: late, but still in time.
+    assertEquals(listOf(maths), timetable.due(null, at("2027-03-01T07:30")).map { it.course })
+    assertTrue(timetable.due(at("2027-03-01T07:30"), at("2027-03-01T07:31")).isEmpty())
+    // The phone was off at 7:30 and starts at 7:55: late, but still in time.
     assertEquals(1, timetable.due(at("2027-02-28T20:00"), at("2027-03-01T07:55")).size)
     assertTrue(timetable.due(at("2027-02-28T20:00"), at("2027-03-01T08:00")).isEmpty())
   }
@@ -86,7 +87,7 @@ class TimetableTest {
   @Test
   fun remindsOfAnEarlyClassTheNightBefore() {
     val early = timetable.copy(courses = listOf(maths.copy(start = "0:10", end = "1:00")))
-    assertEquals(1, early.due(null, at("2027-02-28T23:51")).size)
+    assertEquals(1, early.due(null, at("2027-02-28T23:41")).size)
   }
 
   @Test

@@ -36,7 +36,6 @@ class TimetableStore(
   fun update(change: (Timetable) -> Timetable) {
     val next = change(_state.value)
     if (next == _state.value) return
-    _state.value = next
     val out = file.startWrite()
     try {
       out.write(json.encodeToString(Timetable.serializer(), next).toByteArray())
@@ -45,6 +44,7 @@ class TimetableStore(
       file.failWrite(out)
       throw err
     }
+    _state.value = next
     onChange()
   }
 
