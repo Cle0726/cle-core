@@ -32,7 +32,7 @@ internal object SelectedFile {
   ): Selection =
     withContext(Dispatchers.IO) {
       require(uri.scheme == "content")
-      val type = resolver.getType(uri)?.substringBefore(';')?.lowercase()
+      val type = resolver.getType(uri)?.substringBefore(';')?.lowercase() ?: ""
       resolver.openInputStream(uri)?.use { stream ->
         when (type) {
           OfficeText.WORD, OfficeText.SHEET -> Selection.Text(OfficeText.read(stream, type))
@@ -50,8 +50,11 @@ internal object SelectedFile {
                       for (index in 0 until pdf.pageCount) {
                         ensureActive()
                         pdf.openPage(index).use { page ->
-                          for (part in page.textContents) {
-                            if (body.length + part.text.length > LocalNotice.LIMIT) return@withContext Selection.Preview(type)
+                          val parts = page.textContents
+                          // A scanned page in an otherwise searchable PDF must not silently disappear.
+                          if (parts.none { it.text.isNotBlank() }) return@withContext Selection.Preview(type)
+                          for (part in parts) {
+                            if (part.text.length >= LocalNotice.LIMIT - body.length) return@withContext Selection.Preview(type)
                             body.appendLine(part.text)
                           }
                         }

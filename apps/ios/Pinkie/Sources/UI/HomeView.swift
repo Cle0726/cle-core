@@ -87,6 +87,7 @@ struct HomeView: View {
     @State private var barHeight: CGFloat = 66
     /// The user closed the small window for this piece of work; the next one shows it again.
     @State private var hiddenSince: Int64 = 0
+    @State private var remoteRoom: [String]?
     @State private var expandedSince: Int64 = 0
     @State private var takeOnOpen = false
     @State private var arrived = false
@@ -281,6 +282,9 @@ struct HomeView: View {
                 }
             }
             .onChange(of: self.phase == .active && self.model.directChat.local.reading == nil, initial: true) { _, ready in if ready { self.takeShares() } }
+            .onChange(of: self.phase, initial: true) { _, phase in
+                if phase == .active { self.model.recoverDshReceipt() }
+            }
             .task {
                 await PinkieReminders.ask()
             }
@@ -521,8 +525,21 @@ struct HomeView: View {
             let statusWord = self.connected ? "，电脑在线" : ""
             if self.deck.tab == .chat, !self.directMode, let here = self.model.roomHere {
                 let liveCaption = self.inkState.busy ? self.inkState.caption(scope: scope, tool: self.model.chat?.pendingToolCalls.last?.name) : nil
-                RoomTitle(name: here.name, state: here.state, statusWord: statusWord, busy: self.inkState.busy, liveState: liveCaption) { self.model.leaveRoom() }
+                let follow = self.watching && self.inkState == .name && here.working
+                let identity = [self.model.computerId ?? "", key]
+                let busy = self.inkState.busy || (follow && self.remoteRoom == identity)
+                RoomTitle(name: here.name, state: here.state, statusWord: statusWord, busy: busy && self.watching, liveState: liveCaption) { self.model.leaveRoom() }
                     .id(key)
+                    .task(id: follow ? identity : nil) {
+                        self.remoteRoom = nil
+                        guard follow else { return }
+                        while !Task.isCancelled, (try? await self.model.rooms.confirmWorking(key)) == true {
+                            guard !Task.isCancelled else { return }
+                            self.remoteRoom = identity
+                            try? await Task.sleep(for: .seconds(4))
+                        }
+                        if !Task.isCancelled { self.remoteRoom = nil }
+                    }
                     .transition(.opacity)
             } else if self.deck.tab == .chat {
                 let phoneBusy = self.model.directChat.sending || self.model.directChat.local.reading != nil || self.model.activeComputerTask != nil

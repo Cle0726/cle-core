@@ -6,6 +6,7 @@ import SwiftUI
 struct RoomHere {
     let name: String
     let state: String?
+    let working: Bool
 }
 
 /// What the drawer and the home screen under it tell each other.
@@ -48,7 +49,8 @@ extension PinkieModel {
     @MainActor var roomHere: RoomHere? {
         guard !self.front.directMode, let chat = self.chat, inRoom(chat.sessionKey, mainKey: self.mainKey, rooms: self.rooms.rooms, support: self.rooms.support) else { return nil }
         let room = self.rooms.room(chat.sessionKey)
-        return RoomHere(name: roomName(chat.sessionKey, mainKey: self.mainKey, rooms: self.rooms.rooms, sessions: chat.sessions), state: room?.stateLabel)
+        return RoomHere(name: roomName(chat.sessionKey, mainKey: self.mainKey, rooms: self.rooms.rooms, sessions: chat.sessions),
+                        state: room?.stateLabel, working: room?.working == true && room?.archived == false)
     }
 
     /// Goes to another conversation, each keeping its own unsent words.

@@ -38,6 +38,26 @@ struct RoomListTests {
         #expect(rooms.current.first?.stateLabel == "在干活")
     }
 
+    @Test func remoteLightFollowsOnlyTheCurrentWorkingRoomUntilItStops() async throws {
+        self.pc.answer = { line in
+            line.contains("archived")
+                ? self.listed(self.row("c", "旧", 5, #","archived":true,"state":"working""#))
+                : self.listed(self.row("a", "作业", 1, #","state":"working""#), self.row("b", "闲聊"))
+        }
+        let rooms = PinkieRooms(request: self.pc.request)
+        try await rooms.refresh()
+        let idle = try await rooms.confirmWorking("b")
+        let archived = try await rooms.confirmWorking("c")
+        #expect(!idle && !archived && self.pc.asked.count == 2)
+        let active = try await rooms.confirmWorking("a")
+        #expect(active)
+        self.pc.answer = { _ in self.listed(self.row("a", "作业", 2, #","state":"waiting""#)) }
+        let waiting = try await rooms.confirmWorking("a")
+        let again = try await rooms.confirmWorking("a")
+        #expect(!waiting && !again && rooms.room("a")?.waiting == true)
+        #expect(self.pc.asked.count == 4)
+    }
+
     @Test func anOldComputerIsNotAnError() async throws {
         self.pc.answer = { _ in throw PinkieProblem(text: "unknown method: pinkie.rooms.list", code: "INVALID_REQUEST") }
         let rooms = PinkieRooms(request: self.pc.request)

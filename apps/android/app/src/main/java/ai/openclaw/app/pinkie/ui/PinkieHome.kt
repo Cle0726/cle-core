@@ -258,14 +258,15 @@ internal fun HomeScreen(
     )
     onDispose { chat.setComputerBridge(availability = { DirectComputer.OFFLINE }, onDispatch = { false }) }
   }
-  LaunchedEffect(chat, connection.isConnected, gateway) {
+  val resumedHome = lifecycle == Lifecycle.State.RESUMED
+  LaunchedEffect(chat, connection.isConnected, gateway, resumedHome) {
     if (!connection.isConnected) {
       val task = chat.dispatch.task.value
       chat.dispatch.detach()
       if (task != null) {
         chat.appendComputerResult(task.title, "电脑已断开，未确认结果，没有自动重发。", task.id + ":offline", ComputerResult.OFFLINE)
       }
-    } else {
+    } else if (resumedHome && chat.dispatch.task.value == null) {
       val host = gateway ?: return@LaunchedEffect
       val ticket = chat.pendingDsh(host) ?: return@LaunchedEffect
       synchronized(chat) {
@@ -805,8 +806,21 @@ private fun HomeBar(
         }
       } else if (!directMode && room != null) {
         val liveCaption = state.caption(barScope, activeTool).takeIf { state.busy }
-        androidx.compose.runtime.key(sessionKey) {
-          RoomTitle(room.name, room.state, busy = state.busy, visible = titleVisible, liveState = liveCaption, onBack = room.back)
+        androidx.compose.runtime.key(gateway, sessionKey) {
+          // A run started elsewhere has no local send. Never borrow another room's activity.
+          val follow = titleVisible && state == Signature.Name && room.working
+          var remoteBusy by remember(follow) { mutableStateOf(false) }
+          LaunchedEffect(follow) {
+            if (!follow) return@LaunchedEffect
+            quietly {
+              while (app.pinkieRooms.confirmWorking(sessionKey)) {
+                remoteBusy = true
+                delay(4_000)
+              }
+            }
+            remoteBusy = false
+          }
+          RoomTitle(room.name, room.state, busy = state.busy || remoteBusy, visible = titleVisible, liveState = liveCaption, onBack = room.back)
         }
       } else {
         Column(

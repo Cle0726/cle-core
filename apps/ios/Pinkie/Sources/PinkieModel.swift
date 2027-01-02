@@ -577,9 +577,14 @@ final class PinkieModel {
             self.chat = chat
             chat.load()
         }
-        if let computer = self.computerId, let ticket = self.directChat.pendingDsh(computer) {
-            self.dispatchComputerTask(ComputerTaskRequest(title: ticket.title, prompt: ""), resume: ticket)
-        }
+        self.recoverDshReceipt()
+    }
+
+    /// A background timeout can leave a ticket even when the socket never disconnected.
+    func recoverDshReceipt() {
+        guard self.connection == .on, self.activeComputerTask == nil,
+              let computer = self.computerId, let ticket = self.directChat.pendingDsh(computer) else { return }
+        self.dispatchComputerTask(ComputerTaskRequest(title: ticket.title, prompt: ""), resume: ticket)
     }
 
     private func dropped(_ computer: String) {

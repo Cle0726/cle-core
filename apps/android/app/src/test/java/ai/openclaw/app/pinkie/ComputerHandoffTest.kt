@@ -48,6 +48,11 @@ class ComputerHandoffTest {
           error("ack lost")
         }, inbox = chat, host = host) { _, _ -> error("no fallback") },
       )
+      val active = requireNotNull(chat.pendingDsh(host))
+      // Coming to the foreground while still submitting must not start another status loop.
+      assertTrue(
+        !chat.dispatch.start(ComputerTaskRequest(active.title, ""), room, { true }, { _, _, _ -> error("already active") }, inbox = chat, host = host, resume = active) { _, _ -> error("no fallback") },
+      )
       testScheduler.advanceUntilIdle()
       assertEquals(listOf("pinkie.dsh.submit"), calls)
       assertTrue(!file.readText().contains("仅限本次815"))
