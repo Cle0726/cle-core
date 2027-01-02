@@ -129,7 +129,9 @@ internal fun DirectChatPane(
 
   val listState = rememberLazyListState()
   flights.AnchorSends(listState)
-  val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null
+  val readingFile by app.directChat.local.reading
+    .collectAsState()
+  val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null || readingFile != null
   val isEmpty = state.messages.isEmpty() && !hasLive
   val shownPlan = activePlan?.takeIf { it.items.isNotEmpty() && (activeTask != null || state.messages.lastOrNull()?.fromComputer == true) }
   val waitingCount = if (computerConnected) approvals.size + cards.size else 0
@@ -148,7 +150,7 @@ internal fun DirectChatPane(
     if (ending.state == "error") haptics.performHapticFeedback(sendFailurePulse)
   }
 
-  LaunchedEffect(state.messages.size, state.streamingText?.length, activeTask?.id, shownPlan) {
+  LaunchedEffect(state.messages.size, state.streamingText?.length, activeTask?.id, shownPlan, readingFile) {
     if (!reading && !isEmpty) {
       runCatching { listState.scrollToItem(0) }
     }
@@ -192,6 +194,15 @@ internal fun DirectChatPane(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
+            if (readingFile != null) {
+              item(key = "file-worker") {
+                Row(Modifier.fillMaxWidth().letterPaper().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  CircularProgressIndicator(Modifier.size(14.dp), color = stationeryRose(), strokeWidth = 2.dp)
+                  Text("正在读本页", Modifier.weight(1f), color = LocalGlass.current.ink, fontFamily = songti)
+                  TextButton(onClick = app.directChat.local::cancel) { Text("停止", color = LocalGlass.current.inkSoft) }
+                }
+              }
+            }
             if (activeTask != null) {
               item(key = "computer-task:${activeTask.id}") {
                 if (shownPlan != null) {

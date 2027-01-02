@@ -44,6 +44,7 @@ struct DirectChatPane: View {
     }
     private var isEmpty: Bool {
         self.direct.messages.isEmpty
+            && self.direct.local.reading == nil
             && !self.busy
             && self.direct.streamingText?.isEmpty != false
             && self.activeTask == nil
@@ -195,7 +196,8 @@ struct DirectChatPane: View {
 
     private func directPlanSlot(messages: [DirectChatMessage], activePlan: PinkieWorkPlan?) -> Int? {
         guard activePlan != nil else { return nil }
-        let hasLiveTail = self.activeTask != nil || self.direct.sending || self.direct.streamingText?.isEmpty == false
+        let hasLiveTail = self.activeTask != nil || self.direct.local.reading != nil
+            || self.direct.sending || self.direct.streamingText?.isEmpty == false
         if hasLiveTail { return messages.count }
         if messages.last?.fromComputer == true { return messages.count - 1 }
         return messages.count
@@ -229,6 +231,14 @@ struct DirectChatPane: View {
             }
             if activePlan == nil, let task = self.activeTask {
                 self.computerTaskCard(task)
+            }
+            if self.direct.local.reading != nil {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.mini).tint(Glass.rose)
+                    Text("正在读本页").font(.song(16, .semibold)).foregroundStyle(Glass.ink)
+                    Spacer()
+                    Button("停止") { self.direct.local.cancel() }.buttonStyle(.plain).foregroundStyle(Glass.inkSoft)
+                }.frame(minHeight: 48).padding(.horizontal, 16).letterPaper()
             }
         }
         .padding(.horizontal, 14)
@@ -268,6 +278,11 @@ struct DirectChatPane: View {
             .onChange(of: self.direct.messages.count) {
                 if !self.reading && !self.scrolling {
                     self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.direct.local.reading) {
+                if !self.reading && !self.scrolling {
                     page.scrollTo(Self.end, anchor: .bottom)
                 }
             }

@@ -2,6 +2,7 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.FileReaderText
+import ai.openclaw.app.pinkie.LocalAction
 import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.recentPapers
@@ -304,7 +305,7 @@ internal fun NoticeSheet(
                 if (app.phoneData === owner && app.directChat.askFile(excerpt, question.ifBlank { "总结这页的要点" })) {
                   onClose()
                 } else {
-                  problem = "请等当前回复结束"
+                  problem = "正在读另一页，请稍后再试"
                 }
               }
             }
@@ -416,10 +417,11 @@ internal fun NoticeSheet(
             MainPill("加入待办", wide, enabled = canUse) {
               if (!saved && review != null && owner === app.phoneData) {
                 try {
-                  val reminders = review.reminder(minutes, System.currentTimeMillis())
-                  val receipt = owner.todos.add(clean, review.due, timed = true, remind = reminders)
+                  val action = LocalAction()
+                  val added = action.saveNotice(owner.todos, clean, review, minutes)
                   saved = true
-                  problem = if (receipt.before == null) null else "已有待办，保留原提醒"
+                  problem = if (added) null else "已有待办，保留原提醒"
+                  app.directChat.reportLocal(action.id, "加入待办：$clean", problem ?: "已加入待办 · $time")
                   haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 } catch (e: Exception) {
                   problem = (e as? PinkieException)?.message ?: "未能保存"

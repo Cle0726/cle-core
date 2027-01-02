@@ -3,6 +3,43 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @MainActor @Test func fileQuestionsDoNotOccupyTheConversationOrLeakIntoLaterTurns() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file, transport: { turns, _ in
+            if turns.last?.content.contains("本页493") == true { return "文档结果814" }
+            #expect(!turns.contains { $0.content.contains("文档结果814") || $0.content.contains("文件问题573") })
+            return "聊天已回复"
+        })
+        chat.bind(username: "test")
+        #expect(chat.askFile(excerpt: "本页493", question: "文件问题573"))
+        let first = try #require(chat.local.reading)
+        #expect(!chat.sending)
+        #expect(chat.send("聊天", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.local.reading == nil)
+        chat.reportLocal(id: first, title: "重复", answer: "重复")
+        #expect(chat.messages.count == 4)
+        #expect(chat.messages.contains { $0.text == "聊天已回复" })
+        #expect(chat.messages.contains { $0.runKey == "local:" + first && $0.text == "文档结果814" })
+        #expect(chat.send("下一轮", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.last?.text == "聊天已回复")
+        #expect(chat.askFile(excerpt: "本页493", question: "重新读"))
+        #expect(chat.local.reading != first)
+        chat.reset()
+        await Task.yield()
+        #expect(chat.local.reading == nil)
+        #expect(chat.messages.isEmpty)
+    }
+
+    @MainActor @Test func nativeActionsCannotBeReplayed() {
+        let action = LocalAction()
+        #expect(action.settle(user: "请求", reply: "收到", memories: nil, todos: nil) == "收到")
+        #expect(action.settle(user: "请求", reply: "重复", memories: nil, todos: nil).isEmpty)
+        #expect(LocalAction().id != action.id)
+    }
+
     @MainActor @Test func workersNeverArchiveTheUserRoomOrReuseAChild() async throws {
         let room = "agent:main:pinkie-phone-00000000-0000-4000-8000-000000000000"
         let pc = FakeComputer()

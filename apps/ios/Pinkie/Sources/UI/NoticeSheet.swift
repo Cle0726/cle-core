@@ -319,7 +319,7 @@ struct NoticeSheet: View {
                 if self.direct.askFile(excerpt: excerpt, question: prompt.isEmpty ? "总结这页的要点" : prompt) {
                     self.dismiss()
                 } else {
-                    self.problem = "请等当前回复结束"
+                    self.problem = "正在读另一页，请稍后再试"
                 }
             } label: {
                 Text(self.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "总结本页" : "发送")
@@ -412,10 +412,11 @@ struct NoticeSheet: View {
         guard self.owner == self.todos.generation else { self.dismiss(); return }
         guard !self.saved, let review else { return }
         do {
-            let reminders = try review.reminder(self.minutes, now: TodoTime.now())
-            let receipt = try self.todos.add(self.clean, due: review.due, timed: true, remind: reminders)
+            let action = LocalAction()
+            let added = try action.saveNotice(todos: self.todos, title: self.clean, review: review, minutes: self.minutes)
             self.saved = true
-            self.problem = receipt.before == nil ? nil : "已有待办，保留原提醒"
+            self.problem = added ? nil : "已有待办，保留原提醒"
+            self.direct.reportLocal(id: action.id, title: "加入待办：" + self.clean, answer: self.problem ?? "已加入待办 · " + self.time)
         } catch {
             self.problem = (error as? PinkieProblem)?.text ?? "没有保存，请稍后再试。"
         }

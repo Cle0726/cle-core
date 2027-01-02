@@ -1,8 +1,10 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.pinkie.timetable.Timetable
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +18,74 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class FileReaderTextTest {
   @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun onePageRunsAlongsideChatAndCannotBeReusedOrLeakIntoLaterTurns() =
+    runTest {
+      val gate = CompletableDeferred<Unit>()
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "parallel.json"),
+          { turns, _ ->
+            if (turns.last().content.contains("本页493")) {
+              gate.await()
+              "文档结果814"
+            } else {
+              assertFalse(turns.any { it.content.contains("文档结果814") || it.content.contains("文件问题573") })
+              "聊天已回复"
+            }
+          },
+          this,
+        )
+      chat.bind("test")
+      assertTrue(chat.askFile("本页493", "文件问题573"))
+      val first = requireNotNull(chat.local.reading.value)
+      assertFalse(chat.state.value.sending)
+      assertTrue(chat.send("聊天", Timetable()))
+      runCurrent()
+      assertEquals(
+        "聊天已回复",
+        chat.state.value.messages
+          .last()
+          .text,
+      )
+      assertEquals(first, chat.local.reading.value)
+      gate.complete(Unit)
+      advanceUntilIdle()
+      assertNull(chat.local.reading.value)
+      chat.reportLocal(first, "重复", "重复")
+      val receipt =
+        chat.state.value.messages
+          .last()
+      assertEquals("local:$first", receipt.runKey)
+      assertEquals("文档结果814", receipt.text)
+      assertEquals(4, chat.state.value.messages.size)
+      assertTrue(chat.send("下一轮", Timetable()))
+      advanceUntilIdle()
+      assertEquals(
+        "聊天已回复",
+        chat.state.value.messages
+          .last()
+          .text,
+      )
+      assertTrue(chat.askFile("本页493", "重新读"))
+      assertFalse(first == chat.local.reading.value)
+      chat.reset()
+      advanceUntilIdle()
+      assertNull(chat.local.reading.value)
+      assertTrue(
+        chat.state.value.messages
+          .isEmpty(),
+      )
+    }
+
+  @Test
+  fun nativeActionsCannotBeReplayed() {
+    val action = LocalAction()
+    assertEquals("收到", action.settle("请求", "收到", null, null))
+    assertTrue(runCatching { action.settle("请求", "重复", null, null) }.exceptionOrNull() is IllegalStateException)
+    assertFalse(LocalAction().id == action.id)
+  }
 
   @Test
   fun boundedPagesPreserveChineseAndEmoji() {
