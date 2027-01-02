@@ -180,17 +180,11 @@ struct HomeView: View {
     private var stageWithReceipts: some View {
         self.stageWithKeyboard
             .onChange(of: self.model.chat?.pendingRunCount) {
-                self.model.reconcileComputerTask()
                 if self.connected, let chat = self.model.chat, chat.pendingRunCount == 0 {
                     let key = chat.sessionKey
                     Task { await self.model.plan.refresh(sessionKey: key) }
                 }
             }
-            .onChange(of: self.model.chat?.messages.count) {
-                self.model.reconcileComputerTask()
-            }
-            .onChange(of: self.model.chat?.sessionKey) { self.model.reconcileComputerTask() }
-            .onChange(of: self.model.chat?.unsentDraft) { self.model.reconcileComputerTask() }
     }
 
     private var stageWithStateSync: some View {
@@ -368,24 +362,15 @@ struct HomeView: View {
 
     @ViewBuilder private func conversation(topInset: CGFloat) -> some View {
         if self.directMode {
-            let computerStatus: String? = {
-                guard let chat = self.model.chat else { return nil }
-                return activeWorkLabel(
-                    pendingRunCount: max(chat.pendingRunCount, self.model.activeComputerTask != nil ? 1 : 0),
-                    pendingTools: chat.pendingToolCalls,
-                    streamingText: chat.streamingAssistantText,
-                    controlLabel: self.connected && self.model.live.state.control != nil ? self.model.live.state.label : nil
-                )
-            }()
             DirectChatPane(
                 direct: self.model.directChat,
                 timetable: self.timetable.timetable,
                 member: self.model.membership,
                 cards: self.model.cards,
-                plan: self.model.plan,
+                plan: self.model.taskPlan,
                 computerConnected: self.connected,
                 activeTask: self.model.activeComputerTask,
-                computerStatus: computerStatus,
+                computerStatus: self.model.activeComputerTask?.status,
                 onPlans: { self.plans = $0 },
                 onOpenCard: { self.card = $0 },
                 onOpenScreen: { self.full = true },
@@ -702,6 +687,7 @@ private struct ChatsSheet: View {
                 .buttonStyle(QuietPill())
         }
         Button {
+            self.model.detachComputerTask()
             self.model.directChat.reset()
             self.onClose()
         } label: { Text("开始新手机对话").frame(maxWidth: .infinity) }

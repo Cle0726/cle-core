@@ -4,6 +4,7 @@ import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.DispatchedComputerTask
 import ai.openclaw.app.pinkie.PaperEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
@@ -75,16 +76,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
-
-internal data class DispatchedComputerTask(
-  val id: String,
-  val title: String,
-  val sessionKey: String,
-  val startedAtMs: Long,
-  val baselineAssistantId: String?,
-  val accepted: Boolean = false,
-  val sawRunning: Boolean = false,
-)
 
 /** Primary phone conversation with instant local history plus live computer-task progress and cards. */
 @OptIn(ExperimentalLayoutApi::class)

@@ -128,6 +128,7 @@ class PinkieDirectChat(
   private val json = Json { ignoreUnknownKeys = true }
   private val _state = MutableStateFlow(DirectChatState())
   val state: StateFlow<DirectChatState> = _state.asStateFlow()
+  internal val dispatch = PhoneDispatch(scope)
 
   private var owner: String? = null
   private var activeJob: Job? = null
@@ -360,7 +361,7 @@ class PinkieDirectChat(
         .asReversed()
         .asSequence()
         .dropWhile { it.id != row.id }
-        .filterNot { it.failed || it.shared || it.documentName() != null }
+        .filterNot { it.failed || it.shared || it.documentName() != null || (it.fromComputer && it.runKey?.endsWith(":worker") == true) }
         .take(MAX_HISTORY_TURNS)
         .toList()
     return buildList {
@@ -434,6 +435,7 @@ class PinkieDirectChat(
   }
 
   private fun cancelQueue() {
+    dispatch.detach()
     queued.clear()
     sharedWords.clear()
     _state.value = DirectChatState()

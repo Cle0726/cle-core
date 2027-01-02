@@ -213,8 +213,9 @@ test("real DSH SDK: revise an earlier delivery without replacing it or adding ch
   const document = await readFile(original.reply.mediaUrl, "utf8");
   const request = '只保留“准时到场”';
   const revision = { cleanedBody: revisionIntro + "\n" + JSON.stringify([document, request]) };
-  const answer = await run(revision, context);
-  assert.deepEqual(await run(revision, context), answer);
+  const worker = { ...context, sessionKey: "agent:main:subagent:pinkie-phone:work-1fa5753c-7d92-4180-aaca-9cd5ec3b7ba7" };
+  const answer = await run(revision, worker);
+  assert.deepEqual(await run(revision, worker), answer);
   assert.equal(calls.length, 2);
   const edit = calls[1];
   assert.equal(edit.tools, undefined);
@@ -228,4 +229,16 @@ test("real DSH SDK: revise an earlier delivery without replacing it or adding ch
   const changed = await readFile(answer.reply.mediaUrl, "utf8");
   assert.equal(changed, "读书会\n请准时到场。\n");
   assert.equal(answer.reply.text, "修订稿 · TXT\n\n" + changed + "\n— 全文结束 —");
+});
+
+test("only the exact configured parent owns its generated execution children", async () => {
+  const id = "1fa5753c-7d92-4180-aaca-9cd5ec3b7ba7";
+  const sessionKey = ctx.sessionKey + "-" + id;
+  const { run } = host({ sessionKey });
+  const worker = "agent:main:subagent:pinkie-phone-" + id + ":work-" + id;
+  const invalid = { cleanedBody: revisionIntro + "\n[]" };
+  assert.match((await run(invalid, { ...ctx, sessionKey: worker })).reply.text, /没有提交/);
+  for (const key of [ctx.sessionKey, worker + ":more", worker.replace("-" + id, ""), worker.slice(0, -1), worker.replace("main", "phone")]) {
+    assert.equal(await run(invalid, { ...ctx, sessionKey: key }), undefined);
+  }
 });

@@ -3,6 +3,41 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @MainActor @Test func workersNeverArchiveTheUserRoomOrReuseAChild() async throws {
+        let room = "agent:main:pinkie-phone-00000000-0000-4000-8000-000000000000"
+        let pc = FakeComputer()
+        var keys = Set<String>()
+        for _ in 0..<2 {
+            let child = PhoneWorker(parent: room, request: pc.request)
+            let id = child.id.uuidString.lowercased()
+            #expect(child.key == "agent:main:subagent:pinkie-phone-00000000-0000-4000-8000-000000000000:work-" + id)
+            keys.insert(child.key)
+            pc.answers["chat.send"] = "{\"runId\":\"\(id)\",\"status\":\"started\"}"
+            pc.answers["agent.wait"] = "{\"runId\":\"\(id)\",\"status\":\"ok\"}"
+            pc.answers["chat.history"] = #"{"messages":[{"role":"assistant","content":[{"type":"thinking","text":"隐去"},{"type":"text","text":"结果"}]}]}"#
+            pc.answers["sessions.patch"] = #"{"ok":true}"#
+            var stages: [String] = []
+            let result = try await child.run("只送当前任务") { stages.append($0) }
+            #expect(result.archived && result.text == "结果")
+            #expect(stages == ["正在派发", "电脑处理中", "正在收取结果", "正在归档"])
+            #expect(pc.asked.last?.hasPrefix("sessions.patch ") == true)
+            #expect(pc.asked.last?.contains(child.key) == true)
+            let repeated = try await child.run("不可复用") { _ in }
+            #expect(repeated.result == .failed)
+        }
+        #expect(keys.count == 2)
+        #expect(pc.asked.count == 8)
+        #expect(!pc.asked.contains { $0.contains(room) })
+    }
+
+    @MainActor @Test func lostWorkerAcknowledgementNeverArchivesOrRetries() async throws {
+        let pc = FakeComputer()
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone", request: pc.request)
+        let result = try await child.run("测试") { _ in }
+        #expect(result.result == .failed && !result.archived)
+        #expect(pc.asked.count == 1)
+    }
+
     @Test func pagesPreserveChineseAndEmoji() {
         let text = String(repeating: "文", count: 899) + "📖\n" + String(repeating: "课表,星期三,第一节\n", count: 280)
         let pages = FileReaderText.pages(text)

@@ -8,6 +8,12 @@ import { composeWithDsh } from "./sdk.mjs";
 const reply = (text) => ({ handled: true, reply: { text } });
 const SESSION = /^agent:[a-z0-9_-]+:pinkie-phone(?:-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/i;
 const recentMs = 5 * 60_000;
+// Only an internal one-shot child of the configured scope, never another user-created room.
+function ownsWorker(parent, key) {
+  const prefix = parent.replace(":pinkie-phone", ":subagent:pinkie-phone") + ":work-";
+  return typeof key === "string" && key.startsWith(prefix) &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key.slice(prefix.length));
+}
 const unconfirmed = (text) => reply("文档未确认：" + text);
 
 // Only forward a short, plain paragraph into the mobile chat. Rich output belongs in the file.
@@ -96,7 +102,7 @@ export function register(api) {
     active?.controller.abort();
   });
   api.on("before_agent_reply", async (event, ctx) => {
-    if (stopped || ctx.trigger !== "user" || ctx.sessionKey !== cfg.sessionKey ||
+    if (stopped || ctx.trigger !== "user" || (ctx.sessionKey !== cfg.sessionKey && !ownsWorker(cfg.sessionKey, ctx.sessionKey)) ||
         ctx.messageProvider !== "webchat" || typeof event.cleanedBody !== "string" ||
         ![intro, outlineIntro, revisionIntro].some(prefix => event.cleanedBody.startsWith(prefix))) return;
     const task = parseNotice(event.cleanedBody) ?? parseOutline(event.cleanedBody) ?? parseRevision(event.cleanedBody);
@@ -104,7 +110,7 @@ export function register(api) {
     if (!ctx.sessionId || typeof ctx.workspaceDir !== "string" || !isAbsolute(ctx.workspaceDir)) {
       return unconfirmed("无法确认工作目录，没有提交。");
     }
-    const key = JSON.stringify([ctx.sessionId, ctx.workspaceDir, task]);
+    const key = JSON.stringify([ctx.sessionKey, ctx.sessionId, ctx.workspaceDir, task]);
     const now = Date.now();
     for (const [k, entry] of cache) if (now - entry.at >= recentMs) cache.delete(k);
     if (cache.has(key)) return cache.get(key).value;

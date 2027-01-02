@@ -27,7 +27,7 @@ try {
 node --test --test-reporter=spec examples/pinkie-phone-dsh/adapter.test.mjs
 ```
 
-已有同版本独立安装时只设 `TEST_DSH`。适配器测试为 **10 通过、0 跳过**。三项用实际 DSH SDK 的 initialize → session/query → assistant/message → turn/end，通知还会启动本地 stdio MCP 子进程。**模拟网关和模型**，不读取登录凭据、不使用付费接口。另有 2 项计划卡检查，核对双端配色、文字对比度和两处聊天入口。这些检查不代替设备 UI 测试。
+已有同版本独立安装时只设 `TEST_DSH`。适配器测试为 **11 通过、0 跳过**。三项用实际 DSH SDK 的 initialize → session/query → assistant/message → turn/end，通知还会启动本地 stdio MCP 子进程。**模拟网关和模型**，不读取登录凭据、不使用付费接口。另有 2 项计划卡检查，核对双端配色、文字对比度和两处聊天入口。这些检查不代替设备 UI 测试。
 
 ## 仅供隔离开发网关联调
 
@@ -61,6 +61,9 @@ node --test --test-reporter=spec examples/pinkie-phone-dsh/adapter.test.mjs
 - 收到过完整文档才在「＋」下显示最近文档。历史中同种同文只显示最新一份，清空聊天后不另存索引。可在聊天文档或最近文档点「改一版」填写单行要求。确认后只派出所选正文和调整要求，不读原路径；电脑另建 revision-UUID.txt，原稿不覆盖。普通聊天上下文不拼入文档回执，包括缺少结尾标记的半截正文。
 
 ## 边界与验收
+
+- 手机直聊派到电脑的每个任务只创建一次内部执行键，形如 `agent:main:subagent:pinkie-phone:work-<uuid>`。用户建的子聊天仍是 `agent:main:pinkie-phone-<roomUuid>`，其执行键则是 `agent:main:subagent:pinkie-phone-<roomUuid>:work-<uuid>`。插件只认配置指定的手机会话及其精确匹配的执行键，不对其他子聊天通配。键是路由条件，不是身份凭据。
+- 仅往内部键投递一次 chat.send。agent.wait 核对同一 runId 后读取执行结果，终态才向该键发送 sessions.patch(archived=true)，不删除历史、不操作用户房间。等待超时、断线、应用被杀或电脑拒绝归档时不承诺远端回收；新任务仍使用新键。需要联调确认目标电脑支持这些 RPC 和权限。不能把归档当作销毁文本。
 
 - 通知只发固定要求、标题及开始时间。MCP 开启时由适配器调用本地只读星期核对工具，只收一个时刻；未开启按相同规则本地计算。提纲只发固定要求和一页 JSON 字符串（不超过 900 个 UTF-16 单元），不使用 MCP，不附其他页面、原文件、文件名或路径。
 - 每份文档一个临时目录和一个 DSH 进程。只允许一次带随机凭据的回环模型调用；传入宿主的是固定提示与对应资料，不转发 SDK 私有配置、系统提示或工具。拒绝 SDK 操作审批，文档由适配器在工作目录独占新建，不覆盖旧文件。这些限制不构成操作系统沙箱。
