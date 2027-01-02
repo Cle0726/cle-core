@@ -16,14 +16,14 @@ let browser;
 before(async () => { browser = await chromium.launch(process.env.BROWSER_CHANNEL ? {channel: process.env.BROWSER_CHANNEL} : {}); });
 after(() => browser?.close());
 
-async function visit(t, pages, {answer, agree = true, ms = 9000, until = 'done'} = {}) {
+async function visit(t, pages, {answer, menu = () => null, agree = true, ms = 9000, until = 'done'} = {}) {
   const page = await browser.newPage({viewport: {width: 1000, height: 900}});
   t.after(() => page.close());
   const said = [], waiting = [];
   await page.exposeFunction('hear', raw => {
     const {action, id, data} = JSON.parse(raw);
     said.push({action, ...data});
-    const reply = action === 'read' ? answer(data.text) : action === 'check' ? agree : true;
+    const reply = action === 'menu' ? menu(data.text) : action === 'read' ? answer(data.text) : action === 'check' ? agree : true;
     if (id) waiting.push(page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {}));
   });
   await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
@@ -163,4 +163,446 @@ test('PINKIE-zhengfang on an SSO landing page opens collapsed menu or asks nativ
   await page2.evaluate(zfScript);
   assert.ok(events2.some(e => e.action === 'needPortal'), JSON.stringify(events2));
   assert.ok(!events2.some(e => e.action === 'toast' && e.data?.text === '请打开教务系统'));
+});
+
+test('browser mode: public homepage → sign-in → SPA dashboard, without form contents or duplicate starts', async t => {
+  const schools = JSON.parse(read('schools.json')).schools;
+  const school = schools.find(s => s.id === 'LZZY');
+  const originals = JSON.parse(fs.readFileSync(path.join(here, '../pinkie.json'), 'utf8'));
+  assert.deepEqual(school, originals.find(s => s.id === school.id));
+  assert.equal(school.adapters[0].url, 'https://zfjw.lzzy.net/sso/jziotlogin');
+  assert.equal(school.adapters[0].script, 'PINKIE-any.js');
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [];
+  await page.exposeFunction('hear', raw => events.push(JSON.parse(raw)));
+  await page.addInitScript('window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script><main>官网首页<a>教务系统</a></main>'}));
+  await page.goto(school.adapters[0].url);
+  await page.evaluate(() => { document.body.innerHTML = '<div class="qrcode">扫码登录</div><input type="tel" value="not-for-bridge">'; });
+  await page.waitForFunction(() => window.pinkieSignInRequired);
+  await page.evaluate(() => window.pinkieFindSchedule());
+  await page.evaluate(() => { document.body.innerHTML = '<div>安全退出</div><a>教学服务</a>'; });
+  await page.waitForFunction(() => !window.pinkieSignInRequired);
+  await page.evaluate(() => window.pinkieFindSchedule());
+  await page.waitForTimeout(100);
+  assert.deepEqual(events, ['portal', 'qr', 'clear'].map(action => ({action, data: {}})));
+});
+
+test('campus SSO shortcut: a login redirect stays idle until the dashboard, then finds the table in the same tab', async t => {
+  const school = JSON.parse(read('schools.json')).schools.find(s => s.id === 'LZZY');
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [], checks = [];
+  const start = 'https://teach.school.test' + new URL(school.adapters[0].url).pathname;
+  const login = 'https://auth.school.test/demo';
+  const dashboard = 'https://teach.school.test/student';
+  await page.route('**/*', route => {
+    const url = route.request().url();
+    const html = {
+      [start]: '<script>location.replace("' + login + '")</script>',
+      [login]: '<h1>短信登录</h1><input autocomplete="one-time-code"><a href="' + dashboard + '">模拟登录成功</a>',
+      [dashboard]: '<a href="/kb">我的课表</a>',
+      'https://teach.school.test/kb': TABLE,
+    }[url];
+    return html ? route.fulfill({contentType: 'text/html; charset=utf-8', body: html}) : route.abort();
+  });
+  await page.exposeFunction('hear', raw => {
+    const {action, data, id} = JSON.parse(raw);
+    events.push(action);
+    if (action === 'clear') page.evaluate(script).catch(() => {});
+    if (action === 'read') {
+      checks.push(data.text);
+      page.evaluate(([key, answer]) => window.pinkieTimetableAnswer(key, true, answer), [id, ANSWER]).catch(() => {});
+    }
+  });
+  await page.addInitScript('window.pinkieTimetable = {postMessage: raw => window.hear(raw)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.goto(start);
+  await page.waitForURL(login, {timeout: 5000});
+  await page.waitForFunction(() => window.pinkieSignInRequired, null, {timeout: 5000});
+  assert.equal(page.url(), login);
+  assert.deepEqual(events.filter(action => action !== 'waiting'), ['form']);
+  await page.getByText('模拟登录成功').click();
+  const until = Date.now() + 9000;
+  while (Date.now() < until && !events.includes('check')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(page.url(), 'https://teach.school.test/kb');
+  assert.ok(events.includes('check'));
+  assert.equal(checks.length, 1);
+  assert.match(checks[0], /高等数学/);
+  assert.doesNotMatch(checks[0], /登录|https?:/);
+});
+
+test('a model chooses only among school menu labels and cannot send the browser to an arbitrary URL', async t => {
+  const pages = {
+    '/': '<a href="/apps?ticket=private">应用中心</a><a href="/study">教学服务</a><button>注销</button><a href="/delete">删除课表</a>',
+    '/study': '<a href="/table">我的课表</a>', '/table': TABLE, '/apps': TABLE,
+  };
+  const seen = await visit(t, pages, {menu: labels => {
+    assert.equal(labels, '应用中心|教学服务');
+    return '教学服务';
+  }, answer: () => ANSWER});
+  assert.equal(new URL(seen.page.url()).pathname, '/table');
+  assert.equal(seen.courses.length, 2);
+  const rejected = await visit(t, pages, {menu: () => 'https://unrelated.invalid/', answer: () => ANSWER});
+  assert.equal(new URL(rejected.page.url()).pathname, '/apps');
+});
+
+test('the background proposal already has a validated term, times, and even a two-character course', async t => {
+  const short = '<table>' + HEAD + '<tr><td>第一节 8:00-8:45</td><td>高数</td></tr></table>';
+  const model = end => JSON.stringify({courses: [{name: '高数', day: 1, from: 1, to: 1}], slots: [{number: 1, start: '08:00', end}]});
+  const seen = await visit(t, {'/': '<div>开学日期：2027年3月1日</div>' + short},
+    {answer: () => model('08:45'), agree: false, until: 'check'});
+  assert.equal(seen.check.semesterStart, '2027-03-01');
+  assert.deepEqual(JSON.parse(seen.check.slots), [{number: 1, startTime: '08:00', endTime: '08:45'}]);
+  assert.equal(seen.courses, null);
+  const bad = await visit(t, {'/': '<div>开学日期：2027年2月30日</div>' + short},
+    {answer: () => model('08:59'), agree: false, until: 'check'});
+  assert.equal(bad.check.semesterStart, '');
+  assert.deepEqual(JSON.parse(bad.check.slots), []);
+});
+
+test('Zhengfang mobile dashboard: skips heading, logo, and news link, opens hamburger -> dropdown -> javascript:void(0) timetable menu via window.open', async t => {
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [], visited = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    const reply = action === 'read' ? ANSWER : action === 'check' ? true : true;
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  // Emulate Android SchoolPage.onCreateWindow / iOS SchoolSite.createWebViewWith opening popups in the same WebView.
+  await page.addInitScript('window.open = function (u) { location.href = u; return window; };');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    visited.push(u.pathname + u.search);
+    if (u.pathname === '/xtgl/index_initMenu.html') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>
+        <header style="height:80px">
+          <a class="navbar-brand" href="#">某大学教务管理系统</a>
+          <button id="cd_btn" class="navbar-toggle" style="width:40px;height:30px" onclick="document.getElementById('nav').style.display='block'">功能菜单</button>
+        </header>
+        <ul id="nav" style="display:none">
+          <li class="dropdown">
+            <a id="drop1" class="dropdown-toggle" href="#" onclick="document.getElementById('sub').style.display='block';return false">信息查询</a>
+            <ul id="sub" style="display:none">
+              <li><a href="javascript:void(0);" onclick="window.open('/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default'); return false;">个人课表查询</a></li>
+            </ul>
+          </li>
+        </ul>
+        <section><div class="panel-heading">我的应用</div></section>
+        <section><h5>通知</h5><a href="/xtgl/xwck_cxMoreXwList.html">更多</a></section>
+        <section><h5>课表</h5></section>`});
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html' && u.searchParams.get('gnmkdm') === 'N2151') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html><h1>个人课表查询</h1>${TABLE}`});
+    }
+    return route.fulfill({status: 404, body: 'not found'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/xtgl/index_initMenu.html');
+  const end = Date.now() + 14_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(!visited.some(p => p.includes('xwck_cxMoreXwList')), 'must never click news list: ' + JSON.stringify(visited));
+  assert.equal(page.url(), 'http://school.test/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default');
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.length, 2, JSON.stringify(said));
+});
+
+test('Zhengfang dashboard widget shortcut (...更多 with xskbcx onclick) opens timetable instead of news 更多', async t => {
+  const seen = await visit(t, {
+    '/': `<section><h5>通知</h5><a href="/xtgl/xwck_cxMoreXwList.html">更多</a></section>
+          <section><h5>课表</h5><a href="javascript:void(0);" onclick="location.href='/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151'; return false;">...更多</a></section>`,
+    '/xtgl/xwck_cxMoreXwList.html': '<h1>新闻列表</h1>',
+    '/kbcx/xskbcx_cxXskbcxIndex.html': TABLE,
+  }, {answer: () => ANSWER, ms: 9000});
+  assert.equal(new URL(seen.page.url()).pathname, '/kbcx/xskbcx_cxXskbcxIndex.html');
+  assert.equal(seen.courses?.length, 2, JSON.stringify(seen.toasts));
+});
+
+test('week-by-week timetable passes selected week number and switches to target next week ahead of time', async t => {
+  const weekly = `<select id="zc" onchange="document.getElementById('cell').innerHTML=this.value==='6'?'概率论<br>教一-102':'高等数学<br>教三-201'">
+      <option value="5" selected>第5周</option>
+      <option value="6">第6周</option>
+    </select>
+    <table>${HEAD}<tr><td>第一节</td><td id="cell">高等数学<br>教三-201</td><td></td><td></td><td></td><td></td><td></td><td></td></tr></table>`;
+  const seen = await visit(t, {'/': weekly}, {
+    answer: text => {
+      assert.match(text, /^当前周次：第5周\n/);
+      return JSON.stringify({courses: [{name: '高等数学', room: '教三-201', day: 1, from: 1, to: 1, weeks: ''}], slots: []});
+    },
+  });
+  // Even if the model omits weeks, single-week pages keep only that week rather than the whole semester.
+  assert.deepEqual(seen.courses?.[0].weeks, [5], JSON.stringify(seen.toasts));
+
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    const reply = action === 'read'
+      ? JSON.stringify({courses: [{name: '概率论', room: '教一-102', day: 1, from: 1, to: 1, weeks: ''}], slots: []})
+      : true;
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) { window.pinkieTimetable = {postMessage: m => window.hear(m)}; window.pinkieTargetWeek = 6; }');
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>${weekly}`}));
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/');
+  const end = Date.now() + 10_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  const readText = said.find(one => one.action === 'read')?.text || '';
+  assert.match(readText, /^当前周次：第6周\n/);
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.[0]?.name, '概率论');
+  assert.deepEqual(courses?.[0]?.weeks, [6]);
+});
+
+test('portal-session detects Zhengfang text-until-focus password login form with hidden decoy and broken Array.prototype.some', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const actions = [];
+  await page.exposeFunction('hear', raw => actions.push(JSON.parse(raw).action));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!DOCTYPE html><script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script>
+      <h2>教务系统登录</h2>
+      <form method="post" action="/other/login">
+        <input type="password" style="display:none">
+        <input type="text" name="yhm" id="yhm" aria-label="学号" placeholder="学号">
+        <input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'">
+        <button type="button">登 录</button>
+      </form>`,
+  }));
+  await page.goto('http://school.test/other/kb');
+  const end = Date.now() + 5_000;
+  while (Date.now() < end && !actions.includes('form')) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(actions, ['form']);
+});
+
+test('Zhengfang xskbcx page whose grid DOM hides weeks/rooms/sections reads exact per-week JSON, calendar, and bell slots', async t => {
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, true]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html') {
+      // Exact Zhengfang mobile DOM shape: #kbgrid_table_0 only prints course names inside rowspan=5 cells with no weeks/rooms.
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html>
+          <select id="xnm"><option value="2026" selected>2026-2027</option></select>
+          <select id="xqm"><option value="3" selected>1</option></select>
+          <table id="kbgrid_table_0">
+            <tr><th>时间段</th><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr>
+            <tr><td rowspan="5">上午</td><td>1</td><td rowspan="5"><div class="timetable_con"><span class="title">高等数学</span><p>公必</p></div><div class="timetable_con"><span class="title">大学物理</span><p>专必</p></div></td><td></td><td></td><td></td><td></td></tr>
+          </table>`,
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXsgrkb.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({
+          kbList: [
+            {kcmc: '高等数学', xm: '张伟', cdmc: '教三-201', xqj: '1', jcs: '1-2', zcd: '第13周', xqh_id: '15225'},
+            {kcmc: '大学物理', xm: '陈涛', cdmc: '教一-105', xqj: '1', jcs: '1-4', zcd: '14-18周', xqh_id: '15225'},
+          ],
+        }),
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcxZccx_cxZcByXnxq.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify([{zs: '1', zsmc: '1', rq: '2026-09-03/2026-09-06'}]),
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxRjc.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify([
+          {jcmc: '1', qssj: '08:20', jssj: '09:00'},
+          {jcmc: '2', qssj: '09:05', jssj: '09:45'},
+          {jcmc: '3', qssj: '10:05', jssj: '10:45'},
+          {jcmc: '4', qssj: '10:50', jssj: '11:30'},
+        ]),
+      });
+    }
+    return route.fulfill({status: 404, body: 'not found'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default');
+  const end = Date.now() + 8_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  const check = said.find(one => one.action === 'check');
+  assert.ok(check, JSON.stringify(said));
+  assert.equal(check.semesterStart, '2026-09-03');
+  const slots = JSON.parse(check.slots);
+  assert.equal(slots.length, 4);
+  assert.equal(slots[0].startTime, '08:20');
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.length, 2);
+  assert.deepEqual(courses[0].weeks, [13]);
+  assert.equal(courses[0].startSection, 1);
+  assert.equal(courses[0].endSection, 2);
+  assert.equal(courses[0].position, '教三-201');
+  assert.deepEqual(courses[1].weeks, [14, 15, 16, 17, 18]);
+  assert.equal(courses[1].endSection, 4);
+});
+
+test('portal-session captures trusted password sign-in, auto-fills on same origin only, and never captures SMS OTP forms', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [];
+  await page.exposeFunction('hear', raw => events.push(JSON.parse(raw)));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/sms') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html><h2>短信登录</h2><form onsubmit="return false">
+          <input type="tel" id="phone" placeholder="手机号"><input type="text" id="otp" autocomplete="one-time-code" placeholder="验证码">
+          <button id="go">登 录</button></form>`,
+      });
+    }
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!DOCTYPE html><script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script>
+        <h2>教务系统登录</h2><form onsubmit="window.__submitted = true; return false">
+        <input type="password" style="display:none">
+        <input type="text" id="yhm" placeholder="学号">
+        <input type="text" id="mm" placeholder="密码" onfocus="this.type='password'">
+        <button id="submit" type="submit">登 录</button></form>`,
+    });
+  });
+  // 1. SMS OTP form must never emit signin.
+  await page.goto('http://school.test/sms');
+  await page.fill('#phone', '13800138000');
+  await page.fill('#otp', '123456');
+  await page.click('#go');
+  await page.waitForTimeout(100);
+  assert.ok(!events.some(e => e.action === 'signin'), JSON.stringify(events));
+
+  // 2. Trusted password submit emits signin, and pinkieFillSignIn only fills matching origin.
+  events.length = 0;
+  await page.goto('http://school.test/login');
+  await page.fill('#yhm', '20250001');
+  await page.fill('#mm', 'demo-pass');
+  await page.click('#submit');
+  await page.waitForTimeout(100);
+  const signin = events.find(e => e.action === 'signin');
+  assert.deepEqual(signin, {action: 'signin', data: {name: '20250001', secret: 'demo-pass'}});
+
+  await page.fill('#yhm', '');
+  await page.fill('#mm', '');
+  await page.evaluate(() => window.pinkieFillSignIn('http://other.invalid', 'wrong', 'wrong', true));
+  assert.equal(await page.inputValue('#yhm'), '');
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  assert.equal(await page.inputValue('#yhm'), '20250001');
+  assert.equal(await page.inputValue('#mm'), 'demo-pass');
+  await page.waitForFunction(() => window.__submitted === true, null, {timeout: 2000});
+});
+
+test('portal-session pinkieFillSignIn signals form immediately when captcha or SMS tab blocks auto-submit', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const actions = [];
+  await page.exposeFunction('hear', raw => actions.push(JSON.parse(raw).action));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/captcha') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html><form onsubmit="window.__submitted = true; return false">
+          <input type="text" id="yhm" placeholder="学号">
+          <input type="password" id="mm" placeholder="密码">
+          <input type="text" id="yzm" placeholder="验证码">
+          <button type="submit">登 录</button></form>`,
+      });
+    }
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!DOCTYPE html><form><input type="tel" placeholder="手机号"><input type="text" autocomplete="one-time-code" placeholder="短信验证码"><button>登 录</button></form>`,
+    });
+  });
+
+  // Captcha form: fills account + password, does NOT submit, and emits 'form' so background watch falls back to SSO / prompts instead of hanging.
+  await page.goto('http://school.test/captcha');
+  await page.waitForTimeout(100);
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  await page.waitForTimeout(400);
+  assert.equal(await page.inputValue('#yhm'), '20250001');
+  assert.equal(await page.inputValue('#mm'), 'demo-pass');
+  assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+  assert.deepEqual(actions, ['form']);
+
+  // Second call with go=false must NOT emit 'form' again (no loop).
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', false));
+  await page.waitForTimeout(100);
+  assert.deepEqual(actions, []);
+
+  // SMS-only tab with saved password on same origin: immediately emits 'form' when go=true.
+  await page.goto('http://school.test/sms');
+  await page.waitForTimeout(100);
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  await page.waitForTimeout(100);
+  assert.deepEqual(actions, ['form']);
+});
+
+test('Zhengfang xskbcx inside an iframe uses fixed zero-quota JSON extractor without calling model, and falls back to model if JSON is empty', async t => {
+  // 1. Iframe-hosted Zhengfang xskbcx -> 0 model calls.
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, true]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/portal') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><iframe src="/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151" style="width:100%;height:600px"></iframe>'});
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: '<!DOCTYPE html><select name="xnm"><option value="2026" selected>2026-2027</option></select><select name="xqm"><option value="3" selected>1</option></select>',
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXsgrkb.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({kbList: [{kcmc: '操作系统', xm: '李老师', cdmc: '教二-305', xqj: '2', jcs: '3-4', zcd: '1-16周'}]}),
+      });
+    }
+    return route.fulfill({contentType: 'application/json; charset=utf-8', body: '[]'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/portal');
+  const end = Date.now() + 8_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(!said.some(one => one.action === 'read'), 'fixed Zhengfang extractor must use 0 model calls: ' + JSON.stringify(said));
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.[0]?.name, '操作系统');
+  assert.equal(courses?.[0]?.position, '教二-305');
 });

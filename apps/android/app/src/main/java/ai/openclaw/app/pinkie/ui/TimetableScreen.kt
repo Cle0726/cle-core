@@ -7,6 +7,7 @@ import ai.openclaw.app.pinkie.timetable.SchoolAdapter
 import ai.openclaw.app.pinkie.timetable.SchoolScripts
 import ai.openclaw.app.pinkie.timetable.SchoolStatus
 import ai.openclaw.app.pinkie.timetable.Timetable
+import ai.openclaw.app.pinkie.timetable.needsSlots
 import ai.openclaw.app.pinkie.timetable.parseTime
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -207,7 +208,7 @@ private fun WeekScreen(
           Column(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
             if (school.checking) {
               Text(
-                "正在后台自动找课表，找到后会自动导入并提醒你",
+                "正在找课表…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalGlass.current.inkSoft,
                 modifier =
@@ -253,12 +254,21 @@ private fun WeekScreen(
       RoundButton(PocketGlyph.KeyboardArrowLeft, "返回", behind, onClick = onClose)
       Column(modifier = Modifier.weight(1f)) {
         PageTitle("课表", "Classes")
-        school.line(empty = saved.courses.isEmpty())?.let { line ->
+        val setup = !school.lostSignIn && !school.changed && saved.courses.isNotEmpty() && (saved.semesterStart == null || saved.needsSlots())
+        val subtitle = if (setup) "补全上课时间" else school.line(empty = saved.courses.isEmpty())
+        subtitle?.let { line ->
           Text(
             line,
             style = MaterialTheme.typography.labelMedium,
-            color = if (school.lostSignIn || school.changed) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft,
-            modifier = Modifier.clickable(enabled = school.lostSignIn || school.changed, onClick = if (school.lostSignIn) onImport else onReview),
+            color = if (setup || school.lostSignIn || school.changed) MaterialTheme.colorScheme.primary else LocalGlass.current.inkSoft,
+            modifier =
+              Modifier.clickable(enabled = setup || school.lostSignIn || school.changed) {
+                when {
+                  setup -> onPanel(TimetablePanel.Setup)
+                  school.lostSignIn -> onImport()
+                  else -> onReview()
+                }
+              },
           )
         }
       }

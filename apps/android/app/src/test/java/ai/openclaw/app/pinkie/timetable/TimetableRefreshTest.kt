@@ -122,6 +122,128 @@ class TimetableRefreshTest {
     assertTrue(memory.knows("c"))
   }
 
+  @Test
+  fun browserRecallNeverReplaysLoginParameters() {
+    val old = LastSchool("LZZY", "PINKIE-zhengfang.js", "http://old.invalid", "http://old.invalid/login")
+    assertEquals(LastSchool("LZZY", "PINKIE-any.js", "https://zfjw.lzzy.net/sso/jziotlogin"), old.forRefresh())
+    val route = LastSchool("any_jiaowu", "PINKIE-any.js", "https://school.test/login?code=example", "https://teach.school.test/index.html?ticket=example#/kb")
+    assertEquals("https://school.test/", route.forRefresh().address)
+    assertEquals("https://teach.school.test/index.html#/kb", route.forRefresh().page)
+    assertEquals(
+      "http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default",
+      schoolRoute("http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default&ticket=secret&_t=999"),
+    )
+    assertEquals("https://school.test/", schoolRoute("https://school.test/sso/login?gnmkdm=N2151&ticket=secret"))
+    assertEquals("", schoolRoute("https://user:pass@school.test/"))
+    assertEquals("", schoolRoute("https://cn.bing.com/search?q=school"))
+  }
+
+  @Test
+  fun schoolVisitMarksStuckWhenCaptchaOrSmsSignalsFormAgain() {
+    var disk: String? = null
+    val memory = SchoolMemory({ disk }) { disk = it }
+    memory["https://auth.school.test"] = SchoolSignIn("20250001", "secret", works = true)
+    val visit = SchoolVisit(memory)
+    val first = visit.receive("https://auth.school.test", """{"action":"form","data":{}}""")
+    assertNotNull(first)
+    assertTrue(first!!.endsWith(", true)"))
+    assertFalse(visit.stuck)
+    // Page could not auto-submit (e.g. captcha or SMS tab) and reports "form" again immediately.
+    val second = visit.receive("https://auth.school.test", """{"action":"form","data":{}}""")
+    assertNotNull(second)
+    assertTrue(second!!.endsWith(", false)"))
+    assertTrue(visit.stuck)
+  }
+
+  @Test
+  fun morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() {
+    // 08:00 class on Monday -> wake-up alert at 07:15 (45m before), with room in title.
+    val mon = two.morningClass(monday)!!
+    assertEquals(LocalDateTime.of(2027, 3, 1, 7, 15), mon.at)
+    assertEquals("今日首课 · 08:00 · 教三-201", mon.title)
+    assertTrue(mon.text, mon.text.contains("高等数学"))
+    assertFalse(mon.due(mon.at.minusMinutes(1), ""))
+    assertTrue(mon.due(mon.at, ""))
+    assertFalse(mon.due(mon.at.plusMinutes(5), mon.date))
+    // 10:00 class on Thursday -> capped at 07:30 wake-up time.
+    val thu = two.morningClass(monday.plusDays(3))!!
+    assertEquals(LocalDateTime.of(2027, 3, 4, 7, 30), thu.at)
+    assertEquals("今日首课 · 10:00 · 教三-201", thu.title)
+    // Free day (Tuesday) and reminders off produce no wake-up alert.
+    assertNull(two.morningClass(monday.plusDays(1)))
+    assertNull(two.copy(remindBefore = 0).morningClass(monday))
+    assertEquals(LocalDateTime.of(2027, 3, 4, 7, 30), two.nextMorning(LocalDateTime.of(2027, 3, 1, 7, 16))?.at)
+    // Weekly pre-fetch runs Sunday 20:00 before next week starts, even when next week has no classes yet.
+    val weekOneOnly = table(course("高等数学", 1, 1, weeks = listOf(1)))
+    assertNull(weekOneOnly.weekAhead(monday))
+    assertEquals(LocalDateTime.of(2027, 3, 7, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 5, 18, 0)))
+    assertEquals(LocalDateTime.of(2027, 3, 14, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 7, 20, 1)))
+    // Daily checks wake every day at 07:00 and 20:00 even when future weeks are empty.
+    assertEquals(LocalDateTime.of(2027, 3, 2, 7, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 6, 30)))
+    assertEquals(LocalDateTime.of(2027, 3, 2, 20, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 7, 0)))
+    assertEquals(LocalDateTime.of(2027, 3, 3, 7, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 20, 0)))
+    // Weekly refresh targets current week mid-week, next week once this week's classes end or on weekends, and missing current week immediately.
+    assertEquals(1, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 2, 10, 0)))
+    assertEquals(2, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 4, 11, 45)))
+    assertEquals(2, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 5, 9, 0)))
+    assertEquals(2, weekOneOnly.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 8, 7, 0)))
+  }
+
+  @Test
+  fun onlyRecognisedChoicesAreReused() =
+    runTest {
+      var asked = 0
+      val importing =
+        importing(store()) {
+          asked++
+          """{"menu":"教学服务"}"""
+        }
+      importing.begin()
+      importing.send("menu", mapOf("text" to "教学服务|https://unrelated.invalid"))
+      repeat(2) {
+        importing.send("menu", mapOf("text" to "应用中心|教学服务"))
+        runCurrent()
+        assertEquals("true, \"教学服务\"", answered)
+      }
+      assertEquals(1, asked)
+    }
+
+  @Test
+  fun proposalAlreadySchedulesClassesAndNextWeekWithoutWriting() =
+    runTest {
+      val store = store()
+      var proposal: Timetable? = null
+      val watch =
+        object : TableWatch {
+          override fun skip(table: String) = false
+
+          override fun failed() = Unit
+
+          override fun proposed(
+            table: String,
+            timetable: Timetable,
+          ) {
+            proposal = timetable
+          }
+        }
+      val importing = importing(store, watch) { "{}" }
+      importing.begin(TimetableImport.Asking.Nothing)
+      importing.send("read", mapOf("text" to "高数"))
+      runCurrent()
+      importing.send(
+        "check",
+        mapOf(
+          "courses" to """[{"name":"高数","day":1,"startSection":1,"endSection":1,"weeks":[1,2]}]""",
+          "slots" to """[{"number":1,"startTime":"08:00","endTime":"08:45"}]""",
+          "semesterStart" to "2027-03-01",
+        ),
+      )
+      assertTrue(store.courses.isEmpty())
+      val table = requireNotNull(proposal)
+      assertEquals(monday.atTime(7, 30), table.nextReminder(monday.atTime(7, 0)))
+      assertEquals("2027-03-08", table.weekAhead(monday.plusDays(5))?.week)
+    }
+
   // Reading with the model.
 
   private fun store() = TimetableStore(File(folder.root, "timetable.json")) {}
@@ -150,7 +272,7 @@ class TimetableRefreshTest {
   private val answered get() = said.last().substringAfter("p1\", ").removeSuffix(")")
 
   @Test
-  fun theModelReadsAndNothingIsKeptWithoutAYes() =
+  fun theModelReadsAndSavesValidatedCoursesWithoutPrompting() =
     runTest {
       val store = store()
       val importing = importing(store) { text -> "读了 $text" }
@@ -159,20 +281,21 @@ class TimetableRefreshTest {
       assertTrue(importing.state.value.reading)
       runCurrent()
       assertEquals("true, ${JsonPrimitive("读了 课表")}", answered)
-      // A page that skips the check keeps nothing.
+      // A page that skips check keeps nothing.
       importing.send("courses", mapOf("json" to found))
       assertTrue(store.courses.isEmpty())
 
-      importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
-      val review = importing.state.value.question as ImportQuestion.Review
-      importing.dismiss(review)
+      // Empty or malformed courses are rejected without saving.
+      importing.send("check", mapOf("title" to "读到 0 节课", "text" to "", "courses" to "[]"))
       assertEquals("true, false", answered)
-      assertEquals("没有保存", importing.state.value.trouble)
+      assertNull(importing.state.value.question)
       importing.send("courses", mapOf("json" to found))
       assertTrue(store.courses.isEmpty())
 
+      // Valid courses save directly end-to-end without requiring a manual confirmation tap.
       importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
-      importing.reply(importing.state.value.question!!, JsonPrimitive(true))
+      assertNull(importing.state.value.question)
+      assertEquals("true, true", answered)
       importing.send("courses", mapOf("json" to found))
       assertEquals(listOf("大学英语"), store.courses.map { it.name })
       assertNotNull(importing.table)

@@ -78,12 +78,15 @@
       return ask('select', { title: text(title), items: json(items), selected: typeof selected === 'number' ? selected : -1 });
     },
     // For Pinkie's own script only: the phone's model reads a table taken off the page.
+    chooseMenu: function (labels) {
+      return ask('menu', { text: labels.join('|') });
+    },
     readTimetable: function (table) {
       return ask('read', { text: text(table) });
     },
     // Unlike an alert, always waits for the user, and hears a no.
-    confirmTimetable: function (title, body, confirm, courses) {
-      return ask('check', { title: text(title), text: text(body), confirm: text(confirm), courses: json(courses) });
+    confirmTimetable: function (title, body, confirm, courses, slots, semesterStart) {
+      return ask('check', { title: text(title), text: text(body), confirm: text(confirm), courses: json(courses), slots: json(slots || []), semesterStart: text(semesterStart) });
     },
     saveImportedCourses: function (value) {
       return ask('courses', { json: json(value) });

@@ -84,7 +84,7 @@ data class Timetable(
   val courses: List<Course> = emptyList(),
   val changes: List<DayChange> = emptyList(),
   /** Minutes before class; 0 turns reminders off. */
-  val remindBefore: Int = 20,
+  val remindBefore: Int = 30,
 ) {
   private fun weekStart(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.of(if (firstDay == 7) 7 else 1)))
 

@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -74,6 +75,9 @@ class SchoolWatch(
   private enum class Visit { Read, Same, SignIn, Nothing }
 
   private val busy = Mutex()
+
+  @Volatile private var abortVisit: (() -> Unit)? = null
+
   private val _status = MutableStateFlow(SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn, changed = memory.changed))
   val status: StateFlow<SchoolStatus> = _status.asStateFlow()
 
@@ -84,6 +88,7 @@ class SchoolWatch(
     if (memory.last != school) {
       memory.last = school
       SchoolWatchJob.keep(app)
+      app.classReminders.schedule()
     }
   }
 
@@ -94,6 +99,7 @@ class SchoolWatch(
     memory.last = school
     SchoolWatchJob.keep(app)
     SchoolWatchJob.now(app)
+    app.classReminders.schedule()
   }
 
   /** After an import by hand: everything there is known to the user, and watching begins. */
@@ -103,11 +109,13 @@ class SchoolWatch(
     table: String? = null,
   ) {
     memory.last = school
+    abortVisit?.invoke()
     memory.untold(notices)
     table?.let(memory::read)
     app.getSystemService(NotificationManager::class.java).cancel(TAG, "changed".hashCode())
     settle(read = true)
     SchoolWatchJob.keep(app)
+    app.classReminders.schedule()
   }
 
   /** The user looked at the change and kept the old classes. */
@@ -185,21 +193,82 @@ class SchoolWatch(
         .map { listOf(it.name, it.day, it.from, it.to, it.start, it.weeks, it.room) }
         .toSet()
     }
-    if (classes(old) == classes(proposed)) return memory.read(print)
-    if (old.courses.isEmpty() && proposed.courses.isNotEmpty()) {
+    if (classes(old) == classes(proposed)) {
+      if (old.semesterStart != proposed.semesterStart || old.slots != proposed.slots) {
+        store.update { it.copy(semesterStart = proposed.semesterStart, slots = proposed.slots) }
+      }
+      return memory.read(print)
+    }
+    if (classes(old).isEmpty() && classes(proposed).isNotEmpty()) {
       store.update { proposed }
       memory.read(print)
       settle(read = true)
       weekAhead()
-      show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会定时自动更新")
+      show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会按周自动更新")
       return
     }
-    val changes = changesBetween(old, proposed, LocalDate.now())
-    remember(changes)
-    if (memory.differs(print)) {
-      val what = changes.take(MANY).joinToString("\n") { "${it.title} ${it.text}" }
-      show("changed".hashCode(), "课表有变动，打开核对", what.ifBlank { "学校的课表和手机里的不一样了" })
+    // Upgrade previously week-less imports automatically once exact per-week schedules are available.
+    val oldSchool = old.courses.filterNot { it.mine }
+    val proposedSchool = proposed.courses.filterNot { it.mine }
+    if (oldSchool.isNotEmpty() && oldSchool.all { it.weeks.isEmpty() } && proposedSchool.any { it.weeks.isNotEmpty() }) {
+      store.update { proposed }
+      memory.read(print)
+      settle(read = true)
+      weekAhead()
+      show("weekly-repaired".hashCode(), "课表已按周更新", "已补全每周周次、教室和上课时间")
+      return
     }
+    // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
+    val today = LocalDate.now()
+    val currentWeek = old.weekOf(today)
+    if (currentWeek != null) {
+      val maxWeeks = maxOf(old.totalWeeks, proposed.totalWeeks)
+      val syncWeek =
+        listOf(currentWeek, currentWeek + 1).firstOrNull { candidate ->
+          if (candidate !in 1..maxWeeks) return@firstOrNull false
+          val dates = old.datesOf(candidate) ?: return@firstOrNull false
+          dates.all { old.lessonsOn(it).isEmpty() } && dates.any { proposed.lessonsOn(it).isNotEmpty() }
+        }
+      if (syncWeek != null) {
+        val mergedWeek =
+          proposed.copy(
+            courses = (proposed.courses + old.courses).distinctBy { it.id },
+            changes = old.changes,
+            totalWeeks = maxWeeks,
+          )
+        store.update { mergedWeek }
+        memory.read(print)
+        settle(read = true)
+        weekAhead()
+        val isNext = syncWeek > currentWeek
+        show(
+          "week-sync-$syncWeek".hashCode(),
+          if (isNext) "第 $syncWeek 周课表已提前同步" else "第 $syncWeek 周课表已自动更新",
+          if (isNext) "下周课程和起床提醒已安排好" else "本周课程和起床提醒已安排好",
+        )
+        return
+      }
+    }
+    val proposedWeeks = proposedSchool.flatMap { it.weeks }.toSet()
+    val updated =
+      if (proposedWeeks.size == 1 && proposedSchool.all { it.weeks.isNotEmpty() }) {
+        val keepOtherWeeks = oldSchool.filter { it.weeks.isNotEmpty() && it.weeks.none { w -> w in proposedWeeks } }
+        proposed.copy(
+          courses = (proposed.courses + keepOtherWeeks).distinctBy { it.id },
+          changes = old.changes,
+          totalWeeks = maxOf(old.totalWeeks, proposed.totalWeeks),
+        )
+      } else {
+        proposed
+      }
+    val changes = changesBetween(old, updated, today)
+    store.update { updated }
+    memory.read(print)
+    settle(read = true)
+    remember(changes)
+    weekAhead()
+    val what = changes.take(MANY).joinToString("\n") { "${it.title} ${it.text}" }
+    show("changed".hashCode(), "课表已自动更新", what.ifBlank { "最新课表和提醒已为你同步好" })
   }
 
   private suspend fun visit(
@@ -209,7 +278,10 @@ class SchoolWatch(
     onNotices: (List<String>) -> Unit,
   ): Visit {
     val scripts = SchoolScripts(app.assets)
-    val adapter = scripts.schools().firstNotNullOfOrNull { one -> one.adapters.firstOrNull { it.script == last.script } } ?: return Visit.Nothing
+    val source = scripts.schools().firstOrNull { it.id == last.id } ?: return Visit.Nothing
+    val adapter = source.adapters.firstOrNull { it.script == last.script } ?: return Visit.Nothing
+    val browser = adapter.readsByModel
+    if (browser && (!memory.keep || last.address.isEmpty())) return Visit.Nothing
     val ended = CompletableDeferred<Visit>()
     val page = openSchoolPage { SchoolPage(app) { ended.complete(Visit.Nothing) } } ?: return Visit.Nothing
     val signIn = SchoolVisit(memory)
@@ -218,7 +290,7 @@ class SchoolWatch(
     val watch =
       object : TableWatch {
         override fun skip(table: String): Boolean {
-          if (memory.knows(table)) return ended.complete(Visit.Same).let { true }
+          if (old.courses.any { !it.mine } && memory.knows(table)) return ended.complete(Visit.Same).let { true }
           if (System.currentTimeMillis() - memory.failedAt < REST_MS) return ended.complete(Visit.Nothing).let { true }
           return false
         }
@@ -232,23 +304,72 @@ class SchoolWatch(
           table: String,
           timetable: Timetable,
         ) {
-          consider(old, table, timetable)
-          ended.complete(Visit.Same)
+          if (ended.isCompleted || memory.last != last || store.state.value != old || !memory.keep) {
+            ended.complete(Visit.Nothing)
+            return
+          }
+          try {
+            consider(old, table, timetable)
+            val target = schoolRoute(page.view.url.orEmpty())
+            if (target.isNotBlank()) memory.last = last.copy(page = target, answers = answers.toMap())
+            ended.complete(Visit.Same)
+          } catch (_: IOException) {
+            ended.complete(Visit.Nothing)
+          }
         }
       }
     val model = if (adapter.readsByModel) TableReading.model(app, reading) else null
-    val importing = TimetableImport(school, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
+    val importing = TimetableImport(school.ifBlank { source.name }, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
+    val targetPrefix = old.weeklyRefreshTarget(LocalDateTime.now())?.let { "window.pinkieTargetWeek=$it;" }.orEmpty()
     // The script for any page of the system need not be at the page the user was on; a page read by the model does.
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     var redirectedSso = false
     var probedPortal = false
+    var triedSsoReentry = false
+    val allowedHosts = setOfNotNull(hostOfUrl(last.page), hostOfUrl(last.address))
+    abortVisit = { ended.complete(Visit.Nothing) }
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
       page.view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY))
       page.view.layout(0, 0, 1080, 2000)
       page.view.onResume()
-      page.listen(scripts.signIn()) { origin, message ->
+      page.listen(scripts.signIn(browser), browser = browser) { origin, message ->
+        if (browser) {
+          if (ended.isCompleted || page.failing) return@listen
+          if (!memory.keep || memory.last != last) {
+            ended.complete(Visit.Nothing)
+            return@listen
+          }
+          val action = pageSays(message)
+          signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
+          if (action == "form" || action == "qr") {
+            if (action == "form" && !signIn.stuck) return@listen
+            if (!triedSsoReentry && last.page.isNotBlank() && last.address.isNotBlank() && last.address != last.page) {
+              triedSsoReentry = true
+              page.go(last.address)
+              return@listen
+            }
+            ended.complete(Visit.SignIn)
+            return@listen
+          }
+          val host = hostOfUrl(origin) ?: return@listen
+          if (host != hostOfUrl(page.view.url.orEmpty())) return@listen
+          if (host !in allowedHosts) {
+            if ((action == "clear" || action == "portal") && !redirectedSso && last.address.isNotBlank()) {
+              redirectedSso = true
+              page.go(last.address)
+            }
+            return@listen
+          }
+          if (action == "clear" || action == "portal") {
+            importing.begin(TimetableImport.Asking.Nothing)
+            page.view.evaluateJavascript(targetPrefix + scripts.runnable(adapter), null)
+          } else {
+            importing.receive(message)
+          }
+          return@listen
+        }
         importing.receive(message)
         signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
         val currentAddress = page.address
@@ -294,9 +415,10 @@ class SchoolWatch(
         }
       }
       if (last.desktop) page.switchAgent()
-      page.go(last.address)
+      page.go(if (browser) last.page.ifBlank { last.address } else last.address)
       return withWatch(importing, ended)
     } finally {
+      abortVisit = null
       reading.cancel()
       onNotices(importing.notices)
       page.trust(false)
@@ -372,11 +494,12 @@ class SchoolWatchJob : JobService() {
     private const val REGULAR = 41_001
     private const val ONCE = 41_002
     private const val EVERY_MS = 30 * 60_000L
+    private const val FLEX_MS = 5 * 60_000L
 
     fun keep(context: Context) {
       val jobs = context.getSystemService(JobScheduler::class.java)
       if (jobs.getPendingJob(REGULAR) != null) return
-      jobs.schedule(job(context, REGULAR).setPeriodic(EVERY_MS).setPersisted(true).build())
+      jobs.schedule(job(context, REGULAR).setPeriodic(EVERY_MS, FLEX_MS).setPersisted(true).build())
     }
 
     fun now(context: Context) {

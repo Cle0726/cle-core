@@ -39,7 +39,7 @@ final class TimetableStore {
         self.shown = true
         if arguments.contains("--no-classes") { try? self.update { $0 = Timetable() } }
         if arguments.contains("--class-soon") {
-            let start = Moment(Date()) - -24
+            let start = Moment(Date()) - -34
             let soon = Course(id: "soon", name: "数据结构", teacher: "周敏", room: "教四-308", day: start.day.weekday, start: clock(start.minute), end: "23:59", mine: true)
             try? self.update { table in
                 table.semesterStart = Day(Date()).text
@@ -56,23 +56,28 @@ final class TimetableStore {
 @MainActor
 enum ClassReminders {
     static let prefix = "class-"
-    static let limit = 36
+    static let morningPrefix = "morning-"
+    static let limit = 24
+    static let morningLimit = 10
     private static var working: Task<Void, Never>?
 
     static func schedule(_ timetable: Timetable) {
         let before = self.working
         self.working = Task {
             await before?.value
-            await self.replace(with: timetable.reminders(after: Moment(Date()), limit: self.limit))
+            let now = Moment(Date())
+            await self.replace(
+                with: timetable.reminders(after: now, limit: self.limit),
+                mornings: timetable.morningClasses(after: now, limit: self.morningLimit))
         }
     }
 
     static func finished() async { await self.working?.value }
 
-    private static func replace(with next: [Reminder]) async {
+    private static func replace(with next: [Reminder], mornings: [MorningClass]) async {
         let center = UNUserNotificationCenter.current()
         let old = await withCheckedContinuation { reply in center.getPendingNotificationRequests { reply.resume(returning: $0.map(\.identifier)) } }
-        center.removePendingNotificationRequests(withIdentifiers: old.filter { $0.hasPrefix(self.prefix) })
+        center.removePendingNotificationRequests(withIdentifiers: old.filter { $0.hasPrefix(self.prefix) || $0.hasPrefix(self.morningPrefix) })
         for reminder in next {
             let lesson = reminder.lesson
             let content = UNMutableNotificationContent()
@@ -82,6 +87,15 @@ enum ClassReminders {
             content.threadIdentifier = "classes"
             content.interruptionLevel = .timeSensitive
             try? await center.add(UNNotificationRequest(identifier: self.prefix + lesson.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: self.date(reminder.at), repeats: false)))
+        }
+        for wake in mornings {
+            let content = UNMutableNotificationContent()
+            content.title = wake.title
+            content.body = wake.text
+            content.sound = .default
+            content.threadIdentifier = "classes"
+            content.interruptionLevel = .timeSensitive
+            try? await center.add(UNNotificationRequest(identifier: self.morningPrefix + wake.date, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: self.date(wake.at), repeats: false)))
         }
     }
 
@@ -105,7 +119,7 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
     }
 
-    private nonisolated static func isOurs(_ id: String) -> Bool { id.hasPrefix("class-") || id.hasPrefix("school-") }
+    private nonisolated static func isOurs(_ id: String) -> Bool { id.hasPrefix("class-") || id.hasPrefix("morning-") || id.hasPrefix("school-") }
 
     // The forms with a completion handler: UIKit wants the answer on the thread it asked on.
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {

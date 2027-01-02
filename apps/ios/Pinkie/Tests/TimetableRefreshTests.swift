@@ -76,6 +76,77 @@ struct TimetableRefreshTests {
 
     // MARK: Reading with the model
 
+    @Test func browserRefreshUsesStableRoutesOnly() {
+        let migrated = LastSchool(id: "LZZY", script: "PINKIE-zhengfang.js", address: "http://old.invalid", page: "http://old.invalid/login").forRefresh
+        #expect(migrated == LastSchool(id: "LZZY", script: "PINKIE-any.js", address: "https://zfjw.lzzy.net/sso/jziotlogin"))
+        #expect(LastSchool.route("https://teach.school.test/index.html?ticket=example#/kb") == "https://teach.school.test/index.html#/kb")
+        #expect(LastSchool.route("http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default&ticket=secret&_t=999") == "http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default")
+        #expect(LastSchool.route("https://school.test/sso/login?gnmkdm=N2151&ticket=secret") == "https://school.test/")
+        #expect(LastSchool.route("https://user:pass@school.test/").isEmpty)
+        #expect(LastSchool.route("https://cn.bing.com/search?q=school").isEmpty)
+    }
+
+    @Test func schoolVisitMarksStuckWhenCaptchaOrSmsSignalsFormAgain() throws {
+        var disk: Data?
+        let memory = SchoolMemory(read: { disk }, write: { disk = $0 })
+        memory["https://auth.school.test"] = SchoolSignIn(name: "20250001", secret: "secret", works: true)
+        let visit = SchoolVisit(memory)
+        let first = try #require(visit.receive("https://auth.school.test", #"{"action":"form","data":{}}"#))
+        #expect(first.hasSuffix(", true)"))
+        #expect(!visit.stuck)
+        let second = try #require(visit.receive("https://auth.school.test", #"{"action":"form","data":{}}"#))
+        #expect(second.hasSuffix(", false)"))
+        #expect(visit.stuck)
+    }
+
+    @Test func morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() throws {
+        let mon = try #require(self.two.morningClass(self.monday))
+        #expect(mon.at == Moment(self.monday, 7 * 60 + 15))
+        #expect(mon.title == "今日首课 · 08:00 · 教三-201")
+        #expect(mon.text.contains("高等数学"))
+        #expect(!mon.due(mon.at - 1, after: ""))
+        #expect(mon.due(mon.at, after: ""))
+        #expect(!mon.due(Moment(mon.at.day, mon.at.minute + 5), after: mon.date))
+        let thu = try #require(self.two.morningClass(self.monday + 3))
+        #expect(thu.at == Moment(self.monday + 3, 7 * 60 + 30))
+        #expect(self.two.morningClass(self.monday + 1) == nil)
+        var silent = self.two
+        silent.remindBefore = 0
+        #expect(silent.morningClass(self.monday) == nil)
+        let upcoming = self.two.morningClasses(after: Moment(self.monday, 7 * 60 + 16), limit: 2)
+        #expect(upcoming.first?.at == Moment(self.monday + 3, 7 * 60 + 30))
+        let weekOneOnly = self.table([self.course("高等数学", 1, 1, weeks: [1])])
+        #expect(weekOneOnly.weekAhead(self.monday) == nil)
+        #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 4, 18 * 60)) == Moment(self.monday + 6, 20 * 60))
+        #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 6, 20 * 60 + 1)) == Moment(self.monday + 13, 20 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 6 * 60 + 30)) == Moment(self.monday + 1, 7 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 7 * 60)) == Moment(self.monday + 1, 20 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 20 * 60)) == Moment(self.monday + 2, 7 * 60))
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 1, 10 * 60)) == 1)
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 3, 11 * 60 + 45)) == 2)
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 4, 9 * 60)) == 2)
+        #expect(weekOneOnly.weeklyRefreshTarget(at: Moment(self.monday + 7, 7 * 60)) == 2)
+    }
+
+    @Test func proposalCarriesReminderAndNextWeekBeforeSaving() async throws {
+        let store = self.store()
+        var proposed: Timetable?
+        let watch = TableWatch(skip: { _ in false }, failed: {}, proposed: { _, next in proposed = next })
+        let importing = TimetableImport(school: "测试大学", store: store, model: { _ in "{}" }, watch: watch)
+        importing.begin(.nothing)
+        self.send(importing, "read", ["text": "高数"])
+        await self.wait { !importing.reading }
+        self.send(importing, "check", [
+            "courses": #"[{"name":"高数","day":1,"startSection":1,"endSection":1,"weeks":[1,2]}]"#,
+            "slots": #"[{"number":1,"startTime":"08:00","endTime":"08:45"}]"#,
+            "semesterStart": "2027-03-01",
+        ])
+        let table = try #require(proposed)
+        #expect(store.timetable.courses.isEmpty)
+        #expect(table.reminders(after: Moment(self.monday, 420), limit: 1).first?.at == Moment(self.monday, 450))
+        #expect(table.weekAhead(self.monday + 5)?.week == "2027-03-08")
+    }
+
     private let found = #"[{"name":"大学英语","position":"外语楼302","day":2,"startSection":3,"endSection":4,"weeks":[1,2]}]"#
 
     private func store() -> TimetableStore { TimetableStore(file: .temporaryDirectory.appending(path: "\(UUID()).json")) { _ in } }
@@ -91,7 +162,7 @@ struct TimetableRefreshTests {
         #expect(done())
     }
 
-    @Test func theModelReadsAndNothingIsKeptWithoutAYes() async throws {
+    @Test func theModelReadsAndSavesValidatedCoursesWithoutPrompting() async throws {
         let store = self.store()
         var said: [String] = []
         let importing = TimetableImport(school: "测试大学", store: store, model: { "读了 \($0)" })
@@ -101,16 +172,17 @@ struct TimetableRefreshTests {
         #expect(importing.reading)
         await self.wait { !said.isEmpty }
         #expect(said[0].contains("读了 课表"))
-        // A page that skips the check keeps nothing.
+        // A page that skips check keeps nothing.
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.isEmpty)
-        self.send(importing, "check", ["title": "读到 1 节课", "text": "周二", "courses": self.found])
-        importing.dismiss(try #require(importing.question))
-        #expect(importing.trouble == "没有保存")
+        // Empty courses are rejected without saving.
+        self.send(importing, "check", ["title": "读到 0 节课", "text": "", "courses": "[]"])
+        #expect(importing.question == nil)
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.isEmpty)
+        // Valid courses save directly end-to-end without requiring a manual confirmation tap.
         self.send(importing, "check", ["title": "读到 1 节课", "text": "周二", "courses": self.found])
-        importing.confirm(try #require(importing.question))
+        #expect(importing.question == nil)
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.map(\.name) == ["大学英语"])
         #expect(importing.table != nil)
