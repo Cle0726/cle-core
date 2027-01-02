@@ -1,7 +1,7 @@
 {
   "id": "pinkie-phone-dsh",
   "name": "Pinkie Phone DSH",
-  "description": "Optional, single-session phone notice composer. No default model or tool access.",
+  "description": "Optional, single-session phone notice and page outline composer. No default model or tool access.",
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

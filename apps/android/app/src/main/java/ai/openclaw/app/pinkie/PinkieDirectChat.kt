@@ -160,15 +160,24 @@ class PinkieDirectChat(
 
   /** Explicit confirmation in the file sheet sends only the reviewed fields. */
   @Synchronized
+  internal fun sendOutline(excerpt: String): String? {
+    val prompt = FileReaderText.outline(excerpt) ?: return "这页文字无法整理，请换一页。"
+    return sendReviewedTask(ComputerTaskRequest("整理本页提纲", prompt))
+  }
+
+  @Synchronized
   internal fun sendNotice(
     title: String,
     time: String,
   ): String? {
     if (title.isBlank() || title.length > 80 || title.any { it.isISOControl() || it == '<' || it == '>' }) return "请使用简短的单行活动名称。"
     if (LocalNotice.review(Timetable(), time) == null) return "请核对开始时间。"
+    return sendReviewedTask(ComputerTaskRequest("整理活动文档", LocalNotice.brief(title, time)))
+  }
+
+  private fun sendReviewedTask(task: ComputerTaskRequest): String? {
     if (_state.value.sending) return "请等当前回复结束后再试。"
     computerState().blocked?.let { return it }
-    val task = ComputerTaskRequest("整理活动文档", LocalNotice.brief(title, time))
     return if (dispatchComputerTask?.invoke(task) == true) null else "未能提交，请检查电脑连接。"
   }
 
@@ -337,7 +346,7 @@ class PinkieDirectChat(
         .asReversed()
         .asSequence()
         .dropWhile { it.id != row.id }
-        .filterNot { it.failed || it.shared }
+        .filterNot { it.failed || it.shared || it.computerPaper() != null }
         .take(MAX_HISTORY_TURNS)
         .toList()
     return buildList {

@@ -12,6 +12,52 @@ struct FileReaderTextTests {
         #expect(FileReaderText.input("本页", question: String(repeating: "问", count: 201)) == nil)
     }
 
+    @MainActor @Test func outlineRequiresOneReviewedPageAndAnAvailableComputer() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file, transport: { _, _ in
+            Issue.record("A reviewed task must not run a second model on the phone")
+            return ""
+        })
+        chat.bind(username: "test")
+        var state = DirectComputer.offline
+        var requests: [ComputerTaskRequest] = []
+        chat.setComputerBridge(availability: { state }, onDispatch: { requests.append($0); return true })
+        let page = "读书会\n第\"一\"页 📖"
+        #expect(chat.sendOutline(page) == DirectComputer.offline.blocked)
+        state = .busy
+        #expect(chat.sendOutline(page) == DirectComputer.busy.blocked)
+        state = .ready
+        for bad in [" ", String(repeating: "文", count: 901), "不可见\u{202e}"] {
+            #expect(chat.sendOutline(bad) != nil)
+        }
+        #expect(chat.sendOutline(page) == nil)
+        #expect(requests.count == 1)
+        let request = try #require(requests.first)
+        #expect(request.title == "整理本页提纲")
+        let payload = try #require(request.prompt.split(separator: "\n").last)
+        let text = try JSONDecoder().decode(String.self, from: Data(payload.utf8))
+        #expect(text == page)
+
+        let doc = "读书会提纲\n一、朗读\n"
+        let receipt = "本页提纲 · TXT\n\n\(doc)\n— 全文结束 —"
+        chat.appendComputerResult(title: request.title, text: receipt, runKey: "task", result: .forReply(receipt))
+        let row = try #require(chat.messages.last)
+        #expect(row.computerPaper?.name == "本页提纲")
+        #expect(row.computerPaper?.content == doc)
+        var invalid = row
+        invalid.fromComputer = false
+        #expect(invalid.computerPaper == nil)
+        invalid = row
+        invalid.runKey = ""
+        #expect(invalid.computerPaper == nil)
+        invalid = row
+        invalid.text.removeLast()
+        #expect(invalid.computerPaper == nil)
+        invalid.text = row.text.replacingOccurrences(of: "整理本页提纲", with: "整理活动文档")
+        #expect(invalid.computerPaper == nil)
+    }
+
     @MainActor @Test func onlyOneReviewedPageLeavesTheReaderAndTheAnswerCannotDispatch() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

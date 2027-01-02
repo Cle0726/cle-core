@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Primary phone conversation: instant local chat & history, plus live computer-task progress,
 /// Work Plan Card, and approval cards whenever a task is dispatched to the connected computer.
@@ -376,6 +377,8 @@ struct DirectChatPane: View {
             MyWords(text: message.text)
                 .flightTarget(self.flights, row: message.id)
                 .bubbleRow(mine: true)
+        } else if let paper = message.computerPaper {
+            ComputerPaperRow(paper: paper)
         } else {
             Said(text: message.text, done: true)
         }
@@ -440,6 +443,66 @@ struct DirectChatPane: View {
             self.attachNote = nil
         } else {
             self.flights.cancel()
+        }
+    }
+}
+
+private struct PaperCopy: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+    let bytes: Data
+
+    init(_ paper: ComputerPaper) { self.bytes = Data(paper.content.utf8) }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.bytes = bytes
+    }
+    func fileWrapper(configuration _: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: self.bytes)
+    }
+}
+
+private struct ComputerPaperRow: View {
+    let paper: ComputerPaper
+    @State private var expanded = false
+    @State private var saving = false
+    @State private var note = ""
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(self.still ? nil : .easeOut(duration: 0.2)) { self.expanded.toggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(self.paper.name).font(.song(17, .semibold)).foregroundStyle(Glass.ink)
+                        Spacer()
+                        Text("TXT").font(.caption2)
+                        Image(systemName: self.expanded ? "chevron.up" : "chevron.down").font(.caption)
+                    }.frame(minHeight: 44)
+                    if !self.expanded {
+                        Text(verbatim: self.paper.content).font(.song(16, .regular)).lineLimit(2)
+                            .multilineTextAlignment(.leading).padding(.bottom, 8)
+                    }
+                }.foregroundStyle(Glass.inkSoft).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityHint(self.expanded ? "收起正文" : "展开正文")
+            if self.expanded {
+                Text(verbatim: self.paper.content.trimmingCharacters(in: .newlines))
+                    .font(.song(16, .regular)).lineSpacing(6).foregroundStyle(Glass.ink).textSelection(.enabled)
+                HStack {
+                    Text(self.note).font(.footnote).foregroundStyle(Glass.inkSoft)
+                    Spacer()
+                    Button("保存副本") { self.note = ""; self.saving = true }
+                        .buttonStyle(.plain).foregroundStyle(Glass.primary).frame(minHeight: 44)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).letterPaper()
+        .fileExporter(isPresented: self.$saving, document: PaperCopy(self.paper), contentType: .plainText, defaultFilename: self.paper.name + ".txt") { result in
+            switch result {
+            case .success: self.note = "已保存"
+            case .failure: self.note = "保存失败，请重试"
+            }
         }
     }
 }

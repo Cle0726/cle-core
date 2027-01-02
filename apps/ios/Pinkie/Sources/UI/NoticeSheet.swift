@@ -10,6 +10,7 @@ struct NoticeSheet: View {
     @State private var choosing = false
     @State private var reading = false
     @State private var source: String?
+    @State private var outline: String?
     @State private var pages: [String] = []
     @State private var needle = ""
     @State private var page = 0
@@ -30,8 +31,9 @@ struct NoticeSheet: View {
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var still
     @FocusState private var typing: Bool
-    private var readingPage: Bool { !self.pages.isEmpty && self.source == nil }
+    private var readingPage: Bool { !self.pages.isEmpty && self.source == nil && self.outline == nil }
     private var heading: String {
+        if self.outline != nil { return "整理提纲" }
         if self.preview { return "整理成通知" }
         if self.sent { return "已提交" }
         if self.saved { return "待办" }
@@ -45,7 +47,8 @@ struct NoticeSheet: View {
 
     private func back() {
         self.problem = nil
-        if self.preview { self.preview = false; self.expanded = false }
+        if self.outline != nil { self.outline = nil; self.expanded = false }
+        else if self.preview { self.preview = false; self.expanded = false }
         else if self.source != nil { self.source = nil }
         else if self.asking { self.asking = false }
         else if self.searching { self.searching = false; self.needle = ""; self.page = 0 }
@@ -80,7 +83,9 @@ struct NoticeSheet: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if self.source != nil {
+            if let outline = self.outline {
+                self.confirmOutline(outline)
+            } else if self.source != nil {
                 self.details
             } else if self.readingPage {
                 self.reader
@@ -149,6 +154,28 @@ struct NoticeSheet: View {
         self.problem = nil
     }
 
+    @ViewBuilder private func confirmOutline(_ text: String) -> some View {
+        self.article(text, index: 0)
+        if let prompt = FileReaderText.outline(text) {
+            DisclosureGroup("仅本页 · 电脑与在线模型", isExpanded: self.$expanded) {
+                Text(verbatim: prompt).font(.footnote).foregroundStyle(Glass.inkSoft)
+            }
+            .tint(Glass.accent)
+            Button {
+                guard !self.sent, self.owner == self.todos.generation else { return }
+                self.problem = self.direct.sendOutline(text)
+                if self.problem == nil {
+                    self.sent = true
+                    self.dismiss()
+                }
+            } label: {
+                Text("发送给电脑").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+            }.buttonStyle(MainPill())
+        } else {
+            Text("这页含有无法发送的字符。").foregroundStyle(Glass.inkSoft)
+        }
+    }
+
     @ViewBuilder private var reader: some View {
         let query = self.needle.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = self.pages.indices.filter { query.isEmpty || self.pages[$0].localizedCaseInsensitiveContains(query) }
@@ -179,13 +206,15 @@ struct NoticeSheet: View {
             if self.asking {
                 self.ask(excerpt)
             } else {
-                HStack(spacing: 12) {
-                    Button { self.reviewPage(excerpt) } label: {
-                        Text("核对日程").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-                    }.buttonStyle(QuietPill())
-                    Button { self.asking = true } label: {
-                        Text("问碧琪").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-                    }.buttonStyle(MainPill())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        self.pageActions(excerpt)
+                        self.questionButton
+                    }
+                    VStack(spacing: 8) {
+                        self.pageActions(excerpt)
+                        self.questionButton
+                    }
                 }
             }
         } else {
@@ -198,6 +227,27 @@ struct NoticeSheet: View {
         guard (0..<count).contains(next) else { return }
         self.problem = nil
         withAnimation(self.still ? nil : .easeOut(duration: 0.22)) { self.page = next }
+    }
+
+    private func pageActions(_ excerpt: String) -> some View {
+        HStack(spacing: 8) {
+            Button { self.reviewPage(excerpt) } label: {
+                Text("日程").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+            }.buttonStyle(QuietPill())
+            Button {
+                self.expanded = false
+                self.problem = nil
+                self.outline = excerpt
+            } label: {
+                Text("提纲").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+            }.buttonStyle(QuietPill()).disabled(excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var questionButton: some View {
+        Button { self.asking = true } label: {
+            Text("问碧琪").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+        }.buttonStyle(MainPill())
     }
 
     private func article(_ text: String, index: Int) -> some View {

@@ -2,12 +2,17 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.ComputerPaper
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieWorkPlan
+import ai.openclaw.app.pinkie.computerPaper
 import ai.openclaw.app.pinkie.timetable.Timetable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -46,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 internal data class DispatchedComputerTask(
@@ -321,7 +333,68 @@ private fun DirectMessageRow(
       }
     }
   } else {
-    ReplySlot(message.text, streaming = false)
+    val paper = remember(message) { message.computerPaper() }
+    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(paper)
+  }
+}
+
+@Composable
+private fun ComputerPaperRow(paper: ComputerPaper) {
+  val ink = LocalGlass.current
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var expanded by remember(paper) { mutableStateOf(false) }
+  var note by remember(paper) { mutableStateOf<String?>(null) }
+  var saving by remember(paper) { mutableStateOf(false) }
+  val save =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+      if (uri == null) return@rememberLauncherForActivityResult
+      saving = true
+      scope.launch {
+        try {
+          withContext(Dispatchers.IO) {
+            require(uri.scheme == "content")
+            val stream = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+            stream.use { it.write(paper.content.toByteArray(Charsets.UTF_8)) }
+          }
+          note = "已保存"
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Exception) {
+          note = "保存失败，请重试"
+        } finally {
+          saving = false
+        }
+      }
+    }
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .letterPaper()
+      .animateContentSize(Motion.travel())
+      .padding(horizontal = 16.dp, vertical = 8.dp),
+  ) {
+    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(paper.name, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink, modifier = Modifier.weight(1f))
+      Text("TXT", style = MaterialTheme.typography.labelSmall, color = ink.inkSoft)
+      Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, if (expanded) "收起正文" else "展开正文", tint = ink.inkSoft)
+    }
+    if (expanded) {
+      SelectionContainer { Text(paper.content.trimEnd(), fontFamily = songti, color = ink.ink) }
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(note.orEmpty(), style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+        TextButton(enabled = !saving, onClick = {
+          note = null
+          try {
+            save.launch(paper.name + ".txt")
+          } catch (_: android.content.ActivityNotFoundException) {
+            note = "无法选择位置"
+          }
+        }) { Text("保存副本", color = ink.primary) }
+      }
+    } else {
+      Text(paper.content.trimEnd(), modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(bottom = 8.dp), fontFamily = songti, color = ink.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
   }
 }
 

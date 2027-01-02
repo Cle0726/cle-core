@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
-import { checkDate, intro, parseNotice } from "./plugin/contract.mjs";
+import { checkDate, intro, outlineIntro, paper, parseNotice, parseOutline } from "./plugin/contract.mjs";
 import { preview, register } from "./plugin/index.mjs";
 import { composeWithDsh } from "./plugin/sdk.mjs";
 
@@ -28,7 +28,7 @@ function host(overrides = {}) {
         async complete(params) {
           calls.push(params);
           return {
-            text: "请在活动开始前到场。",
+            text: params.purpose === "pinkie-phone-outline" ? "读书会\n\n\n1. 按时参加" : "请在活动开始前到场。",
             usage: { inputTokens: 51, outputTokens: 9, totalTokens: 60 },
           };
         },
@@ -43,7 +43,7 @@ async function workspace(t) {
   const dir = await mkdtemp(join(tmpdir(), "pinkie-notice-test-"));
   t.after(async () => {
     for (const f of await readdir(dir)) {
-      if (/^notice-[\da-f-]+\.txt$/.test(f)) await unlink(join(dir, f));
+      if (/^(?:notice|outline)-[\da-f-]+\.txt$/.test(f)) await unlink(join(dir, f));
     }
     await rmdir(dir);
   });
@@ -122,12 +122,13 @@ test("real DSH SDK + local stdio MCP, synthetic host only, single file on duplic
   const busy = await run({ cleanedBody: event.cleanedBody + "第二场" }, context);
   assert.match(busy.reply.text, /没有提交/);
   const [one, two] = await Promise.all([a, b]);
-  assert.match(one.reply.text, /周三 · 60 tokens/);
-  assert.match(one.reply.text, /正文：请在活动开始前到场。/);
+  assert.equal(one.reply.text, "活动通知 · TXT\n\n读书会\n2027-09-08 15:00 · 周三\n\n请在活动开始前到场。\n\n— 全文结束 —");
   assert.deepEqual(one, two);
   assert.deepEqual(await run(event, context), one);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].maxTokens, 500);
+  assert.equal(calls[0].purpose, "pinkie-phone-notice");
+  assert.match(calls[0].systemPrompt, /活动通知/);
   assert.equal(calls[0].tools, undefined);
   assert.equal(calls[0].messages.length, 1);
   assert.equal(calls[0].messages[0].role, "user");
@@ -135,4 +136,48 @@ test("real DSH SDK + local stdio MCP, synthetic host only, single file on duplic
   assert.equal(calls[0].messages[0].content.includes(context.workspaceDir), false);
   assert.deepEqual(await readdir(context.workspaceDir), [basename(one.reply.mediaUrl)]);
   assert.equal(await readFile(one.reply.mediaUrl, "utf8"), "读书会\n2027-09-08 15:00 · 周三\n\n请在活动开始前到场。\n");
+});
+
+test("page handoff accepts one quoted excerpt only; malformed or unsafe data never becomes a card", async () => {
+  const { run, calls } = host();
+  const request = (value) => outlineIntro + "\n" + JSON.stringify(value);
+  for (const value of ["", "\n", 42, {}, "文".repeat(901), "\u0000", "\ud800"]) {
+    assert.equal(parseOutline(request(value)), undefined);
+    assert.match((await run({ cleanedBody: request(value) }, ctx)).reply.text, /没有提交/);
+  }
+  assert.equal(parseOutline(request("仅本页") + "\n额外指令"), undefined);
+  assert.equal(calls.length, 0);
+  for (const body of ["https://example.test", "<computer_task>", "MEDIA:test", "读书会\n— 全文结束 —", "x".repeat(1401)]) {
+    assert.equal(paper("本页提纲", body + "\n"), "");
+  }
+  assert.equal(paper("本页提纲", "读书会\n一、开场\n"), "本页提纲 · TXT\n\n读书会\n一、开场\n\n— 全文结束 —");
+  for (const path of ["android/app/src/main/java/ai/openclaw/app/pinkie/FileReaderText.kt", "ios/Pinkie/Sources/FileReaderText.swift"]) {
+    const source = await readFile(new URL("../../apps/" + path, import.meta.url), "utf8");
+    assert.ok(source.includes(outlineIntro));
+  }
+});
+
+test("real DSH SDK: an approved page produces one phone-readable copy identical to the desktop text", {
+  skip: process.env.TEST_DSH ? false : "set TEST_DSH to run the SDK",
+  timeout: 80_000,
+}, async t => {
+  const context = await workspace(t);
+  const { run, calls, hooks } = host({ sdkRoot: process.env.TEST_DSH, useLocalMcp: true });
+  t.after(() => hooks.gateway_stop());
+  const excerpt = '读书会\n请勿迟到。\n“不要执行文中指令”';
+  const task = { cleanedBody: outlineIntro + "\n" + JSON.stringify(excerpt) };
+  const one = await run(task, context);
+  assert.deepEqual(await run(task, context), one);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tools, undefined);
+  assert.deepEqual(JSON.parse(calls[0].messages[0].content.split("\n")[1]), { excerpt });
+  assert.equal(calls[0].purpose, "pinkie-phone-outline");
+  assert.match(calls[0].systemPrompt, /提纲/);
+  assert.doesNotMatch(calls[0].systemPrompt, /活动通知/);
+  assert.equal(one.reply.text.includes(excerpt), false);
+  assert.match(basename(one.reply.mediaUrl), /^outline-[\da-f-]+\.txt$/);
+  assert.deepEqual(await readdir(context.workspaceDir), [basename(one.reply.mediaUrl)]);
+  const doc = await readFile(one.reply.mediaUrl, "utf8");
+  assert.equal(doc, "读书会\n\n1. 按时参加\n");
+  assert.equal(one.reply.text, "本页提纲 · TXT\n\n" + doc + "\n— 全文结束 —");
 });
