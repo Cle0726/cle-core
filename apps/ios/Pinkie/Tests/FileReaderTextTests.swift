@@ -3,6 +3,17 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @MainActor @Test func calendarWorkerOnlyPreparesOneFutureEvent() throws {
+        let review = NoticeReview(due: 5000, check: "不进入日历的原文")
+        let worker = LocalAction()
+        let draft = try worker.calendar(title: " 分享会 ", review: review, now: 1)
+        #expect(draft.title == "分享会")
+        #expect(draft.begin.timeIntervalSince1970 == 5)
+        #expect(draft.end.timeIntervalSince(draft.begin) == 3600)
+        #expect(throws: PinkieProblem.self) { try worker.calendar(title: "重复", review: review, now: 1) }
+        #expect(throws: PinkieProblem.self) { try LocalAction().calendar(title: "过期", review: review, now: 5000) }
+    }
+
     @MainActor @Test func dshReopensOnlyTheOriginalReceiptWithoutResubmitting() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

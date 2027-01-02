@@ -8,6 +8,7 @@ struct NoticeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var owner: Int?
     @State private var choosing = false
+    @State private var calendar: CalendarDraft?
     @State private var reading = false
     @State private var paperID: String?
     @State private var allPapers = false
@@ -132,6 +133,14 @@ struct NoticeSheet: View {
         .presentationCornerRadius(Glass.Radius.paper)
         .presentationBackground { Glass.paper.overlay(alignment: .top) { AirmailEdge() } }
         .onAppear { if self.owner == nil { self.owner = self.todos.generation } }
+        .sheet(item: self.$calendar) { event in
+            PhoneEventEditor(draft: event) { saved in
+                self.calendar = nil
+                guard saved, self.owner == self.todos.generation else { return }
+                self.direct.reportLocal(id: event.id, title: "日历：" + event.title, answer: "已存入日历。")
+                self.dismiss()
+            }.ignoresSafeArea()
+        }
         .fileImporter(isPresented: self.$choosing, allowedContentTypes: self.fileTypes) { result in
             guard case .success(let url) = result else { return }
             self.reading = true
@@ -353,6 +362,15 @@ struct NoticeSheet: View {
                 self.schedule
             }
             if !self.sent {
+                Button("在日历中打开") {
+                    guard self.owner == self.todos.generation, let review else { return }
+                    do {
+                        self.calendar = try LocalAction().calendar(title: self.clean, review: review)
+                        self.problem = nil
+                    } catch {
+                        self.problem = (error as? PinkieProblem)?.text ?? "请核对活动时间。"
+                    }
+                }.disabled(!self.ready).tint(Glass.accent)
                 Button {
                     self.preview = true
                     self.problem = nil

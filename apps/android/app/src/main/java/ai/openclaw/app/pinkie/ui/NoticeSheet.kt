@@ -7,6 +7,8 @@ import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.recentPapers
 import ai.openclaw.app.pinkie.timetable.Timetable
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -73,6 +75,7 @@ internal fun NoticeSheet(
   onClose: () -> Unit,
 ) {
   val owner = remember { app.phoneData }
+  val calendar = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
   val state by app.directChat.state.collectAsState()
@@ -430,6 +433,26 @@ internal fun NoticeSheet(
             }
           }
           if (!sent) {
+            TextButton(onClick = {
+              if (owner !== app.phoneData || review == null) return@TextButton
+              try {
+                val action = LocalAction()
+                val event = action.calendar(clean, review)
+                val intent =
+                  Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, event.title)
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.begin)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end)
+                calendar.launch(intent)
+                // Calendar apps do not reliably report whether the user saved the event.
+                app.directChat.reportLocal(action.id, "日历：$clean", "已交给系统日历，请在日历中确认。")
+                problem = null
+              } catch (error: Exception) {
+                problem = (error as? PinkieException)?.message ?: "未找到可用的日历。"
+              }
+            }, modifier = wide, enabled = canUse) {
+              Text("在日历中打开")
+            }
             TextButton(onClick = {
               preview = true
               problem = null

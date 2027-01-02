@@ -20,6 +20,16 @@ class FileReaderTextTest {
   @get:Rule val folder = TemporaryFolder()
 
   @Test
+  fun calendarWorkerOnlyPreparesOneFutureEventWithNoSharedBody() {
+    val review = NoticeReview(5_000L, "不进入日历的原文")
+    val worker = LocalAction()
+    assertEquals(CalendarDraft("分享会", 5_000L, 3_605_000L), worker.calendar(" 分享会 ", review, 1L))
+    assertTrue(runCatching { worker.calendar("重复", review, 1L) }.isFailure)
+    assertTrue(runCatching { LocalAction().calendar("过期", review, 5_000L) }.isFailure)
+    assertTrue(runCatching { LocalAction().calendar("标题\n原文", review, 1L) }.isFailure)
+  }
+
+  @Test
   fun externalShareCanFinishDuringAConversationWithoutTakingOverItsReplyOrRetry() =
     runTest {
       val gate = CompletableDeferred<Unit>()

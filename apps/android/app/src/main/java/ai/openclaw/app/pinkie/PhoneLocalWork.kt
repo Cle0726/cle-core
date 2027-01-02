@@ -73,6 +73,12 @@ internal class PhoneLocalWork(
   }
 }
 
+internal data class CalendarDraft(
+  val title: String,
+  val begin: Long,
+  val end: Long,
+)
+
 /** Native effects are short, one-shot jobs. They never open a model session or retain text. */
 internal class LocalAction {
   val id = UUID.randomUUID().toString()
@@ -82,6 +88,18 @@ internal class LocalAction {
   private fun claim() {
     check(!used)
     used = true
+  }
+
+  fun calendar(
+    title: String,
+    review: NoticeReview,
+    now: Long = System.currentTimeMillis(),
+  ): CalendarDraft {
+    claim()
+    review.reminder(0, now)
+    val clean = title.trim()
+    if (clean.isEmpty() || clean.length > 80 || clean.any { it.isISOControl() }) throw PinkieException("请核对活动名称。")
+    return CalendarDraft(clean, review.due, Math.addExact(review.due, 3_600_000L))
   }
 
   fun saveNotice(
