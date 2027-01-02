@@ -206,14 +206,14 @@ struct DirectChatTests {
         #expect(parsed.prompt == "打开学习通查看未完成任务点")
 
         // Online prompt instructs <computer_task>; offline prompt tells user computer is disconnected.
-        #expect(buildDirectSystemPrompt(timetable: Timetable(), computerOnline: true).contains("<computer_task>"))
-        #expect(buildDirectSystemPrompt(timetable: Timetable(), computerOnline: false).contains("当前未连接"))
+        #expect(buildDirectSystemPrompt(timetable: Timetable(), computer: .ready).contains("<computer_task>"))
+        #expect(buildDirectSystemPrompt(timetable: Timetable(), computer: .offline).contains("当前未连接"))
 
         // Dispatch fires when computer is online and result appends idempotently.
         var dispatched: [ComputerTaskRequest] = []
         var online = true
         let chat = PinkieDirectChat(file: file, transport: { _, _ in rawReply })
-        chat.setComputerBridge(isOnline: { online }, onDispatch: { req in
+        chat.setComputerBridge(availability: { online ? .ready : .offline }, onDispatch: { req in
             dispatched.append(req)
             return online
         })
@@ -239,5 +239,93 @@ struct DirectChatTests {
         let migrated = PinkieDirectChat(file: file)
         migrated.bind(username: "alice")
         #expect(migrated.messages.map(\.text) == ["保留历史"])
+    }
+
+    @Test @MainActor func onlyCompletedComputerTasksAreReportedAsDone() {
+        let chat = PinkieDirectChat()
+        let cases: [(ComputerResult, String, String)] = [
+            (.stopped, "请求停止", "aborted"), (.offline, "电脑断开", "error"),
+            (.failed, "电脑未完成", "error"), (.done, "电脑完成", "final"),
+        ]
+        for (result, label, ending) in cases {
+            chat.appendComputerResult(title: "写报告", text: "回执", runKey: label, result: result)
+            #expect(chat.messages.last?.text == "【\(label) · 写报告】\n回执")
+            #expect(chat.lastEnding?.state == ending)
+        }
+    }
+
+    @MainActor @Test func phoneAnswersWhileComputerIsBusyWithoutReplacingItsTaskOrDraft() async throws {
+        let raw = #"已派出。<computer_task>{"title":"报告","prompt":"写报告"}</computer_task>"#
+        let chat = PinkieDirectChat(transport: { turns, _ in
+            if turns.last?.content == "PPT 怎么开场" {
+                #expect(turns.first?.content.contains("PPT 怎么开场") == true)
+                #expect(turns.first?.content.contains("<computer_task>") == false)
+                return "先问大家一个问题。"
+            }
+            return raw
+        })
+        var computer = DirectComputer.ready
+        var dispatched: [String] = []
+        chat.setComputerBridge(availability: { computer }, onDispatch: { task in
+            dispatched.append(task.title)
+            computer = .busy
+            return true
+        })
+        #expect(chat.send("写报告", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.send("PPT 怎么开场", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.last?.text == "先问大家一个问题。")
+        for state in [DirectComputer.busy, .draft] {
+            computer = state
+            #expect(chat.send("再写一篇", timetable: Timetable()))
+            await chat.waitForIdle()
+            #expect(chat.messages.last?.text == state.blocked)
+        }
+        #expect(dispatched == ["报告"])
+    }
+
+    @MainActor @Test func computerMustBeReadyAtBothEndsOfTheStream() async {
+        var computer = DirectComputer.ready
+        var calls = 0
+        let chat = PinkieDirectChat(transport: { _, _ in
+            #"<computer_task>{"title":"报告","prompt":"写报告"}</computer_task>"#
+        })
+        chat.setComputerBridge(availability: { computer }, onDispatch: { _ in
+            calls += 1
+            return true
+        })
+        // send captures availability now. Its main actor task cannot finish before the next await.
+        for _ in 0..<2 {
+            #expect(chat.send("写报告", timetable: Timetable()))
+            computer = computer == .ready ? .busy : .ready
+            await chat.waitForIdle()
+            #expect(chat.messages.last?.text == DirectComputer.busy.blocked)
+        }
+        #expect(calls == 0)
+    }
+
+    @Test @MainActor func computerReceiptDoesNotStealPhoneRetryOrInterruptRecovery() async {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file)
+        chat.bind(username: "a")
+        #expect(chat.send("几点下课？", timetable: Timetable()))
+        chat.appendComputerResult(title: "报告", text: "第一份", runKey: "1")
+        let restored = PinkieDirectChat(file: file)
+        restored.bind(username: "a")
+        #expect(restored.canRetry)
+        #expect(restored.messages.last?.text == "几点下课？")
+
+        // The default test transport fails. A second receipt must not hide the retry either.
+        await chat.waitForIdle()
+        #expect(chat.canRetry)
+        chat.appendComputerResult(title: "报告", text: "第二份", runKey: "2")
+        #expect(chat.canRetry)
+        #expect(chat.messages.filter { $0.fromComputer == true }.allSatisfy { $0.failed != true })
+        chat.setTransport { turns, _ in turns.last?.content == "几点下课？" ? "两点。" : "错位" }
+        #expect(chat.retry(timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.map(\.text) == ["【电脑完成 · 报告】\n第一份", "【电脑完成 · 报告】\n第二份", "几点下课？", "两点。"])
     }
 }

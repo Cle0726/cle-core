@@ -23,6 +23,22 @@ describe("resolveSessionDisplayName", () => {
     expect(resolveSessionDisplayName("weird-key")).toBe("weird-key");
   });
 
+  it("never leaks raw agent session keys as display names", () => {
+    expect(resolveSessionDisplayName("agent:learning:1798866105")).toBe("新会话");
+    expect(
+      resolveSessionDisplayName("agent:learning:1798866105", {
+        label: "agent:learning:1798866105",
+        displayName: "agent:learning:main",
+      }),
+    ).toBe("新会话");
+    expect(
+      resolveSessionDisplayName("agent:learning:1798866105", {
+        displayName: "agent:learning:1798866105",
+        derivedTitle: "英语 B 级复习",
+      }),
+    ).toBe("英语 B 级复习");
+  });
+
   it("prefers label, then displayName, ignoring values equal to the key", () => {
     expect(resolveSessionDisplayName("k", { label: " Mine ", displayName: "D" })).toBe("Mine");
     expect(resolveSessionDisplayName("k", { label: "k", displayName: "D" })).toBe("D");

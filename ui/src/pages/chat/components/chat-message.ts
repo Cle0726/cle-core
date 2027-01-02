@@ -47,6 +47,11 @@ import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import "../../../components/tooltip.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
 import { getSafeLocalStorage } from "../../../local-storage.ts";
+import {
+  askAnswerPlainCopyText,
+  parseAskAnswer,
+  type ParsedAskAnswer,
+} from "../ask-user-helpers.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import type { CheckpointButtonView } from "../checkpoint-native.ts";
 import { findDeepThinkTier } from "../deep-think-helpers.ts";
@@ -2621,9 +2626,17 @@ export function renderGroupedMessage(
 
   // Detect pure-JSON messages and render as collapsible block
   const jsonResult = markdown && !opts.isStreaming ? detectJson(markdown) : null;
+  const parsedAskAnswer =
+    sourceRole === "user" && markdown && !opts.isStreaming ? parseAskAnswer(markdown) : null;
   const parsedQuotedReply =
-    sourceRole === "user" && markdown && !opts.isStreaming ? parseUserQuotedReply(markdown) : null;
-  const userCopyText = parsedQuotedReply ? parsedQuotedReply.body : extractedText;
+    !parsedAskAnswer && sourceRole === "user" && markdown && !opts.isStreaming
+      ? parseUserQuotedReply(markdown)
+      : null;
+  const userCopyText = parsedAskAnswer
+    ? askAnswerPlainCopyText(parsedAskAnswer)
+    : parsedQuotedReply
+      ? parsedQuotedReply.body
+      : extractedText;
 
   const bubbleClasses = [
     "chat-bubble",
@@ -2843,15 +2856,17 @@ export function renderGroupedMessage(
                   </summary>
                   <pre class="chat-json-content"><code>${jsonResult.pretty}</code></pre>
                 </details>`
-              : parsedQuotedReply
-                ? renderUserQuotedReplyBubble(
-                    parsedQuotedReply,
-                    opts.isStreaming,
-                    markdownRenderOptions,
-                  )
-                : markdown
-                  ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
-                  : nothing}
+              : parsedAskAnswer
+                ? renderAskAnswerBubble(parsedAskAnswer)
+                : parsedQuotedReply
+                  ? renderUserQuotedReplyBubble(
+                      parsedQuotedReply,
+                      opts.isStreaming,
+                      markdownRenderOptions,
+                    )
+                  : markdown
+                    ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
+                    : nothing}
             ${hasToolCards
               ? renderInlineToolCards(toolCards, {
                   toolRowLive: opts.toolRowLive,
@@ -2985,6 +3000,37 @@ function renderUserQuotedReplyBubble(
     </div>
   `;
 }
+
+function renderAskAnswerBubble(parsed: ParsedAskAnswer) {
+  const kicker = parsed.metre ? "回复提问" : "回复碧琪的提问";
+  const dirSource = parsed.note || parsed.choices.join(" ");
+  return html`
+    <div class="chat-text chat-ask-reply" dir="${detectTextDirection(dirSource)}">
+      <div class="chat-ask-reply__kicker" title=${parsed.question || kicker}>
+        <svg class="chat-ask-reply__icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+        </svg>
+        <span>${kicker}</span>
+      </div>
+      ${parsed.choices.length
+        ? html`<div class="chat-ask-reply__choices" role="list" aria-label="已选回复选项">
+            ${parsed.choices.map(
+              (choice) => html`
+                <span class="chat-ask-reply__choice" role="listitem">
+                  <svg class="chat-ask-reply__check" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m3.5 8.5 3 3 6-6.5"></path>
+                  </svg>
+                  <span>${choice}</span>
+                </span>
+              `,
+            )}
+          </div>`
+        : nothing}
+      ${parsed.note ? html`<div class="chat-ask-reply__note">${parsed.note}</div>` : nothing}
+    </div>
+  `;
+}
+
 function renderMarkdownText(
   markdown: string,
   isStreaming: boolean,
