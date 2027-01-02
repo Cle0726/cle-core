@@ -570,15 +570,23 @@ export function localizeLitLabel(core: string, parent: ScopeElement): string | n
   return null;
 }
 
+const LEADING_RECOVERY_TIMESTAMP_RE =
+  /^(?:\[(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+)?\d{4}-\d{2}-\d{2}[^\]\n]*\]\s*)+/u;
+
+const INTERNAL_RECOVERY_PREFIX_RE =
+  /^(?:\[pinkie-(?:watchdog|tier-control|tier|integrity|marathon|session-wake|session-message)\]|(?:\[System\]\s*)?Your previous turn was interrupted by a gateway restart|【接着做】刚才电脑或碧琪重启了|【自动续接保护】|【压缩续工恢复】|【全局交付真实性门禁】|【档位控制器】|【计划续跑】|Pre-compaction memory flush\b|Before accepting the previous final answer, apply this revision request|Read HEARTBEAT\.md if it exists)/iu;
+
 /** True for internal system turns that the injection hides from chat. */
 export function isInternalRecoveryTurn(raw: string | null | undefined): boolean {
   const value = raw ?? "";
+  const trimmed = value.trim().replace(LEADING_RECOVERY_TIMESTAMP_RE, "").trimStart();
   return (
     value === WATCHDOG_SENTINEL ||
     value === RESTART_RECOVERY_NOTICE ||
     value === OVERSIZED_HISTORY_PLACEHOLDER ||
     value.startsWith(WATCHDOG_CONTROL_PREFIX) ||
     value.startsWith(TIER_CONTROL_PREFIX) ||
+    INTERNAL_RECOVERY_PREFIX_RE.test(trimmed) ||
     SESSION_FENCE_RECOVERY.test(value)
   );
 }
