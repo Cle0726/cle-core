@@ -5,6 +5,17 @@ import UIKit
 @testable import OpenClaw
 
 struct OpenClawTypographyTests {
+    @Test func `Pinkie reply rows use branded dynamic typography`() throws {
+        let chat = Self.iosRootURL().deletingLastPathComponent()
+            .appendingPathComponent("shared/OpenClawKit/Sources/OpenClawChatUI")
+        let prose = try String(contentsOf: chat.appendingPathComponent("PinkieProse.swift"), encoding: .utf8)
+        let entry = try String(contentsOf: chat.appendingPathComponent("PinkieMarkdown.swift"), encoding: .utf8)
+        #expect(entry.contains("font: OpenClawChatTypography.body"))
+        #expect(prose.contains("OpenClawChatTypography.display("))
+        #expect(prose.contains("OpenClawChatTypography.body"))
+        #expect(prose.contains(".font(OpenClawChatTypography.headline)"))
+    }
+
     @Test func `session controls use branded typography`() throws {
         let support = try String(
             contentsOf: Self.sourceURL("Design/CommandCenterSupport.swift"),

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CancellationException
@@ -334,7 +335,11 @@ private fun DirectMessageRow(
     }
   } else {
     val paper = remember(message) { message.computerPaper() }
-    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(PaperEntry(message.id, paper), onRevise)
+    if (paper == null) {
+      ReplySlot(message.text, streaming = false, fromComputer = message.fromComputer)
+    } else {
+      ComputerPaperRow(PaperEntry(message.id, paper), onRevise)
+    }
   }
 }
 
@@ -388,7 +393,7 @@ internal fun ComputerPaperRow(
       }
     }
     if (expanded) {
-      SelectionContainer { Text(paper.content.trimEnd(), fontFamily = songti, color = ink.ink) }
+      SelectionContainer { Text(paper.content.trimEnd(), fontFamily = songti, fontSize = 16.sp, lineHeight = 27.sp, color = ink.ink) }
       if (editing) {
         GlassField(change, {
           change = it

@@ -28,6 +28,7 @@ struct ChatMarkdownRenderer: View {
     let font: Font
     let textColor: Color
     var reveal: ChatMarkdownProseReveal?
+    private var paperAccent: Color?
 
     @ScaledMetric private var inlineMathFontSize: CGFloat
     @Environment(\.colorScheme) private var colorScheme
@@ -39,7 +40,8 @@ struct ChatMarkdownRenderer: View {
         font: Font,
         textColor: Color,
         inlineMathTypography: InlineMathTypography = .body,
-        isComplete: Bool = true)
+        isComplete: Bool = true,
+        paperAccent: Color? = nil)
     {
         self.init(
             snapshot: ChatMarkdownRenderSnapshot(text: text, isComplete: isComplete),
@@ -48,6 +50,7 @@ struct ChatMarkdownRenderer: View {
             font: font,
             textColor: textColor,
             inlineMathTypography: inlineMathTypography)
+        self.paperAccent = paperAccent
     }
 
     init(
@@ -71,7 +74,7 @@ struct ChatMarkdownRenderer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: self.paperAccent == nil ? 10 : 13) {
             ForEach(Array(self.snapshot.blocks.enumerated()), id: \.offset) { entry in
                 self.blockView(entry.element, index: entry.offset)
             }
@@ -86,13 +89,17 @@ struct ChatMarkdownRenderer: View {
     private func blockView(_ block: ChatMarkdownRenderedBlock, index: Int) -> some View {
         switch block {
         case let .prose(prose):
-            self.proseText(prose, index: index)
-                .font(self.font)
-                .foregroundStyle(self.textColor)
-                .tint(self.linkColor)
-                .textSelection(.enabled)
-                .lineSpacing(self.variant == .compact ? 2 : 4)
-                .modifier(ChatInlineMathAccessibilityModifier(label: prose.inlineAccessibilityText))
+            if let accent = self.paperAccent, prose.inlineContent == nil, self.reveal == nil {
+                PinkieProse(attributed: prose.attributed, ink: self.textColor, accent: accent)
+            } else {
+                self.proseText(prose, index: index)
+                    .font(self.font)
+                    .foregroundStyle(self.textColor)
+                    .tint(self.paperAccent ?? self.linkColor)
+                    .textSelection(.enabled)
+                    .lineSpacing(self.paperAccent == nil ? (self.variant == .compact ? 2 : 4) : 7)
+                    .modifier(ChatInlineMathAccessibilityModifier(label: prose.inlineAccessibilityText))
+            }
         case let .code(code):
             ChatCodeBlockView(block: code)
         case let .math(math):
@@ -268,7 +275,7 @@ struct ChatMarkdownProse {
     }
 
     /// A link into one of Pinkie's side chats carries a small bubble before its words.
-    private static func markingSideChats(_ attributed: AttributedString) -> SwiftUI.Text {
+    static func markingSideChats(_ attributed: AttributedString, accent: Color = OpenClawChatTheme.accent) -> SwiftUI.Text {
         let links = attributed.runs[\.link].filter { $0.0?.scheme == "pinkie" }
         guard !links.isEmpty else { return SwiftUI.Text(attributed) }
         var result = SwiftUI.Text("")
@@ -276,7 +283,7 @@ struct ChatMarkdownProse {
         for (_, range) in links {
             result = result + SwiftUI.Text(AttributedString(attributed[cursor..<range.lowerBound]))
             var glyph = SwiftUI.Text(Image(systemName: "bubble.left"))
-            glyph = glyph.foregroundColor(OpenClawChatTheme.accent).font(.footnote)
+            glyph = glyph.foregroundColor(accent).font(OpenClawChatTypography.footnote)
             result = result + glyph + SwiftUI.Text(" ") + SwiftUI.Text(AttributedString(attributed[range]))
             cursor = range.upperBound
         }

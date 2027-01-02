@@ -309,9 +309,10 @@ internal fun ReplySlot(
   active: Boolean = true,
   streaming: Boolean = true,
   flight: Flight? = null,
+  fromComputer: Boolean = false,
 ) {
   if (!ValueAnimator.areAnimatorsEnabled()) {
-    if (text.isNullOrBlank()) ReplyPaper { Working(label, active, bare = true) } else PinkieText(text, streaming)
+    if (text.isNullOrBlank()) ReplyPaper { Working(label, active, bare = true) } else PinkieText(text, streaming, fromComputer = fromComputer)
     return
   }
   val entrance = remember { Animatable(if (flight != null || text.isNullOrBlank()) 0f else 1f) }
@@ -339,7 +340,7 @@ internal fun ReplySlot(
         transitionSpec = { fadeIn(tween(150, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
         label = "reply",
       ) { shown ->
-        if (shown.isNullOrBlank()) Working(label, active, bare = true) else ReplyWords(shown, streaming)
+        if (shown.isNullOrBlank()) Working(label, active, bare = true) else ReplyWords(shown, streaming, fromComputer = fromComputer)
       }
     }
   }

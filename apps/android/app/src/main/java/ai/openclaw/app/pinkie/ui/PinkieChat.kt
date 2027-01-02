@@ -849,10 +849,11 @@ internal fun PinkieText(
   text: String,
   streaming: Boolean,
   pictures: List<String> = emptyList(),
+  fromComputer: Boolean = false,
 ) {
   // Code, tables and pictures keep their own sideways swipe: the pages must not turn under them.
   ReplyPaper(if (ownsHorizontal(text)) Modifier.keepHorizontal() else Modifier) {
-    ReplyWords(text, streaming, pictures)
+    ReplyWords(text, streaming, pictures, fromComputer)
   }
 }
 
@@ -861,6 +862,7 @@ internal fun ReplyWords(
   text: String,
   streaming: Boolean,
   pictures: List<String> = emptyList(),
+  fromComputer: Boolean = false,
 ) {
   val colors = LocalGlass.current
   val dark = isSystemInDarkTheme()
@@ -871,7 +873,13 @@ internal fun ReplyWords(
   ) {
     CompositionLocalProvider(LocalChatPaper provides ChatPaper(code, colors.ink, wine)) {
       // Links into side chats are settled here, where the words are drawn, so a list that arrives late still turns them on.
-      if (text.isNotEmpty()) RoomReply(text) { shown -> SelectionContainer { ChatMarkdown(shown, textColor = colors.ink, isStreaming = streaming) } }
+      val reading = remember(text, fromComputer, streaming) { replyReading(text, fromComputer, streaming) }
+      reading.caption?.let { Text(it, color = colors.inkSoft, style = MaterialTheme.typography.labelMedium) }
+      if (reading.markdown.isNotEmpty()) {
+        RoomReply(reading.markdown) { shown ->
+          SelectionContainer { ChatMarkdown(shown, textColor = colors.ink, isStreaming = streaming) }
+        }
+      }
       pictures.forEach { Picture(it) }
     }
   }
