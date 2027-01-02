@@ -48,15 +48,20 @@ internal data class ComputerPaper(
   val content: String,
 )
 
+/** Even a truncated or plain-text fallback reply can contain private material. */
+internal fun DirectChatMessage.documentName(): String? {
+  if (!fromComputer || role != "assistant") return null
+  return when (text.substringBefore('\n').removeSuffix("\r")) {
+    "【电脑回复 · 整理本页提纲】" -> "本页提纲"
+    "【电脑回复 · 整理活动文档】" -> "活动通知"
+    else -> null
+  }
+}
+
 internal fun DirectChatMessage.computerPaper(): ComputerPaper? {
-  if (!fromComputer || role != "assistant" || runKey.isNullOrBlank() || text.length > 1500) return null
+  if (runKey.isNullOrBlank() || text.length > 1500) return null
+  val name = documentName() ?: return null
   val normalized = text.replace("\r\n", "\n")
-  val name =
-    when (normalized.substringBefore('\n')) {
-      "【电脑回复 · 整理本页提纲】" -> "本页提纲"
-      "【电脑回复 · 整理活动文档】" -> "活动通知"
-      else -> return null
-    }
   val reply = normalized.substringAfter('\n', "")
   val prefix = "$name · TXT\n\n"
   val suffix = "\n— 全文结束 —"

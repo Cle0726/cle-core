@@ -228,7 +228,7 @@ final class PinkieDirectChat {
 
     private func start(_ text: String, timetable: Timetable, shared: Bool, fileInput: [DirectChatTurn]? = nil) -> Bool {
         let history = self.messages.reversed().lazy
-            .filter { $0.shared != true && $0.failed != true && $0.computerPaper == nil }
+            .filter { $0.shared != true && $0.failed != true && $0.documentName == nil }
             .prefix(Self.maxHistoryTurns).reversed()
         self.streamingText = nil
         self.sending = true

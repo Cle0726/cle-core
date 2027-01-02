@@ -49,17 +49,21 @@ struct ComputerPaper {
 }
 
 extension DirectChatMessage {
-    /// Never interpret a remote filename or path. Only offer the received text as a local copy.
-    var computerPaper: ComputerPaper? {
-        guard self.fromComputer == true, self.role == "assistant", let key = self.runKey,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, self.text.utf16.count <= 1500 else { return nil }
-        let text = self.text.replacingOccurrences(of: "\r\n", with: "\n")
-        let name: String
-        switch text.prefix(while: { $0 != "\n" }) {
-        case "【电脑回复 · 整理本页提纲】": name = "本页提纲"
-        case "【电脑回复 · 整理活动文档】": name = "活动通知"
+    /// Even a truncated or plain-text fallback reply can contain private material.
+    var documentName: String? {
+        guard self.fromComputer == true, self.role == "assistant" else { return nil }
+        switch self.text.prefix(while: { !$0.isNewline }) {
+        case "【电脑回复 · 整理本页提纲】": return "本页提纲"
+        case "【电脑回复 · 整理活动文档】": return "活动通知"
         default: return nil
         }
+    }
+
+    /// Never interpret a remote filename or path. Only offer the received text as a local copy.
+    var computerPaper: ComputerPaper? {
+        guard let name = self.documentName, let key = self.runKey,
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, self.text.utf16.count <= 1500 else { return nil }
+        let text = self.text.replacingOccurrences(of: "\r\n", with: "\n")
         let reply = text.drop(while: { $0 != "\n" }).dropFirst()
         let prefix = name + " · TXT\n\n", suffix = "\n— 全文结束 —"
         guard reply.hasPrefix(prefix), reply.hasSuffix(suffix) else { return nil }

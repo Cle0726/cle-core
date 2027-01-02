@@ -28,6 +28,37 @@ class FileReaderTextTest {
   }
 
   @Test
+  fun incompleteDocumentStaysVisibleButOutOfTheNextChatRequest() =
+    runTest {
+      val chat =
+        PinkieDirectChat(
+          file = File(folder.root, "partial.json"),
+          stream = { turns, _ ->
+            assertTrue(turns.any { it.content.contains("其他电脑答复") })
+            assertFalse(turns.any { it.content.contains("残稿7824") })
+            "收到"
+          },
+          scope = this,
+        )
+      chat.bind("test")
+      chat.appendComputerResult("问候", "其他电脑答复", "greeting", ComputerResult.REPLIED)
+      chat.appendComputerResult("整理本页提纲", "本页提纲 · TXT\n\n残稿7824", "doc", ComputerResult.REPLIED)
+      val last =
+        chat.state.value.messages
+          .last()
+      assertNull(last.computerPaper())
+      assertTrue(last.text.contains("残稿7824"))
+      assertTrue(chat.send("下一轮", Timetable()))
+      advanceUntilIdle()
+      assertEquals(
+        "收到",
+        chat.state.value.messages
+          .last()
+          .text,
+      )
+    }
+
+  @Test
   fun outlineRequiresOneReviewedPageAndAnAvailableComputer() =
     runTest {
       val calls = mutableListOf<List<DirectChatTurn>>()

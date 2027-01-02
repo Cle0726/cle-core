@@ -12,6 +12,25 @@ struct FileReaderTextTests {
         #expect(FileReaderText.input("本页", question: String(repeating: "问", count: 201)) == nil)
     }
 
+    @MainActor @Test func incompleteDocumentStaysVisibleButOutOfTheNextChatRequest() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file, transport: { turns, _ in
+            #expect(turns.contains { $0.content.contains("其他电脑答复") })
+            #expect(!turns.contains { $0.content.contains("残稿7824") })
+            return "收到"
+        })
+        chat.bind(username: "test")
+        chat.appendComputerResult(title: "问候", text: "其他电脑答复", runKey: "greeting", result: .replied)
+        chat.appendComputerResult(title: "整理本页提纲", text: "本页提纲 · TXT\n\n残稿7824", runKey: "doc", result: .replied)
+        let row = try #require(chat.messages.last)
+        #expect(row.computerPaper == nil)
+        #expect(row.text.contains("残稿7824"))
+        #expect(chat.send("下一轮", timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.last?.text == "收到")
+    }
+
     @MainActor @Test func outlineRequiresOneReviewedPageAndAnAvailableComputer() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

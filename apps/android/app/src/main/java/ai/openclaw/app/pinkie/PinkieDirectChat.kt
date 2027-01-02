@@ -346,7 +346,7 @@ class PinkieDirectChat(
         .asReversed()
         .asSequence()
         .dropWhile { it.id != row.id }
-        .filterNot { it.failed || it.shared || it.computerPaper() != null }
+        .filterNot { it.failed || it.shared || it.documentName() != null }
         .take(MAX_HISTORY_TURNS)
         .toList()
     return buildList {
