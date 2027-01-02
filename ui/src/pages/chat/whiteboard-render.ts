@@ -178,6 +178,7 @@ export interface WhiteboardDomHandlers {
   onZoom: (direction: "in" | "out" | "reset") => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onFormatText?: (all?: boolean) => void;
   onArrange: (mode: string) => void;
   onDetach?: () => void;
   onImportMd?: () => void;
@@ -210,6 +211,7 @@ export interface WhiteboardDomRefs {
   redoBtn: HTMLButtonElement;
   delBtn: HTMLButtonElement;
   copyBtn: HTMLButtonElement;
+  formatBtn: HTMLButtonElement;
   arrange: HTMLSelectElement;
   context: HTMLElement;
   detachBtn: HTMLButtonElement;
@@ -520,6 +522,15 @@ export function createWhiteboardDom(
     handlers.onDuplicate,
   );
   decorateWhiteboardButton(copyBtn, "copy");
+  const formatBtn = button(
+    doc,
+    "pk-whiteboard__btn pk-whiteboard__format",
+    "排版整理",
+    "自动分段、提炼标题与重点高亮，并调整卡片尺寸（⌘⇧F / Ctrl+Shift+F）",
+    () => handlers.onFormatText?.(false),
+  );
+  setAttrs(formatBtn, { "data-action": "format-text" });
+  decorateWhiteboardButton(formatBtn, "format", true);
   const context = htmlEl(doc, "div", "pk-whiteboard__context");
   const arrange = htmlEl(doc, "select", "pk-whiteboard__arrange");
   arrange.setAttribute("aria-label", "排列选中元素");
@@ -541,7 +552,7 @@ export function createWhiteboardDom(
     arrange.selectedIndex = 0;
     dialog.focus({ preventScroll: true });
   });
-  context.append(colorsBox, inkWidthBox, arrange, copyBtn, delBtn);
+  context.append(colorsBox, inkWidthBox, formatBtn, arrange, copyBtn, delBtn);
   const zoomLabel = button(doc, "pk-whiteboard__btn pk-whiteboard__zoom", "100%", "回到 100%", () =>
     handlers.onZoom("reset"),
   );
@@ -618,8 +629,16 @@ export function createWhiteboardDom(
   decorateWhiteboardButton(archiveBtn, "archive", true);
   decorateWhiteboardButton(detachBtn, "detach", true);
   decorateWhiteboardButton(closeBtn, "close");
+  const formatAllBtn = button(
+    doc,
+    "pk-whiteboard__btn",
+    "整理全部便签排版",
+    "一键整理白板上所有便签的标题、分段、重点高亮与尺寸",
+    () => handlers.onFormatText?.(true),
+  );
+  setAttrs(formatAllBtn, { "data-action": "format-all" });
   const files = htmlEl(doc, "div", "pk-whiteboard__files");
-  files.append(importMdBtn, importMdInput, exportBtn);
+  files.append(formatAllBtn, importMdBtn, importMdInput, exportBtn);
   actionsBox.append(
     searchBtn,
     findBox,
@@ -680,6 +699,7 @@ export function createWhiteboardDom(
     redoBtn,
     delBtn,
     copyBtn,
+    formatBtn,
     arrange,
     context,
     detachBtn,

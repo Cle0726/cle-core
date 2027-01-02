@@ -244,8 +244,13 @@ export function layoutWhiteboardMarkdown(
     const baseX = opts.x + PAD_X + cfg.indentX;
 
     // Flatten into atomic visual chunks (characters/words) while keeping span style & match flag.
-    let lineSegs: Array<{ text: string; x: number; w: number; style: MdSpanStyle; match: boolean }> =
-      [];
+    let lineSegs: Array<{
+      text: string;
+      x: number;
+      w: number;
+      style: MdSpanStyle;
+      match: boolean;
+    }> = [];
     let lineW = 0;
     let firstLine = true;
 
@@ -333,42 +338,45 @@ export function layoutWhiteboardMarkdown(
       break;
     }
     if (block.kind === "blank") {
-      cursorY += 7;
+      cursorY += 8;
       continue;
     }
     if (block.kind === "hr") {
-      if (cursorY + 12 > maxY) {
+      if (cursorY + 14 > maxY) {
         truncated = true;
         break;
       }
       out.push({
         kind: "hr",
         x: opts.x + PAD_X,
-        y: cursorY + 6,
+        y: cursorY + 7,
         w: contentWidth,
         h: 1,
       });
-      cursorY += 13;
+      cursorY += 15;
       continue;
     }
     if (block.kind === "heading") {
       if (out.length > 0) {
-        cursorY += 4;
+        cursorY += 6;
       }
       const fontSize = block.level === 1 ? 18 : block.level === 2 ? 16 : 14.5;
       const lineHeight = block.level === 1 ? 26 : block.level === 2 ? 23 : 21;
       if (!pushWrappedSpans(block.spans, { indentX: 0, fontSize, lineHeight, bold: true })) {
         break;
       }
-      cursorY += 3;
+      cursorY += 5;
       continue;
     }
     if (block.kind === "quote") {
+      if (out.length > 0) {
+        cursorY += 5;
+      }
       const startY = cursorY;
       const ok = pushWrappedSpans(block.spans, {
         indentX: 12,
         fontSize: 13,
-        lineHeight: 19,
+        lineHeight: 20,
         muted: true,
       });
       if (cursorY > startY) {
@@ -383,6 +391,7 @@ export function layoutWhiteboardMarkdown(
       if (!ok) {
         break;
       }
+      cursorY += 3;
       continue;
     }
     if (block.kind === "list") {
@@ -391,12 +400,13 @@ export function layoutWhiteboardMarkdown(
         !pushWrappedSpans(block.spans, {
           indentX,
           fontSize: 13.5,
-          lineHeight: 20,
+          lineHeight: 21,
           prefix: block.marker,
         })
       ) {
         break;
       }
+      cursorY += 3;
       continue;
     }
     if (block.kind === "code") {
@@ -486,4 +496,190 @@ export function prepareMarkdownImportNotes(
     chunks.push(buf.trim());
   }
   return chunks.filter(Boolean);
+}
+
+const STRUCTURED_MD_RE =
+  /(?:^|\n)(?:#{1,4}\s+\S|>\s*\S|\s*(?:[-*+]|\d+\.)\s+\S|\s*---+\s*(?:\n|$)|```)/;
+const TAKEAWAY_RE =
+  /[，,；;。]\s*((?:也就是|即|换句话说|相当于|核心是|本质是|关键是|总结[:：]?|结论[:：]?).+)$/;
+const METRIC_RE =
+  /(?<![=*`A-Za-z0-9])([±~]?\d+(?:\.\d+)?(?:\s?(?:毫米|厘米|米|微米|纳米|mm|cm|um|μm|nm|kg|g|ms|s|秒|分钟|小时|天|元|万|亿|%|FPS|fps|Hz|kHz|MHz|GHz|V|mV|A|mA|W|Ω|°C|℃|px|pt|KB|MB|GB|TB|倍|项|个|步|处|张|条|层|针|孔)))(?![=*`A-Za-z0-9])/g;
+const QUOTED_KEY_RE = /(?<!\*\*)([“"「『][^”"」』\n]{1,18}[”"」』])(?!\*\*)/g;
+
+function trimSentenceEnd(s: string): string {
+  return s
+    .trim()
+    .replace(/[。；;，,]+$/, "")
+    .trim();
+}
+
+function emphasizeKeyPhrases(raw: string): string {
+  if (!raw || /(?:\*\*|==|`)/.test(raw)) {
+    return raw;
+  }
+  let out = raw.replace(METRIC_RE, "==$1==");
+  out = out.replace(QUOTED_KEY_RE, (match) => {
+    if (match.includes("==")) {
+      return match;
+    }
+    return `**${match}**`;
+  });
+  return out;
+}
+
+function splitLongClauses(text: string): string[] {
+  const major = text
+    .split(/(?:[；;。！？!?]+|\s{2,})/)
+    .map((part) => trimSentenceEnd(part))
+    .filter(Boolean);
+  const out: string[] = [];
+  for (const part of major) {
+    if (part.length <= 26 || !/[，,]/.test(part)) {
+      out.push(part);
+      continue;
+    }
+    const sub = part
+      .split(/[，,]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (sub.length <= 1) {
+      out.push(part);
+      continue;
+    }
+    // Merge very short lead fragments (<= 5 chars) into the next clause to avoid tiny orphan bullets.
+    const merged: string[] = [];
+    for (const seg of sub) {
+      if (merged.length > 0 && merged[merged.length - 1].length <= 5) {
+        merged[merged.length - 1] = `${merged[merged.length - 1]}，${seg}`;
+      } else {
+        merged.push(seg);
+      }
+    }
+    if (merged.length > 1 && merged[merged.length - 1].length <= 5) {
+      const tail = merged.pop()!;
+      merged[merged.length - 1] = `${merged[merged.length - 1]}，${tail}`;
+    }
+    out.push(...merged);
+  }
+  return out;
+}
+
+function formatEnumClause(clause: string): string {
+  const enumParts = clause
+    .split("、")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (enumParts.length >= 3 && enumParts.every((p) => p.length <= 14)) {
+    return enumParts.map(emphasizeKeyPhrases).join(" · ");
+  }
+  return emphasizeKeyPhrases(clause);
+}
+
+function formatSectionBlock(line: string, headingPrefix: "##" | "###"): string {
+  const trimmed = line.trim();
+  if (!trimmed) {
+    return "";
+  }
+  let heading = "";
+  let body = trimmed;
+
+  // Pattern 1: "Label：Subhead——Body" (e.g. "前站：上板前的动作——建档扫码…")
+  const colonDash = /^([^：:—–\-\n]{1,16})[：:]\s*([^—–\n]{2,24}?)\s*(?:——|—|--)\s*(.+)$/.exec(
+    trimmed,
+  );
+  if (colonDash) {
+    heading = `${colonDash[1].trim()} · ${colonDash[2].trim()}`;
+    body = colonDash[3].trim();
+  } else {
+    // Pattern 2: "Title——Body" (e.g. "绿「XY 01 · 端面相机」——固定镜头加环灯…")
+    const dash = /^([^—–\n]{2,36}?)\s*(?:——|—|--)\s*(.+)$/.exec(trimmed);
+    if (dash) {
+      heading = dash[1].trim();
+      body = dash[2].trim();
+    } else {
+      // Pattern 3: "Label：Body" (short label before colon)
+      const colon = /^([^：:\n]{1,18})[：:]\s*(.{6,})$/.exec(trimmed);
+      if (colon) {
+        heading = colon[1].trim();
+        body = colon[2].trim();
+      }
+    }
+  }
+
+  let takeaway = "";
+  const takeawayMatch = TAKEAWAY_RE.exec(body);
+  if (takeawayMatch && takeawayMatch.index >= 4) {
+    takeaway = trimSentenceEnd(takeawayMatch[1]);
+    body = body.slice(0, takeawayMatch.index).trim();
+  }
+
+  const clauses = splitLongClauses(body);
+  const lines: string[] = [];
+  if (heading) {
+    lines.push(`${headingPrefix} ${heading}`);
+  }
+  if (clauses.length >= 2 || (heading && clauses.length === 1)) {
+    for (const clause of clauses) {
+      lines.push(`- ${formatEnumClause(clause)}`);
+    }
+  } else if (clauses.length === 1) {
+    lines.push(formatEnumClause(clauses[0]));
+  }
+  if (takeaway) {
+    lines.push(`> ${emphasizeKeyPhrases(takeaway)}`);
+  }
+  return lines.join("\n");
+}
+
+/** Locally reorganize flat prose inside a whiteboard sticky note into structured
+ *  Markdown (headings, bullets, dividers, metric/concept highlights, callout quotes).
+ *  Zero network/LLM overhead; idempotent on already-structured Markdown. */
+export function formatWhiteboardNoteText(raw: string): string {
+  const normalized = String(raw ?? "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!normalized) {
+    return "";
+  }
+  if (STRUCTURED_MD_RE.test(normalized)) {
+    // Preserve user's existing Markdown structure; only tidy spacing and bullet markers.
+    const cleaned = normalized
+      .split("\n")
+      .map((line) => line.replace(/^\s*[•·]\s+/, "- ").trimEnd())
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/([^\n])\n(#{1,4}\s+)/g, "$1\n\n$2")
+      .replace(/([^\n])\n(---+)\n([^\n])/g, "$1\n\n$2\n\n$3");
+    return cleaned.trim();
+  }
+
+  const nonEmptyLines = normalized
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (nonEmptyLines.length === 1) {
+    return formatSectionBlock(nonEmptyLines[0], "##");
+  }
+
+  const structuredLines = nonEmptyLines.filter((l) => /^[^：:—–\n]{1,36}(?:[：:]|——|—|--)/.test(l));
+  if (structuredLines.length >= 2 && structuredLines.length === nonEmptyLines.length) {
+    return nonEmptyLines.map((l) => formatSectionBlock(l, "###")).join("\n\n---\n\n");
+  }
+
+  // First line acts as title when short & distinct, followed by structured bullet body.
+  const first = nonEmptyLines[0];
+  const rest = nonEmptyLines.slice(1);
+  if (first.length <= 28 && !/[。！？!?；;，,]/.test(first)) {
+    const out: string[] = [`## ${first}`];
+    for (const line of rest) {
+      const clauses = splitLongClauses(line);
+      for (const clause of clauses) {
+        out.push(`- ${formatEnumClause(clause)}`);
+      }
+    }
+    return out.join("\n");
+  }
+
+  return nonEmptyLines.map((l) => formatSectionBlock(l, "###")).join("\n\n");
 }

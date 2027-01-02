@@ -32,6 +32,7 @@ import {
   type WhiteboardWindowBounds,
 } from "./chat-whiteboard.ts";
 import {
+  formatWhiteboardNoteText,
   layoutWhiteboardMarkdown,
   prepareMarkdownImportNotes,
   type MdMatchPoint,
@@ -225,6 +226,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       zoomCentre(direction === "reset" ? 1 / view.z : direction === "in" ? 1.25 : 1 / 1.25),
     onDelete: deleteSelection,
     onDuplicate: () => duplicateSelection(),
+    onFormatText: (all) => formatNotes(Boolean(all)),
     onArrange: (mode) => {
       const before = selectedItems().filter((it) => it.kind !== "link");
       if (before.length > 1) {
@@ -624,6 +626,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       selection.some((it) => it.kind === "ink" || it.kind === "note")
     );
     refs.context.hidden = !hasSelection && refs.colorsBox.hidden;
+    refs.formatBtn.hidden = !selection.some((it) => it.kind === "note");
     refs.arrange.hidden = selection.length < 2;
     refs.copyBtn.hidden = !hasSelection || item?.kind === "link";
     refs.delBtn.hidden = !hasSelection;
@@ -2378,6 +2381,11 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       setTool("select");
       return;
     }
+    if (mod && ev.shiftKey && lower === "f") {
+      ev.preventDefault();
+      formatNotes(!selectedItems().some((it) => it.kind === "note"));
+      return;
+    }
     if (mod && lower === "d" && selected.size) {
       ev.preventDefault();
       duplicateSelection();
@@ -2450,6 +2458,77 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       setTool(tool);
     }
   }
+  function formatNotes(all: boolean): void {
+    commitEdit();
+    const candidates = (all ? [...items.values()] : selectedItems()).filter(
+      (it): it is Extract<WhiteboardItem, { kind: "note" }> =>
+        it.kind === "note" && Boolean(it.text.trim()),
+    );
+    if (!candidates.length) {
+      say(all ? "白板上还没有可排版的便签文字" : "先选中一张带文字的便签再点排版整理");
+      return;
+    }
+    const measure = styledMeasurer(doc);
+    const ordered = [...candidates].sort((a, b) => a.y - b.y || a.x - b.x);
+    const nextList = ordered.map((note) => {
+      const nextText = formatWhiteboardNoteText(note.text);
+      let nextW = Math.round(note.w);
+      if (nextW > 480) {
+        nextW = nextText.length > 140 ? 440 : 400;
+      } else if (nextW < 340 && nextText.length > 44) {
+        nextW = 380;
+      } else {
+        nextW = Math.max(300, Math.min(460, nextW));
+      }
+      const layout = layoutWhiteboardMarkdown(nextText, {
+        x: 0,
+        y: 0,
+        w: nextW,
+        h: 4000,
+        measure,
+        unbounded: true,
+      });
+      const nextH = Math.max(96, Math.min(3600, Math.ceil(layout.totalHeight + 12)));
+      return {
+        ...note,
+        text: nextText,
+        w: nextW,
+        h: nextH,
+      };
+    });
+    // Gently push vertically stacked notes apart when formatting increases card height.
+    for (let i = 1; i < nextList.length; i++) {
+      const cur = nextList[i];
+      let minY = cur.y;
+      for (let j = 0; j < i; j++) {
+        const prev = nextList[j];
+        const horizOverlap = Math.min(prev.x + prev.w, cur.x + cur.w) > Math.max(prev.x, cur.x) + 8;
+        if (horizOverlap && prev.y + prev.h + 18 > minY) {
+          minY = prev.y + prev.h + 18;
+        }
+      }
+      if (minY !== cur.y) {
+        nextList[i] = { ...cur, y: Math.round(minY) };
+      }
+    }
+    const changedBefore: WhiteboardItem[] = [];
+    const changedAfter: WhiteboardItem[] = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const b = ordered[i];
+      const a = nextList[i];
+      if (b.text !== a.text || b.w !== a.w || b.h !== a.h || b.y !== a.y) {
+        changedBefore.push(b);
+        changedAfter.push(a);
+      }
+    }
+    if (!changedAfter.length) {
+      say("排版已经很规整了");
+      return;
+    }
+    change(changedBefore, changedAfter);
+    say(`已整理 ${changedAfter.length} 张便签排版（⌘Z 可撤销）`);
+  }
+
   function keyup(ev: KeyboardEvent): void {
     if (ev.code === "Space" && spacePanning) {
       spacePanning = false;

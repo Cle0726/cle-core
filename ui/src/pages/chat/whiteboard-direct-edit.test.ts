@@ -246,3 +246,60 @@ it("waits for Chinese search composition and keeps non-matching cards intact", a
   expect(dialog.querySelector(".pk-whiteboard__find-count")?.textContent).toBe("1 处");
   expect(node("note02")).toBe(other);
 });
+
+it("formats flat cramped notes into structured Markdown, prevents overlaps, and supports single-step undo", async () => {
+  const wide1 = {
+    ...note("wide01", 10),
+    y: 10,
+    w: 960,
+    h: 56,
+    text: "绿「XY 01 · 端面相机」——固定镜头加环灯，从接插件的插合面正面拍一张高清照片，按壳体特征对齐图纸，找出每个针尖的平面位置",
+  };
+  const wide2 = {
+    ...note("wide02", 10),
+    y: 80,
+    w: 960,
+    h: 56,
+    text: "蓝「3D/Z · 面阵测高」——静态面阵 3D 测头，测针尖相对高度 Z，也就是针有没有退进去、低了 0.60 毫米这种深度问题。",
+  };
+  const wide3 = {
+    ...note("wide03", 10),
+    y: 150,
+    w: 780,
+    h: 72,
+    text: "前站：上板前的动作——建档扫码、按图板捆扎、卡扣纠偏、拍照测卡扣，也就是“采集”那一层。\n后站：上原台后的动作——插接、导通检测、端子诊断、返修登记、修后复查，也就是“读数和判定”那一层。",
+  };
+  const { dialog, press, writes, node } = await fixture([wide1, wide2, wide3]);
+  press("a", true);
+  const formatBtn = dialog.querySelector<HTMLButtonElement>(".pk-whiteboard__format")!;
+  expect(formatBtn.hidden).toBe(false);
+  formatBtn.click();
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const formatted = writes[0].map((op) => {
+    if (op.op !== "put" || op.item.kind !== "note") {
+      throw new Error("Expected formatted note put op");
+    }
+    return op.item;
+  });
+  expect(formatted).toHaveLength(3);
+  // Card 1: title heading + bullet points + tightened readable width
+  expect(formatted[0].text).toContain("## 绿「XY 01 · 端面相机」");
+  expect(formatted[0].text).toContain("- 固定镜头加环灯");
+  expect(formatted[0].w).toBeLessThanOrEqual(460);
+  // Card 2: highlighted metric & takeaway callout quote
+  expect(formatted[1].text).toContain("## 蓝「3D/Z · 面阵测高」");
+  expect(formatted[1].text).toContain("==0.60 毫米==");
+  expect(formatted[1].text).toContain("> 也就是");
+  // Card 3: dual-section divider + bold quoted concepts
+  expect(formatted[2].text).toContain("### 前站 · 上板前的动作");
+  expect(formatted[2].text).toContain("---");
+  expect(formatted[2].text).toContain("### 后站 · 上原台后的动作");
+  expect(formatted[2].text).toContain("**“采集”**");
+  // Vertically stacked cards no longer overlap after growing taller
+  expect(formatted[1].y).toBeGreaterThanOrEqual(formatted[0].y + formatted[0].h + 18);
+  expect(formatted[2].y).toBeGreaterThanOrEqual(formatted[1].y + formatted[1].h + 18);
+  // Single-step undo restores original width and text
+  press("z", true);
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  expect(Number(node("wide01").querySelector("rect")?.getAttribute("width"))).toBe(960);
+});
