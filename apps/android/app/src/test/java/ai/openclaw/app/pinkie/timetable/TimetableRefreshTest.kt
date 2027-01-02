@@ -139,6 +139,23 @@ class TimetableRefreshTest {
   }
 
   @Test
+  fun schoolVisitMarksStuckWhenCaptchaOrSmsSignalsFormAgain() {
+    var disk: String? = null
+    val memory = SchoolMemory({ disk }) { disk = it }
+    memory["https://auth.school.test"] = SchoolSignIn("20250001", "secret", works = true)
+    val visit = SchoolVisit(memory)
+    val first = visit.receive("https://auth.school.test", """{"action":"form","data":{}}""")
+    assertNotNull(first)
+    assertTrue(first!!.endsWith(", true)"))
+    assertFalse(visit.stuck)
+    // Page could not auto-submit (e.g. captcha or SMS tab) and reports "form" again immediately.
+    val second = visit.receive("https://auth.school.test", """{"action":"form","data":{}}""")
+    assertNotNull(second)
+    assertTrue(second!!.endsWith(", false)"))
+    assertTrue(visit.stuck)
+  }
+
+  @Test
   fun morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() {
     // 08:00 class on Monday -> wake-up alert at 07:15 (45m before), with room in title.
     val mon = two.morningClass(monday)!!

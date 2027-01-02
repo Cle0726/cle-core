@@ -75,6 +75,9 @@ class SchoolWatch(
   private enum class Visit { Read, Same, SignIn, Nothing }
 
   private val busy = Mutex()
+
+  @Volatile private var abortVisit: (() -> Unit)? = null
+
   private val _status = MutableStateFlow(SchoolStatus(memory.checkedAt, lostSignIn = memory.lostSignIn, changed = memory.changed))
   val status: StateFlow<SchoolStatus> = _status.asStateFlow()
 
@@ -104,6 +107,7 @@ class SchoolWatch(
     table: String? = null,
   ) {
     memory.last = school
+    abortVisit?.invoke()
     memory.untold(notices)
     table?.let(memory::read)
     app.getSystemService(NotificationManager::class.java).cancel(TAG, "changed".hashCode())
@@ -308,6 +312,7 @@ class SchoolWatch(
     var probedPortal = false
     var triedSsoReentry = false
     val allowedHosts = setOfNotNull(hostOfUrl(last.page), hostOfUrl(last.address))
+    abortVisit = { ended.complete(Visit.Nothing) }
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
@@ -316,7 +321,11 @@ class SchoolWatch(
       page.view.onResume()
       page.listen(scripts.signIn(browser), browser = browser) { origin, message ->
         if (browser) {
-          if (ended.isCompleted || page.failing || !memory.keep || memory.last != last) return@listen
+          if (ended.isCompleted || page.failing) return@listen
+          if (!memory.keep || memory.last != last) {
+            ended.complete(Visit.Nothing)
+            return@listen
+          }
           val action = pageSays(message)
           signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
           if (action == "form" || action == "qr") {
@@ -330,7 +339,14 @@ class SchoolWatch(
             return@listen
           }
           val host = hostOfUrl(origin) ?: return@listen
-          if (host != hostOfUrl(page.view.url.orEmpty()) || host !in allowedHosts) return@listen
+          if (host != hostOfUrl(page.view.url.orEmpty())) return@listen
+          if (host !in allowedHosts) {
+            if ((action == "clear" || action == "portal") && !redirectedSso && last.address.isNotBlank()) {
+              redirectedSso = true
+              page.go(last.address)
+            }
+            return@listen
+          }
           if (action == "clear" || action == "portal") {
             importing.begin(TimetableImport.Asking.Nothing)
             page.view.evaluateJavascript(targetPrefix + scripts.runnable(adapter), null)
@@ -387,6 +403,7 @@ class SchoolWatch(
       page.go(if (browser) last.page.ifBlank { last.address } else last.address)
       return withWatch(importing, ended)
     } finally {
+      abortVisit = null
       reading.cancel()
       onNotices(importing.notices)
       page.trust(false)
@@ -462,11 +479,12 @@ class SchoolWatchJob : JobService() {
     private const val REGULAR = 41_001
     private const val ONCE = 41_002
     private const val EVERY_MS = 30 * 60_000L
+    private const val FLEX_MS = 5 * 60_000L
 
     fun keep(context: Context) {
       val jobs = context.getSystemService(JobScheduler::class.java)
       if (jobs.getPendingJob(REGULAR) != null) return
-      jobs.schedule(job(context, REGULAR).setPeriodic(EVERY_MS).setPersisted(true).build())
+      jobs.schedule(job(context, REGULAR).setPeriodic(EVERY_MS, FLEX_MS).setPersisted(true).build())
     }
 
     fun now(context: Context) {

@@ -515,3 +515,54 @@ test('portal-session captures trusted password sign-in, auto-fills on same origi
   assert.equal(await page.inputValue('#mm'), 'demo-pass');
   await page.waitForFunction(() => window.__submitted === true, null, {timeout: 2000});
 });
+
+test('portal-session pinkieFillSignIn signals form immediately when captcha or SMS tab blocks auto-submit', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const actions = [];
+  await page.exposeFunction('hear', raw => actions.push(JSON.parse(raw).action));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/captcha') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html><form onsubmit="window.__submitted = true; return false">
+          <input type="text" id="yhm" placeholder="学号">
+          <input type="password" id="mm" placeholder="密码">
+          <input type="text" id="yzm" placeholder="验证码">
+          <button type="submit">登 录</button></form>`,
+      });
+    }
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!DOCTYPE html><form><input type="tel" placeholder="手机号"><input type="text" autocomplete="one-time-code" placeholder="短信验证码"><button>登 录</button></form>`,
+    });
+  });
+
+  // Captcha form: fills account + password, does NOT submit, and emits 'form' so background watch falls back to SSO / prompts instead of hanging.
+  await page.goto('http://school.test/captcha');
+  await page.waitForTimeout(100);
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  await page.waitForTimeout(400);
+  assert.equal(await page.inputValue('#yhm'), '20250001');
+  assert.equal(await page.inputValue('#mm'), 'demo-pass');
+  assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+  assert.deepEqual(actions, ['form']);
+
+  // Second call with go=false must NOT emit 'form' again (no loop).
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', false));
+  await page.waitForTimeout(100);
+  assert.deepEqual(actions, []);
+
+  // SMS-only tab with saved password on same origin: immediately emits 'form' when go=true.
+  await page.goto('http://school.test/sms');
+  await page.waitForTimeout(100);
+  actions.length = 0;
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  await page.waitForTimeout(100);
+  assert.deepEqual(actions, ['form']);
+});

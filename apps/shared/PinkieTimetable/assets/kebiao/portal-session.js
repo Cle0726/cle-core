@@ -75,8 +75,13 @@
   };
 
   window.pinkieFillSignIn = function (origin, name, secret, go) {
+    if (location.origin !== origin) return;
     const there = passwordForm();
-    if (location.origin !== origin || !there) return;
+    if (!there) {
+      // Cannot auto-submit a non-password page (e.g. SMS OTP tab): tell native so background watch never hangs.
+      if (go) send('form');
+      return;
+    }
     put(there.name, name);
     there.secret.type = 'password';
     put(there.secret, secret);
@@ -87,12 +92,17 @@
     }
     const enter = loginButton(there.secret);
     // Captcha / SMS code is left to the user; otherwise submit once automatically.
-    if (go && !there.code && enter) {
-      setTimeout(() => {
-        enter.click();
-        // If an SPA login form refuses without reloading, tell native so it stops trying.
-        setTimeout(() => { if (passwordForm()) send('form'); }, 4000);
-      }, 300);
+    if (go) {
+      if (!there.code && enter) {
+        setTimeout(() => {
+          enter.click();
+          // If an SPA login form refuses without reloading, tell native so it stops trying.
+          setTimeout(() => { if (passwordForm()) send('form'); }, 4000);
+        }, 300);
+      } else {
+        // Cannot auto-submit (e.g. captcha or missing button): signal native immediately.
+        send('form');
+      }
     }
   };
 

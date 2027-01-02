@@ -183,7 +183,11 @@ struct SchoolSiteView: View {
     }
 
     private var rememberedEntrance: String {
-        if self.adapter.readsByModel { return self.adapter.url.isEmpty ? self.site.view.url?.absoluteString ?? "" : self.adapter.url }
+        if self.adapter.readsByModel {
+            if !self.adapter.url.isEmpty { return self.adapter.url }
+            if !self.site.entrance.isEmpty, !SchoolSite.isSearchEngine(self.site.entrance) { return self.site.entrance }
+            return self.site.view.url?.absoluteString ?? ""
+        }
         if !self.activeAdapter.url.isEmpty,
            !SchoolSite.isSSOLanding(self.activeAdapter.url),
            SchoolSite.isSSOLanding(self.site.address) {
@@ -515,12 +519,14 @@ struct SchoolSiteView: View {
         if let fill = visit.receive(origin, message) { self.site.run(fill) }
         switch action {
         case "form", "qr":
+            if self.site.entrance.isEmpty { self.site.recordSchoolEntrance(current.absoluteString) }
             self.importing.cancel()
             self.signedIn = false
             self.scanning = action == "qr"
             self.statusNote = nil
         case "clear", "portal":
             if action == "portal", !self.signedIn { return }
+            if self.site.entrance.isEmpty { self.site.recordSchoolEntrance(current.absoluteString) }
             self.signedIn = true
             self.scanning = false
             self.trouble = nil

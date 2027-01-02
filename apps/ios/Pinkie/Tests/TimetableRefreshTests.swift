@@ -86,6 +86,19 @@ struct TimetableRefreshTests {
         #expect(LastSchool.route("https://cn.bing.com/search?q=school").isEmpty)
     }
 
+    @Test func schoolVisitMarksStuckWhenCaptchaOrSmsSignalsFormAgain() throws {
+        var disk: Data?
+        let memory = SchoolMemory(read: { disk }, write: { disk = $0 })
+        memory["https://auth.school.test"] = SchoolSignIn(name: "20250001", secret: "secret", works: true)
+        let visit = SchoolVisit(memory)
+        let first = try #require(visit.receive("https://auth.school.test", #"{"action":"form","data":{}}"#))
+        #expect(first.hasSuffix(", true)"))
+        #expect(!visit.stuck)
+        let second = try #require(visit.receive("https://auth.school.test", #"{"action":"form","data":{}}"#))
+        #expect(second.hasSuffix(", false)"))
+        #expect(visit.stuck)
+    }
+
     @Test func morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() throws {
         let mon = try #require(self.two.morningClass(self.monday))
         #expect(mon.at == Moment(self.monday, 7 * 60 + 15))

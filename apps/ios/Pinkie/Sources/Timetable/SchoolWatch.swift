@@ -45,6 +45,7 @@ final class SchoolWatch {
     @ObservationIgnored let memory: SchoolMemory
     @ObservationIgnored private let store: TimetableStore
     @ObservationIgnored private var reader: NoticeReader
+    @ObservationIgnored private var abortVisit: (() -> Void)?
     private static let fresh: TimeInterval = 5 * 60
     private static let many = 4
     /// After the model did not answer, a look by itself leaves it alone this long.
@@ -139,6 +140,7 @@ final class SchoolWatch {
     /// After the user signed in and the classes were read: everything there is known, and watching begins.
     func begin(_ school: LastSchool, notices: [String], table: String? = nil) {
         self.memory.last = school
+        self.abortVisit?()
         _ = self.memory.untold(notices)
         if let table { self.memory.read(table) }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["school-changed"])
@@ -303,11 +305,16 @@ final class SchoolWatch {
         var probedPortal = false
         var triedSSOReentry = false
         let allowedHosts = Set([URL(string: last.page)?.host, URL(string: last.address)?.host].compactMap(\.self))
+        self.abortVisit = { end.yield(.nothing) }
+        defer { self.abortVisit = nil }
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
             if browser {
-                guard self.memory.keep, self.memory.last == last else { return }
+                guard self.memory.keep, self.memory.last == last else {
+                    end.yield(.nothing)
+                    return
+                }
                 let action = pageSays(message)
                 if let fill = signIn.receive(origin, message) { site?.run(fill) }
                 if action == "form" || action == "qr" {
@@ -320,7 +327,14 @@ final class SchoolWatch {
                     end.yield(.signIn)
                     return
                 }
-                guard let host = URL(string: origin)?.host, host == site?.view.url?.host, allowedHosts.contains(host) else { return }
+                guard let host = URL(string: origin)?.host, host == site?.view.url?.host else { return }
+                if !allowedHosts.contains(host) {
+                    if (action == "clear" || action == "portal"), !redirectedSSO, !last.address.isEmpty {
+                        redirectedSSO = true
+                        site?.go(last.address)
+                    }
+                    return
+                }
                 if action == "clear" || action == "portal" {
                     importing.begin(.nothing)
                     site?.run(targetPrefix + script)

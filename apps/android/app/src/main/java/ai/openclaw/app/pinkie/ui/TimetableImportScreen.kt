@@ -217,7 +217,11 @@ private fun SchoolBrowser(
   }
 
   fun rememberedEntrance(): String {
-    if (adapter.readsByModel) return adapter.url.ifBlank { page.view.url.orEmpty() }
+    if (adapter.readsByModel) {
+      return adapter.url.ifBlank {
+        page.entrance.takeIf { it.isNotBlank() && !isSearchEngineUrl(it) } ?: page.view.url.orEmpty()
+      }
+    }
     if (activeAdapter.url.isNotBlank() && !isSsoLandingUrl(activeAdapter.url) && isSsoLandingUrl(page.address)) {
       return activeAdapter.url
     }
@@ -311,6 +315,7 @@ private fun SchoolBrowser(
         visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
         when (action) {
           "form", "qr" -> {
+            if (page.entrance.isBlank()) page.recordSchoolEntrance(current)
             importing.cancel()
             signedIn = false
             scanning = action == "qr"
@@ -318,6 +323,7 @@ private fun SchoolBrowser(
           }
           "clear", "portal" -> {
             if (action == "portal" && !signedIn) return@listen
+            if (page.entrance.isBlank()) page.recordSchoolEntrance(current)
             signedIn = true
             scanning = false
             trouble = null
