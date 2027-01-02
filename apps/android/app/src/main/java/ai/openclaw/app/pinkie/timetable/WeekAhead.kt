@@ -107,6 +107,19 @@ fun Timetable.weeklyRefreshTarget(now: LocalDateTime): Int? {
 }
 
 /**
+ * Daily proactive school-check times (07:00 before morning classes and 20:00 in the evening) so sudden
+ * mid-week timetable releases or schedule changes are caught every day, even when future weeks are empty.
+ */
+fun Timetable.nextDailyCheck(now: LocalDateTime): LocalDateTime {
+  val today = now.toLocalDate()
+  val morning = today.atTime(7, 0)
+  if (morning.isAfter(now)) return morning
+  val evening = today.atTime(20, 0)
+  if (evening.isAfter(now)) return evening
+  return today.plusDays(1).atTime(7, 0)
+}
+
+/**
  * Weekly proactive pre-fetch time ahead of the coming week (last day of the current week at 20:00, e.g. Sunday
  * evening), so Pinkie refreshes next week's timetable from the school even on week-by-week portals.
  */

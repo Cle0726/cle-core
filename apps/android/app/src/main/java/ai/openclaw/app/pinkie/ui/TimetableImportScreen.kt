@@ -194,7 +194,6 @@ private fun SchoolBrowser(
   var allSchools by remember { mutableStateOf<List<School>>(emptyList()) }
   var activeSchool by remember { mutableStateOf(school) }
   var activeAdapter by remember { mutableStateOf(adapter) }
-  var keep by remember { mutableStateOf(app.schools.keep) }
   var signedIn by remember { mutableStateOf(false) }
   var scanning by remember { mutableStateOf(false) }
   var trouble by remember { mutableStateOf<String?>(null) }
@@ -277,7 +276,6 @@ private fun SchoolBrowser(
       page.view.evaluateJavascript("window.pinkieFindSchedule?.()", null)
       return
     }
-    keep = true
     app.schools.keep = true
     val useDedicated = activeAdapter.url.isNotBlank() && !activeAdapter.readsByModel
     val fallback = allSchools.fallbackAnySchool()
@@ -301,6 +299,7 @@ private fun SchoolBrowser(
   }
 
   LaunchedEffect(Unit) {
+    app.schools.keep = true
     allSchools = withContext(Dispatchers.IO) { runCatching { SchoolScripts(app.assets).schools() }.getOrDefault(emptyList()) }
     page.listen(SchoolScripts(app.assets).signIn(browser = adapter.readsByModel), browser = adapter.readsByModel) { origin, message ->
       if (page.failing) return@listen
@@ -408,12 +407,9 @@ private fun SchoolBrowser(
   }
   LaunchedEffect(state.finished) {
     if (state.finished) {
-      if (!adapter.readsByModel || keep) {
-        val current = if (adapter.readsByModel) page.view.url.orEmpty() else page.address
-        app.schoolWatch.begin(LastSchool(activeSchool.id, activeAdapter.script, rememberedEntrance(), page = current, desktop = page.desktop, answers = answers.toMap()), importing.notices, importing.table)
-      } else {
-        app.schools.last = null
-      }
+      app.schools.keep = true
+      val current = if (adapter.readsByModel) page.view.url.orEmpty() else page.address
+      app.schoolWatch.begin(LastSchool(activeSchool.id, activeAdapter.script, rememberedEntrance(), page = current, desktop = page.desktop, answers = answers.toMap()), importing.notices, importing.table)
       onDone(state.needsSetup)
     }
   }
@@ -477,12 +473,6 @@ private fun SchoolBrowser(
           MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
           if (page.unreachable && page.address == adapter.url && adapter.portal.startsWith("https://")) {
             QuietPill("教务管理系统（师生）", modifier = Modifier.fillMaxWidth()) { page.go(adapter.portal) }
-          }
-        }
-        Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
-          SwitchRow(if (adapter.readsByModel) "自动更新" else "保持登录", on = keep, enabled = true) {
-            keep = it
-            app.schools.keep = it
           }
         }
         if (scanning && !page.unreachable) {

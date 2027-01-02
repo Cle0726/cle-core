@@ -63,11 +63,12 @@ class ClassReminders(
     val table = timetable()
     val intent = PendingIntent.getBroadcast(context, 0, Intent(context, ClassReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val hasSchool = (context.applicationContext as? NodeApp)?.schools?.last != null
-    // Also wakes at morning wake-up, when this week's classes end, and on weekends to pre-fetch next week.
+    // Also wakes at morning wake-up, daily 07:00/20:00 school checks, end-of-week summary, and next-week pre-fetch.
     val morning = table.nextMorning(now)?.at
     val week = table.weekAhead(now.toLocalDate())?.at?.takeIf { it.isAfter(now) }
+    val daily = if (hasSchool) table.nextDailyCheck(now) else null
     val prefetch = if (hasSchool) table.nextWeekPrefetch(now) else null
-    val next = listOfNotNull(table.nextReminder(now), morning, week, prefetch).minOrNull()
+    val next = listOfNotNull(table.nextReminder(now), morning, week, daily, prefetch).minOrNull()
     if (next == null) {
       runCatching { alarms.cancel(intent) }
       return

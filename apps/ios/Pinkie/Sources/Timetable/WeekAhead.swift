@@ -76,6 +76,15 @@ extension Timetable {
         return (afterClasses || dayIndex >= 4) ? nextWeek : week
     }
 
+    /// Daily proactive school-check times (07:00 before morning classes and 20:00 in the evening).
+    func nextDailyCheck(after now: Moment) -> Moment {
+        let morning = Moment(now.day, 7 * 60)
+        if morning > now { return morning }
+        let evening = Moment(now.day, 20 * 60)
+        if evening > now { return evening }
+        return Moment(now.day + 1, 7 * 60)
+    }
+
     /// Weekly proactive pre-fetch moment ahead of the coming week (last day of the current week at 20:00).
     func nextWeekPrefetch(after now: Moment) -> Moment? {
         if let week = self.week(of: now.day) {

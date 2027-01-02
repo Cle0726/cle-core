@@ -154,7 +154,7 @@ struct Timetable: Codable, Hashable, Sendable {
     var courses: [Course] = []
     var changes: [DayChange] = []
     /// Minutes before class; 0 turns reminders off.
-    var remindBefore = 20
+    var remindBefore = 30
 
     private func weekStart(_ day: Day) -> Day { day + -(self.firstDay == 7 ? day.weekday % 7 : day.weekday - 1) }
 

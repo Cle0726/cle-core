@@ -406,21 +406,32 @@
     return `周${'一二三四五六日'[course.day - 1]} ${when}  ${course.name}${course.position ? `  ${course.position}` : ''}  ${weeks}`;
   };
 
-  // New Zhengfang portals often omit weeks, exact sections, rooms, and bell times from the rendered grid DOM
-  // (#kbgrid_table_0), which would otherwise pile an entire semester's classes into every single week.
-  // When on a Zhengfang xskbcx page, read its same-origin JSON directly for exact per-week schedules.
+  // New Zhengfang portals (including LZZY) often omit weeks, exact sections, rooms, and bell times from the rendered
+  // grid DOM (#kbgrid_table_0), which would otherwise pile an entire semester's classes into every single week.
+  // Run this fixed zero-quota extractor first (supporting both top-level and iframe-hosted xskbcx pages); if the
+  // school ever changes its API/DOM and this returns null, the loop below falls back to model reading automatically.
   async function fromZhengfang() {
-    if (!/xskbcx/i.test(location.pathname)) return null;
-    const xnmEl = document.querySelector('#xnm');
-    const xqmEl = document.querySelector('#xqm');
-    const xnm = xnmEl && xnmEl.value;
-    const xqm = xqmEl && xqmEl.value;
-    if (!xnm || !xqm) return null;
-    const base = location.pathname.replace(/\/kbcx\/.*$/i, '');
-    const menu = new URLSearchParams(location.search).get('gnmkdm') || 'N2151';
+    let targetDoc = null;
+    let targetLoc = null;
+    for (const page of pages()) {
+      const loc = page.location;
+      if (!loc || !/xskbcx/i.test(loc.pathname)) continue;
+      const xnmEl = page.querySelector('#xnm, select[name="xnm"], input[name="xnm"]');
+      const xqmEl = page.querySelector('#xqm, select[name="xqm"], input[name="xqm"]');
+      if (xnmEl && xnmEl.value && xqmEl && xqmEl.value) {
+        targetDoc = page;
+        targetLoc = loc;
+        break;
+      }
+    }
+    if (!targetDoc || !targetLoc) return null;
+    const xnm = targetDoc.querySelector('#xnm, select[name="xnm"], input[name="xnm"]').value;
+    const xqm = targetDoc.querySelector('#xqm, select[name="xqm"], input[name="xqm"]').value;
+    const base = targetLoc.pathname.replace(/\/kbcx\/.*$/i, '');
+    const menu = new URLSearchParams(targetLoc.search).get('gnmkdm') || 'N2151';
     const post = async (path, form) => {
       try {
-        const res = await fetch(`${base}/${path}`, {
+        const res = await fetch(`${targetLoc.origin}${base}/${path}`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
@@ -431,8 +442,12 @@
         return null;
       }
     };
-    const kb = await post(`kbcx/xskbcx_cxXsgrkb.html?gnmkdm=${encodeURIComponent(menu)}`, { xnm, xqm, kzlx: 'ck', xsdm: '' });
-    const list = Array.isArray(kb && kb.kbList) ? kb.kbList : [];
+    let kb = await post(`kbcx/xskbcx_cxXsgrkb.html?gnmkdm=${encodeURIComponent(menu)}`, { xnm, xqm, kzlx: 'ck', xsdm: '' });
+    let list = Array.isArray(kb && kb.kbList) ? kb.kbList : [];
+    if (!list.length) {
+      kb = await post(`kbcx/xskbcxMobile_cxXsgrkb.html?gnmkdm=${encodeURIComponent(menu)}`, { xnm, xqm, kzlx: 'ck', xsdm: '' });
+      list = Array.isArray(kb && kb.kbList) ? kb.kbList : [];
+    }
     if (!list.length) return null;
     const courses = [];
     let campus = '';

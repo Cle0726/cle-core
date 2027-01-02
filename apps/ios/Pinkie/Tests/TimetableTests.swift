@@ -49,15 +49,16 @@ struct TimetableTests {
     }
 
     @Test func reminders() {
+        #expect(self.table.remindBefore == 30)
         let next = self.table.reminders(after: self.at("2027-01-10 12:00"), limit: 3)
-        #expect(next.map(\.at) == [self.at("2027-03-01 07:40"), self.at("2027-03-08 07:40"), self.at("2027-03-10 18:10")])
+        #expect(next.map(\.at) == [self.at("2027-03-01 07:30"), self.at("2027-03-08 07:30"), self.at("2027-03-10 18:00")])
         #expect(next.first?.lesson.reminderTitle == "08:00 · 教三 201")
         #expect(next.first?.lesson.reminderText == "高等数学 · 张老师")
-        #expect(self.table.reminders(after: self.at("2027-03-01 07:40"), limit: 1).map(\.at) == [self.at("2027-03-08 07:40")])
+        #expect(self.table.reminders(after: self.at("2027-03-01 07:30"), limit: 1).map(\.at) == [self.at("2027-03-08 07:30")])
         #expect(self.table.reminders(after: self.at("2027-08-01 00:00"), limit: 9).isEmpty)
         var early = self.table
         early.courses[0].start = "0:10"
-        #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).map(\.at) == [self.at("2027-02-28 23:50")])
+        #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).map(\.at) == [self.at("2027-02-28 23:40")])
         early.remindBefore = 0
         #expect(early.reminders(after: self.at("2027-02-01 00:00"), limit: 1).isEmpty)
     }

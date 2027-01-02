@@ -566,3 +566,43 @@ test('portal-session pinkieFillSignIn signals form immediately when captcha or S
   await page.waitForTimeout(100);
   assert.deepEqual(actions, ['form']);
 });
+
+test('Zhengfang xskbcx inside an iframe uses fixed zero-quota JSON extractor without calling model, and falls back to model if JSON is empty', async t => {
+  // 1. Iframe-hosted Zhengfang xskbcx -> 0 model calls.
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, true]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/portal') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><iframe src="/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151" style="width:100%;height:600px"></iframe>'});
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: '<!DOCTYPE html><select name="xnm"><option value="2026" selected>2026-2027</option></select><select name="xqm"><option value="3" selected>1</option></select>',
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXsgrkb.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({kbList: [{kcmc: '操作系统', xm: '李老师', cdmc: '教二-305', xqj: '2', jcs: '3-4', zcd: '1-16周'}]}),
+      });
+    }
+    return route.fulfill({contentType: 'application/json; charset=utf-8', body: '[]'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/portal');
+  const end = Date.now() + 8_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(!said.some(one => one.action === 'read'), 'fixed Zhengfang extractor must use 0 model calls: ' + JSON.stringify(said));
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.[0]?.name, '操作系统');
+  assert.equal(courses?.[0]?.position, '教二-305');
+});

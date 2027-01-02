@@ -123,7 +123,6 @@ struct SchoolSiteView: View {
     @State private var activeSchool: School
     @State private var activeAdapter: SchoolAdapter
     @State private var allSchools: [School] = []
-    @State private var keep: Bool
     @State private var signedIn = false
     @State private var scanning = false
     @State private var trouble: String?
@@ -143,7 +142,6 @@ struct SchoolSiteView: View {
         self.onDone = onDone
         self._activeSchool = State(initialValue: school)
         self._activeAdapter = State(initialValue: adapter)
-        self._keep = State(initialValue: watch.memory.keep)
         self._importing = State(initialValue: TimetableImport(school: school.name, store: store, model: watch.tableModel))
     }
 
@@ -155,7 +153,6 @@ struct SchoolSiteView: View {
             self.site.run("window.pinkieFindSchedule?.()")
             return
         }
-        self.keep = true
         self.watch.memory.keep = true
         let useDedicated = !self.activeAdapter.url.isEmpty && !self.activeAdapter.readsByModel
         let chosenSchool = useDedicated ? self.activeSchool : SchoolScripts.fallbackAnySchool(in: self.allSchools).school
@@ -360,11 +357,6 @@ struct SchoolSiteView: View {
                         Button("教务管理系统（师生）") { self.site.go(portal) }.buttonStyle(QuietPill())
                     }
                 }
-                Toggle(self.adapter.readsByModel ? "自动更新" : "保持登录", isOn: self.$keep)
-                    .onChange(of: self.keep) { _, keep in self.watch.memory.keep = keep }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .cell()
                 if self.scanning, !self.site.unreachable {
                     Button { self.scan() } label: { Text("存二维码，去微信扫").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
@@ -374,6 +366,7 @@ struct SchoolSiteView: View {
             .padding(.vertical, 6)
         }
         .onAppear {
+            self.watch.memory.keep = true
             self.allSchools = (try? SchoolScripts.schools()) ?? []
             self.site.onMessage = { [visit = SchoolVisit(self.watch.memory)] origin, message in
                 if self.adapter.readsByModel {
@@ -452,13 +445,10 @@ struct SchoolSiteView: View {
         }
         .onChange(of: self.importing.needsSetup) { _, needsSetup in
             guard let needsSetup else { return }
-            if !self.adapter.readsByModel || self.keep {
-                let current = self.adapter.readsByModel ? self.site.view.url?.absoluteString ?? "" : self.site.address
-                let school = LastSchool(id: self.activeSchool.id, script: self.activeAdapter.script, address: self.rememberedEntrance, page: current, desktop: self.site.desktop, answers: self.importing.answers)
-                self.watch.begin(school, notices: self.importing.notices, table: self.importing.table)
-            } else {
-                self.watch.memory.last = nil
-            }
+            self.watch.memory.keep = true
+            let current = self.adapter.readsByModel ? self.site.view.url?.absoluteString ?? "" : self.site.address
+            let school = LastSchool(id: self.activeSchool.id, script: self.activeAdapter.script, address: self.rememberedEntrance, page: current, desktop: self.site.desktop, answers: self.importing.answers)
+            self.watch.begin(school, notices: self.importing.notices, table: self.importing.table)
             self.onDone(needsSetup)
         }
         .sheet(item: Binding(get: { self.importing.question }, set: { next in

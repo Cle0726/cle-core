@@ -119,6 +119,9 @@ struct TimetableRefreshTests {
         #expect(weekOneOnly.weekAhead(self.monday) == nil)
         #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 4, 18 * 60)) == Moment(self.monday + 6, 20 * 60))
         #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 6, 20 * 60 + 1)) == Moment(self.monday + 13, 20 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 6 * 60 + 30)) == Moment(self.monday + 1, 7 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 7 * 60)) == Moment(self.monday + 1, 20 * 60))
+        #expect(weekOneOnly.nextDailyCheck(after: Moment(self.monday + 1, 20 * 60)) == Moment(self.monday + 2, 7 * 60))
         #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 1, 10 * 60)) == 1)
         #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 3, 11 * 60 + 45)) == 2)
         #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 4, 9 * 60)) == 2)
@@ -140,7 +143,7 @@ struct TimetableRefreshTests {
         ])
         let table = try #require(proposed)
         #expect(store.timetable.courses.isEmpty)
-        #expect(table.reminders(after: Moment(self.monday, 420), limit: 1).first?.at == Moment(self.monday, 460))
+        #expect(table.reminders(after: Moment(self.monday, 420), limit: 1).first?.at == Moment(self.monday, 450))
         #expect(table.weekAhead(self.monday + 5)?.week == "2027-03-08")
     }
 

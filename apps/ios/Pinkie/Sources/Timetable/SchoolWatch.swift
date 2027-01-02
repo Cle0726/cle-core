@@ -245,8 +245,21 @@ final class SchoolWatch {
                 return true
             }
         }
-        let found = changes(from: old, to: proposed, today: today)
-        do { try self.store.update { $0 = proposed } } catch { return false }
+        let proposedWeeks = Set(proposedSchool.flatMap(\.weeks))
+        let updated: Timetable
+        if proposedWeeks.count == 1, proposedSchool.allSatisfy({ !$0.weeks.isEmpty }) {
+            let keepOtherWeeks = oldSchool.filter { !$0.weeks.isEmpty && $0.weeks.allSatisfy { !proposedWeeks.contains($0) } }
+            var seen = Set<String>()
+            var merged = proposed
+            merged.courses = (proposed.courses + keepOtherWeeks).filter { seen.insert($0.id).inserted }
+            merged.changes = old.changes
+            merged.totalWeeks = max(old.totalWeeks, proposed.totalWeeks)
+            updated = merged
+        } else {
+            updated = proposed
+        }
+        let found = changes(from: old, to: updated, today: today)
+        do { try self.store.update { $0 = updated } } catch { return false }
         self.memory.read(table)
         self.settle(read: true)
         self.remember(found)

@@ -88,6 +88,7 @@ class SchoolWatch(
     if (memory.last != school) {
       memory.last = school
       SchoolWatchJob.keep(app)
+      app.classReminders.schedule()
     }
   }
 
@@ -98,6 +99,7 @@ class SchoolWatch(
     memory.last = school
     SchoolWatchJob.keep(app)
     SchoolWatchJob.now(app)
+    app.classReminders.schedule()
   }
 
   /** After an import by hand: everything there is known to the user, and watching begins. */
@@ -113,6 +115,7 @@ class SchoolWatch(
     app.getSystemService(NotificationManager::class.java).cancel(TAG, "changed".hashCode())
     settle(read = true)
     SchoolWatchJob.keep(app)
+    app.classReminders.schedule()
   }
 
   /** The user looked at the change and kept the old classes. */
@@ -246,8 +249,20 @@ class SchoolWatch(
         return
       }
     }
-    val changes = changesBetween(old, proposed, today)
-    store.update { proposed }
+    val proposedWeeks = proposedSchool.flatMap { it.weeks }.toSet()
+    val updated =
+      if (proposedWeeks.size == 1 && proposedSchool.all { it.weeks.isNotEmpty() }) {
+        val keepOtherWeeks = oldSchool.filter { it.weeks.isNotEmpty() && it.weeks.none { w -> w in proposedWeeks } }
+        proposed.copy(
+          courses = (proposed.courses + keepOtherWeeks).distinctBy { it.id },
+          changes = old.changes,
+          totalWeeks = maxOf(old.totalWeeks, proposed.totalWeeks),
+        )
+      } else {
+        proposed
+      }
+    val changes = changesBetween(old, updated, today)
+    store.update { updated }
     memory.read(print)
     settle(read = true)
     remember(changes)

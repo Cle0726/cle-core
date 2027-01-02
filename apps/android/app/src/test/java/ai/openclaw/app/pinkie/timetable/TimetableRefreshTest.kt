@@ -178,6 +178,10 @@ class TimetableRefreshTest {
     assertNull(weekOneOnly.weekAhead(monday))
     assertEquals(LocalDateTime.of(2027, 3, 7, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 5, 18, 0)))
     assertEquals(LocalDateTime.of(2027, 3, 14, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 7, 20, 1)))
+    // Daily checks wake every day at 07:00 and 20:00 even when future weeks are empty.
+    assertEquals(LocalDateTime.of(2027, 3, 2, 7, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 6, 30)))
+    assertEquals(LocalDateTime.of(2027, 3, 2, 20, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 7, 0)))
+    assertEquals(LocalDateTime.of(2027, 3, 3, 7, 0), weekOneOnly.nextDailyCheck(LocalDateTime.of(2027, 3, 2, 20, 0)))
     // Weekly refresh targets current week mid-week, next week once this week's classes end or on weekends, and missing current week immediately.
     assertEquals(1, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 2, 10, 0)))
     assertEquals(2, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 4, 11, 45)))
@@ -236,7 +240,7 @@ class TimetableRefreshTest {
       )
       assertTrue(store.courses.isEmpty())
       val table = requireNotNull(proposal)
-      assertEquals(monday.atTime(7, 40), table.nextReminder(monday.atTime(7, 0)))
+      assertEquals(monday.atTime(7, 30), table.nextReminder(monday.atTime(7, 0)))
       assertEquals("2027-03-08", table.weekAhead(monday.plusDays(5))?.week)
     }
 
