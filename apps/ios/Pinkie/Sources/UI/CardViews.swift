@@ -1,32 +1,5 @@
 import SwiftUI
 
-private struct PromptMark: View {
-    var body: some View {
-        Image("Avatar")
-            .resizable().scaledToFit().frame(width: 30, height: 30)
-            .accessibilityHidden(true)
-    }
-}
-
-private struct PromptHeading: View {
-    let card: PinkieCard
-
-    private var kind: String {
-        switch self.card.what {
-        case .notice: "Pinkie 告诉你"
-        case .ask: "Pinkie 想问你"
-        case .confirm: "等你确认"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            PromptMark()
-            Text(self.kind).font(.song(14, .semibold, relativeTo: .subheadline)).foregroundStyle(Glass.accent)
-        }
-    }
-}
-
 /// The card that waits above the composer. A plain question is answered right here.
 struct CardPreview: View {
     let cards: PinkieCards
@@ -41,7 +14,7 @@ struct CardPreview: View {
         let main = self.card.title.isEmpty ? self.card.body : self.card.title
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                PromptHeading(card: self.card).padding(.bottom, 2)
+                Text(self.kind).font(.song(12, .semibold, relativeTo: .caption)).foregroundStyle(Glass.accent)
                 Text(main).songLine(main, 17, .semibold, relativeTo: .headline).lineLimit(self.quick ? 4 : 2)
             }
             .padding(.horizontal, 4)
@@ -106,6 +79,14 @@ struct CardPreview: View {
         }
         // The stamps' shadows are drawn below them.
         .padding(.bottom, 3)
+    }
+
+    private var kind: String {
+        switch self.card.what {
+        case .notice: "Pinkie 告诉你"
+        case .ask: "Pinkie 想问你"
+        case .confirm: "等你确认"
+        }
     }
 }
 
@@ -181,7 +162,7 @@ struct CardSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PromptHeading(card: self.card).padding(.horizontal, 4)
+            Text(self.kind).font(.song(20, .bold, relativeTo: .title2)).padding(.horizontal, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !self.card.title.isEmpty { Text(self.card.title).songLine(self.card.title, 22, .bold, relativeTo: .title3) }
@@ -200,6 +181,14 @@ struct CardSheet: View {
         .presentationCornerRadius(Glass.Radius.paper)
         // The sheet itself is the letter.
         .presentationBackground { Glass.paper.overlay(alignment: .top) { AirmailEdge() } }
+    }
+
+    private var kind: String {
+        switch self.card.what {
+        case .notice: "Pinkie 告诉你"
+        case .ask: "Pinkie 想问你"
+        case .confirm: "等你确认"
+        }
     }
 
     @ViewBuilder private var question: some View {
@@ -303,11 +292,7 @@ struct CommandCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                PromptMark()
-                Text("想运行这条命令").font(.song(17, .semibold, relativeTo: .headline))
-            }
-            .padding(.horizontal, 4)
+            Text("想运行这条命令").font(.song(17, .semibold, relativeTo: .headline)).padding(.horizontal, 4)
             ScrollView { Text(self.command.text).font(.footnote.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12) }
                 .frame(maxHeight: 140)
                 .fixedSize(horizontal: false, vertical: true)

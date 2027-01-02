@@ -13,7 +13,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -100,7 +99,6 @@ class TodoReminders(
       NotificationCompat
         .Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_pinkie_notice)
-        .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.pinkie_portrait, BitmapFactory.Options().apply { inSampleSize = 4 }))
         .setContentTitle(todo.title)
         .setContentText(listOf(formatDue(todo.due, todo.timed), todo.note).filter { it.isNotBlank() }.joinToString(" · "))
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

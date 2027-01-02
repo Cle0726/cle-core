@@ -8,7 +8,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
@@ -139,7 +138,6 @@ internal fun showReminder(
     NotificationCompat
       .Builder(context, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_pinkie_notice)
-      .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.pinkie_portrait, BitmapFactory.Options().apply { inSampleSize = 4 }))
       .setContentTitle(title)
       .setContentText(text.take(120))
       .setContentIntent(mainActivityPendingIntent(context, requestCode = 3))
