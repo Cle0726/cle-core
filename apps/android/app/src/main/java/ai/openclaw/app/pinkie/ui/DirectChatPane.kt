@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -202,16 +203,12 @@ internal fun DirectChatPane(
           ) {
             if (activeTask != null) {
               item(key = "computer-task:${activeTask.id}") {
-                ComputerTaskProgressCard(
-                  task = activeTask,
-                  status = computerStatus,
-                  onOpenScreen = onOpenScreen,
-                  onStop = onStopComputerTask,
-                )
-              }
-              if (shownPlan != null) {
-                item(key = "direct-plan-live") {
-                  MobilePlanCard(shownPlan, running = true)
+                if (shownPlan != null) {
+                  MobilePlanCard(shownPlan, running = true) {
+                    ComputerTaskControls(computerStatus, onOpenScreen, onStopComputerTask)
+                  }
+                } else {
+                  ComputerTaskProgressCard(activeTask, computerStatus, onOpenScreen, onStopComputerTask)
                 }
               }
             }
@@ -406,7 +403,7 @@ private fun ComputerTaskProgressCard(
   onStop: () -> Unit,
 ) {
   val colors = LocalGlass.current
-  val accent = MaterialTheme.colorScheme.primary
+  val accent = stationeryRose()
   Column(
     modifier =
       Modifier
@@ -418,7 +415,7 @@ private fun ComputerTaskProgressCard(
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)
       Text(
-        "电脑正在执行：${task.title}",
+        task.title,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = colors.ink,
@@ -427,10 +424,23 @@ private fun ComputerTaskProgressCard(
         modifier = Modifier.weight(1f),
       )
     }
+    ComputerTaskControls(status, onOpenScreen, onStop)
+  }
+}
+
+@Composable
+private fun ComputerTaskControls(
+  status: String?,
+  onOpenScreen: () -> Unit,
+  onStop: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  val accent = stationeryRose()
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     if (!status.isNullOrBlank()) {
       Text(status, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 2)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
         "看电脑",
         style = MaterialTheme.typography.labelMedium,
@@ -450,7 +460,7 @@ private fun ComputerTaskProgressCard(
         modifier =
           Modifier
             .clip(CircleShape)
-            .background(colors.fill)
+            .background(colors.inkSoft.copy(alpha = 0.08f))
             .clickable(onClick = onStop)
             .padding(horizontal = 12.dp, vertical = 6.dp),
       )

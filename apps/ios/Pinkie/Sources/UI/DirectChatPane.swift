@@ -214,7 +214,7 @@ struct DirectChatPane: View {
                 self.row(message)
             }
             if planSlot == messages.count, let activePlan {
-                MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+                MobilePlanCard(plan: activePlan, running: self.activeTask != nil, controls: self.taskControls)
             }
             if let live = self.direct.streamingText, !live.isEmpty {
                 Said(text: live, done: false)
@@ -227,7 +227,7 @@ struct DirectChatPane: View {
                 }
                 .bubbleRow(mine: false)
             }
-            if let task = self.activeTask {
+            if activePlan == nil, let task = self.activeTask {
                 self.computerTaskCard(task)
             }
         }
@@ -319,52 +319,27 @@ struct DirectChatPane: View {
         }
     }
 
+    private var taskControls: PlanTaskControls? {
+        guard let task = self.activeTask else { return nil }
+        return PlanTaskControls(
+            startedAt: task.startedAt,
+            status: self.computerStatus,
+            onOpenScreen: self.onOpenScreen,
+            onStop: self.onStopComputerTask
+        )
+    }
+
     private func computerTaskCard(_ task: DispatchedComputerTask) -> some View {
         ReplyPaper {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini).tint(Glass.accent)
-                    Text("电脑正在执行：\(task.title)")
+                    ProgressView().controlSize(.mini).tint(Glass.rose)
+                    Text(task.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Glass.ink)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
-                    TimelineView(.periodic(from: task.startedAt, by: 1)) { tick in
-                        let seconds = max(0, Int(tick.date.timeIntervalSince(task.startedAt)))
-                        if seconds >= 2 {
-                            Text(seconds < 60 ? "\(seconds)秒" : "\(seconds / 60)分\(seconds % 60)秒")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(Glass.inkSoft)
-                        }
-                    }
                 }
-                if let status = self.computerStatus, !status.isEmpty {
-                    Text(status)
-                        .font(.footnote)
-                        .foregroundStyle(Glass.inkSoft)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 8) {
-                    Button(action: self.onOpenScreen) {
-                        Text("看电脑")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Glass.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Glass.accent.opacity(0.12), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    Button(action: self.onStopComputerTask) {
-                        Text("停止")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Glass.inkSoft)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Glass.fill, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                }
+                self.taskControls
             }
         }
         .bubbleRow(mine: false)

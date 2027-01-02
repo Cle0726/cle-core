@@ -25,6 +25,7 @@ enum Glass {
     /// A sheet or stamp lying on a panel: a step lighter than it, by day and by night.
     static let paper = both(0xFFFAF3, 0x4A374F)
     static let gold = both(0xBB8547, 0xD6AA6C)
+    static let rose = both(0x822744, 0xEFABC0)
     static let airmailBlue = both(0x9DB7CC, 0x6F8CA6)
     static let scrim = both(0x2C2729, 0x000000, 0.30, 0.54)
     static let wellShade = both(0x000000, 0x000000, 0.10, 0.34)

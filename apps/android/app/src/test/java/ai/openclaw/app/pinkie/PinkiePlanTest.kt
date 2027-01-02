@@ -13,6 +13,20 @@ import org.junit.Test
 
 class PinkiePlanTest {
   @Test
+  fun progressCountsOnlyCompletedStepsEvenWhenPausedOrEmpty() {
+    val empty = PinkieWorkPlan()
+    assertEquals(0f, empty.progressFraction, 0f)
+    assertFalse(empty.isFinished)
+    val items = listOf("completed", "in_progress", "pending").map { PinkieWorkPlanItem(text = it, status = it) }
+    val plan = empty.copy(items = items)
+    assertEquals(1f / 3f, plan.progressFraction, 0f)
+    assertFalse(plan.isFinished)
+    val finished = plan.copy(items = items.map { it.copy(status = "completed") })
+    assertEquals(1f, finished.progressFraction, 0f)
+    assertTrue(finished.isFinished)
+  }
+
+  @Test
   fun refreshesPlanProjectsLiveToolArgsAndResetsOnSessionSwitch() =
     runTest {
       val asked = mutableListOf<Pair<String, String>>()

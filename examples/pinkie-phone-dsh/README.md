@@ -8,6 +8,7 @@
 
 ```powershell
 node --test examples/pinkie-phone-dsh/adapter.test.mjs
+node --test examples/pinkie-phone-dsh/plan.test.mjs
 ```
 
 完整测试在仓库外的**独立、可信、空目录**中准备 SDK，安装与运行分开。不要复用工作区、用户的 DSH 主目录或全局安装。保留安装生成的锁文件以便复验。
@@ -26,7 +27,7 @@ try {
 node --test --test-reporter=spec examples/pinkie-phone-dsh/adapter.test.mjs
 ```
 
-已有同版本独立安装时只设 `TEST_DSH`。完整结果为 **8 通过、0 跳过**。两项用实际 DSH SDK 的 initialize → session/query → assistant/message → turn/end，通知还会启动本地 stdio MCP 子进程。**模拟网关和模型**，不读取登录凭据、不使用付费接口。测试从两个手机源文件核对发送模板，不是设备 UI 测试。
+已有同版本独立安装时只设 `TEST_DSH`。适配器测试为 **8 通过、0 跳过**。两项用实际 DSH SDK 的 initialize → session/query → assistant/message → turn/end，通知还会启动本地 stdio MCP 子进程。**模拟网关和模型**，不读取登录凭据、不使用付费接口。另有 2 项计划卡检查，核对双端配色、文字对比度和两处聊天入口。这些检查不代替设备 UI 测试。
 
 ## 仅供隔离开发网关联调
 
