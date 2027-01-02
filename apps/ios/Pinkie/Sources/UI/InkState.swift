@@ -59,6 +59,20 @@ enum InkState: String, CaseIterable, Sendable {
 
     var busy: Bool { self != .name && self != .offline && self != .control && self != .waiting && self.endingMs == 0 }
 
+    static let firstPhase = 0.29
+    static let firstBeatMs = 480
+
+    static func phoneActivity(reading: Bool, status: String?) -> Self? {
+        if reading { return .read }
+        if status == "正在撰写" || status == "正在保存" { return .write }
+        return status == nil ? nil : .thinking
+    }
+
+    func firstBeatDelay(from shown: Self, elapsedMs: Int) -> Int {
+        guard shown.busy, self == .done || self == .name else { return 0 }
+        return max(0, Self.firstBeatMs - max(0, elapsedMs))
+    }
+
     var endingMs: Int {
         switch self {
         case .done: 1650
@@ -72,8 +86,7 @@ enum InkState: String, CaseIterable, Sendable {
     func delayMs(from shown: Self) -> Int {
         if self == shown || self.endingMs > 0 || self == .control || self == .waiting { return 0 }
         if self == .reply && shown == .thinking { return 0 }
-        if shown == .name && self.busy { return 0 }
-        if shown.endingMs > 0 && self == .thinking { return 0 }
+        if !shown.busy && self.busy { return 0 }
         if self == .offline { return 450 }
         if shown == .offline || shown == .control || shown == .waiting || shown.endingMs > 0 { return 165 }
         if self == .name { return 320 }

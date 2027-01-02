@@ -3,6 +3,8 @@ package ai.openclaw.app.pinkie.ui
 import kotlin.math.abs
 
 internal const val INK_HOLD_MS = 700L
+internal const val INK_FIRST_BEAT_MS = 480L
+internal const val INK_FIRST_PHASE = 0.29f
 private const val RETRACT_MS = 240f
 private const val WRITE_MS = 340f
 private const val TRAVEL = 0.22f
@@ -80,6 +82,24 @@ internal class InkStage(
 
   val moving: Boolean get() = change != null
   val wakeAt: Long? get() = holdUntil.takeIf { !moving && latest != frame.title }
+
+  // Only the first beat bypasses the retract/write queue. A fast response must
+  // not replace the entire thinking stroke while the previous name is retracting.
+  fun present(
+    title: InkTitle,
+    now: Long,
+    reduced: Boolean = false,
+  ) {
+    if (!reduced && title.picture.busy && !latest.picture.busy) {
+      latest = title
+      change = null
+      elapsed = 0f
+      frame = InkFrame(title)
+      holdUntil = now + INK_FIRST_BEAT_MS
+    } else {
+      request(title, now, reduced || title.picture == Signature.Control || title.picture == Signature.Stopped)
+    }
+  }
 
   fun request(
     title: InkTitle,

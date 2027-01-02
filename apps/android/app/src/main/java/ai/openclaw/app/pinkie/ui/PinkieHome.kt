@@ -149,6 +149,7 @@ internal fun HomeScreen(
   val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
   var preferPhoneChat by rememberSaveable { mutableStateOf(true) }
   val activeComputerTask by chat.dispatch.task.collectAsState()
+  val localReading by chat.local.reading.collectAsState()
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
   val shared by app.pinkieShare.pending.collectAsState()
@@ -477,7 +478,7 @@ internal fun HomeScreen(
         }
         HomeBar(
           titleVisible = watching,
-          pending = running > 0 || activeComputerTask != null,
+          pending = running > 0,
           live = live,
           cards = cards,
           approval = approvals.isNotEmpty(),
@@ -487,7 +488,9 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           directMode = directMode,
           directState = directState,
-          hasComputerTask = activeComputerTask != null,
+          phoneWork = phoneActivity(localReading != null, activeComputerTask?.status),
+          app = app,
+          gateway = gateway,
           behind = behind,
           onSessions = { sheet = HomeSheet.SESSIONS },
           onScreen = { fullScreen = true },
@@ -704,7 +707,9 @@ private fun HomeBar(
   connected: Boolean,
   directMode: Boolean,
   directState: DirectChatState,
-  hasComputerTask: Boolean,
+  phoneWork: Signature?,
+  app: NodeApp,
+  gateway: String?,
   behind: HazeState,
   onSessions: () -> Unit,
   onScreen: () -> Unit,
@@ -722,6 +727,13 @@ private fun HomeBar(
   val barCue = if (directMode) "direct-phone" else sessionKey
   val barScope = if (directMode) "手机对话" else chatScope(sessionKey)
   val barSemantic = if (connected) "电脑在线" else "手机对话"
+  val posting =
+    !directMode &&
+      app.roomDrafts
+        .of(sessionKey, mainKey)
+        .posts
+        .visible(sessionKey, gateway)
+        .any { it.outcome == null }
   val clickLabel =
     if (directMode) {
       "Pinkie 对话 · 手机对话"
@@ -738,13 +750,15 @@ private fun HomeBar(
           connected = true,
           replying = !directState.streamingText.isNullOrBlank(),
         )
-      } else if (connected && (hasComputerTask || pending || approval || cards.isNotEmpty())) {
+      } else if (phoneWork != null && (!connected || (live.control == null && !approval && cards.none { !it.isNotice }))) {
+        phoneWork
+      } else if (connected && (pending || approval || cards.isNotEmpty() || live.control != null)) {
         signature(
-          pending = hasComputerTask || pending,
+          pending = pending,
           operating = live.working != null,
           controlled = live.control != null,
           connected = true,
-          waiting = approval || cards.isNotEmpty(),
+          waiting = approval || cards.any { !it.isNotice },
           tool = tool,
           action = action,
           replying = false,
@@ -754,7 +768,7 @@ private fun HomeBar(
       }
     } else {
       signature(
-        pending = pending,
+        pending = pending || posting,
         operating = live.working?.session == sessionKey,
         controlled = live.control != null,
         connected = connected,
@@ -764,7 +778,7 @@ private fun HomeBar(
         replying = !streaming.isNullOrBlank(),
       )
     }
-  val activeTool = if (directMode) tool.takeIf { hasComputerTask || pending } else tool
+  val activeTool = if (directMode) tool.takeIf { phoneWork == null && !directState.sending && pending } else tool
   Row(
     modifier =
       Modifier
@@ -791,7 +805,9 @@ private fun HomeBar(
         }
       } else if (!directMode && room != null) {
         val liveCaption = state.caption(barScope, activeTool).takeIf { state.busy }
-        RoomTitle(room.name, room.state, busy = state.busy, liveState = liveCaption, onBack = room.back)
+        androidx.compose.runtime.key(sessionKey) {
+          RoomTitle(room.name, room.state, busy = state.busy, visible = titleVisible, liveState = liveCaption, onBack = room.back)
+        }
       } else {
         Column(
           modifier =

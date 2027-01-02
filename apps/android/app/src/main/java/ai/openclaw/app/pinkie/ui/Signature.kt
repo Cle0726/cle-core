@@ -110,6 +110,17 @@ internal fun signature(
   }
 }
 
+internal fun phoneActivity(
+  reading: Boolean,
+  status: String?,
+): Signature? =
+  when {
+    reading -> Signature.Read
+    status == "正在撰写" || status == "正在保存" -> Signature.Write
+    status != null -> Signature.Thinking
+    else -> null
+  }
+
 internal fun signatureEnding(state: String): Signature? =
   when (state) {
     "final" -> Signature.Done

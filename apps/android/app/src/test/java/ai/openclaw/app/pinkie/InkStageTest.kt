@@ -18,6 +18,27 @@ class InkStageTest {
   private val failed = InkTitle(Signature.Failed)
 
   @Test
+  fun titlePresentsFirstActivityImmediatelyAndKeepsOneBeatForFastReplies() {
+    val stage = InkStage(name)
+    stage.present(thinking, 0)
+    assertEquals(InkFrame(thinking), stage.frame)
+    stage.present(done, 45)
+    assertEquals(thinking, stage.frame.title)
+    assertEquals(480L, requireNotNull(stage.wakeAt))
+    stage.advance(0f, 480)
+    stage.advance(580f, 1060)
+    assertEquals(InkFrame(done), stage.frame)
+    stage.present(thinking, 1061)
+    assertEquals(InkFrame(thinking), stage.frame)
+    stage.present(waiting, 1070)
+    assertTrue(stage.moving)
+    assertNull(stage.wakeAt)
+    stage.present(done, 1090, reduced = true)
+    assertEquals(InkFrame(done), stage.frame)
+    assertFalse(stage.moving)
+  }
+
+  @Test
   fun onlyTheKnotAndTheEmptyCaptionAreShared() {
     for ((old, new) in listOf(name to thinking, thinking to done, done to name, done to waiting)) {
       val stage = InkStage(old)

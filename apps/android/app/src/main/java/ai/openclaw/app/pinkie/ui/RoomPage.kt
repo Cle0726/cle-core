@@ -11,23 +11,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -128,15 +134,59 @@ internal fun RoomTitle(
   name: String,
   state: String?,
   busy: Boolean = false,
+  visible: Boolean = true,
   liveState: String? = null,
   onBack: () -> Unit,
-) = LetterType { RoomName(name, state, busy, liveState, onBack) }
+) = LetterType { RoomName(name, state, busy, visible, liveState, onBack) }
+
+/** The same passing gold as the main signature, clipped to the actual room name. */
+@Composable
+private fun roomInk(
+  busy: Boolean,
+  visible: Boolean,
+): Modifier {
+  val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+  if (!visible || scale <= 0f) return Modifier
+  var until by remember { mutableStateOf(0L) }
+  var phase by remember { mutableFloatStateOf(INK_FIRST_PHASE) }
+  LaunchedEffect(busy) {
+    if (busy) {
+      phase = INK_FIRST_PHASE
+      until = android.os.SystemClock.uptimeMillis() + INK_FIRST_BEAT_MS
+    } else {
+      delay((until - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L))
+      until = 0L
+    }
+  }
+  if (!busy && until == 0L) return Modifier
+  LaunchedEffect(scale) {
+    val start = withFrameNanos { it }
+    while (true) {
+      val time = withFrameNanos { it }
+      phase = (INK_FIRST_PHASE + (time - start) / 1_000_000f / scale / InkCue.Think.periodMs) % 1f
+    }
+  }
+  val gold = stationeryGold()
+  val fade = gold.copy(alpha = 0f)
+  return Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val center = (phase * 1.72f - 0.36f) * size.width
+    val radius = size.width * 0.3f
+    if (radius > 0f) {
+      drawRect(
+        brush = Brush.horizontalGradient(listOf(fade, gold, fade), startX = center - radius, endX = center + radius),
+        blendMode = BlendMode.SrcAtop,
+      )
+    }
+  }
+}
 
 @Composable
 private fun RoomName(
   name: String,
   state: String?,
   busy: Boolean,
+  visible: Boolean,
   liveState: String?,
   onBack: () -> Unit,
 ) {
@@ -153,11 +203,8 @@ private fun RoomName(
         .clickable(interactionSource = press, indication = null, onClickLabel = "返回主对话", onClick = onBack)
         .padding(horizontal = 12.dp, vertical = 4.dp),
   ) {
-    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = colors.ink)
+    Text(name, modifier = roomInk(busy, visible), maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = songti, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = colors.ink)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-      if (busy) {
-        CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 1.6.dp, color = accent)
-      }
       Text(
         if (subtitle == null) "‹ 主对话" else "‹ 主对话 · $subtitle",
         maxLines = 1,

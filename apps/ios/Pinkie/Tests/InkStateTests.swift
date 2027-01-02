@@ -1,6 +1,18 @@
 import Testing
 @testable import Pinkie
 
+@Test func firstBeatIsVisibleOnShortJobsWithoutDelayingStopsOrConfirmation() {
+    #expect(InkCue.think.light(at: 0.14, phase: InkState.firstPhase) > 0.9)
+    #expect(InkState.write.delayMs(from: .done) == 0)
+    #expect(InkState.done.firstBeatDelay(from: .thinking, elapsedMs: 45) == 435)
+    #expect(InkState.done.firstBeatDelay(from: .thinking, elapsedMs: 590) == 0)
+    #expect(InkState.waiting.firstBeatDelay(from: .write, elapsedMs: 1) == 0)
+    #expect(InkState.stopped.firstBeatDelay(from: .thinking, elapsedMs: 1) == 0)
+    #expect(InkState.phoneActivity(reading: true, status: nil) == .read)
+    #expect(InkState.phoneActivity(reading: false, status: "正在撰写") == .write)
+    #expect(InkState.phoneActivity(reading: false, status: nil) == nil)
+}
+
 @Test func titleUsesTheCurrentToolBeforeAnOldDesktopSignal() {
     let cases: [String: InkState] = [
         "web_search": .search, "read": .read, "exec": .write, "edit": .write, "phone_card": .write,
