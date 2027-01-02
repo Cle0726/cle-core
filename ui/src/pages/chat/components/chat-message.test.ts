@@ -1054,6 +1054,44 @@ describe("grouped chat rendering", () => {
     expect(streamingTime?.textContent?.trim()).toBe(display.label);
   });
 
+  it("collapses long quoted replies in user bubbles while keeping full quote expandable", () => {
+    const container = document.createElement("div");
+    const quotedReply = [
+      "> **碧琪:**",
+      "> 现在看系统边界这页，碧琪分三步带您想。",
+      "> 第一步：边界到底是什么。",
+      "> 第二步：三件事，每件都按“为什么不做 -> 不做带来什么好处”想。",
+      "",
+      "不是让你讲ppt啊是带我先像这个一样学习的",
+    ].join("\n");
+
+    render(
+      renderMessageGroup(
+        {
+          kind: "group",
+          key: "user:quote",
+          role: "user",
+          messages: [{ message: { role: "user", content: quotedReply }, key: "m-quote" }],
+          timestamp: 1000,
+          isStreaming: false,
+        },
+        { showReasoning: false },
+      ),
+      container,
+    );
+
+    const details = container.querySelector<HTMLDetailsElement>("details.chat-user-quote");
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector(".chat-user-quote__label")?.textContent).toContain("引用 碧琪");
+    expect(details?.querySelector(".chat-user-quote__preview")?.textContent).toContain(
+      "现在看系统边界这页",
+    );
+    expect(container.querySelector(".chat-user-quoted-reply")?.textContent).toContain(
+      "不是让你讲ppt啊是带我先像这个一样学习的",
+    );
+  });
+
   it("omits streaming bubble class for completed stream segments", () => {
     const container = document.createElement("div");
 

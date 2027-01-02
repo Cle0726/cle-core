@@ -59,6 +59,7 @@ import {
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
 import { formatChatModelLabel } from "../model-display.ts";
 import { localizedToolDetail } from "../phrases.ts";
+import { parseUserQuotedReply, type ParsedUserQuotedReply } from "../reply-quote-helpers.ts";
 import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
 import { hasLegacyToolStreamOwner } from "../tool-stream-bridge.ts";
 import {
@@ -2607,6 +2608,9 @@ export function renderGroupedMessage(
 
   // Detect pure-JSON messages and render as collapsible block
   const jsonResult = markdown && !opts.isStreaming ? detectJson(markdown) : null;
+  const parsedQuotedReply =
+    sourceRole === "user" && markdown && !opts.isStreaming ? parseUserQuotedReply(markdown) : null;
+  const userCopyText = parsedQuotedReply ? parsedQuotedReply.body : extractedText;
 
   const bubbleClasses = [
     "chat-bubble",
@@ -2826,9 +2830,15 @@ export function renderGroupedMessage(
                   </summary>
                   <pre class="chat-json-content"><code>${jsonResult.pretty}</code></pre>
                 </details>`
-              : markdown
-                ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
-                : nothing}
+              : parsedQuotedReply
+                ? renderUserQuotedReplyBubble(
+                    parsedQuotedReply,
+                    opts.isStreaming,
+                    markdownRenderOptions,
+                  )
+                : markdown
+                  ? renderMarkdownText(markdown, opts.isStreaming, markdownRenderOptions)
+                  : nothing}
             ${hasToolCards
               ? renderInlineToolCards(toolCards, {
                   toolRowLive: opts.toolRowLive,
@@ -2858,7 +2868,7 @@ export function renderGroupedMessage(
             class="chat-message-actions-row chat-message-actions-row--user pinkie-msg-row pinkie-msg-row--user"
           >
             ${renderMessageVariants(opts.messageActions, userEntryId, Boolean(opts.isPaneBusy))}
-            ${renderCopyButton(extractedText, "复制")}
+            ${renderCopyButton(userCopyText, "复制")}
             ${canEditUserMessage
               ? renderEditButton(
                   messageKey,
@@ -2914,6 +2924,54 @@ function openMentionRef(event: Event) {
   }
 }
 
+function renderUserQuotedReplyBubble(
+  parsed: ParsedUserQuotedReply,
+  isStreaming: boolean,
+  markdownRenderOptions: MarkdownRenderOptions,
+) {
+  const quoteLabel = parsed.sender ? `引用 ${parsed.sender}` : "引用原文";
+  return html`
+    <div class="chat-user-quoted-reply">
+      ${parsed.expandable
+        ? html`
+            <details class="chat-user-quote">
+              <summary class="chat-user-quote__summary">
+                <span class="chat-user-quote__head">
+                  <span class="chat-user-quote__label">
+                    <svg class="chat-user-quote__icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+                    </svg>
+                    <span>${quoteLabel}</span>
+                  </span>
+                  <span class="chat-user-quote__toggle" aria-hidden="true">
+                    <span class="chat-user-quote__toggle-more">展开</span>
+                    <span class="chat-user-quote__toggle-less">收起</span>
+                  </span>
+                </span>
+                <span class="chat-user-quote__preview">${parsed.previewText}</span>
+              </summary>
+              <div class="chat-user-quote__full">
+                ${renderMarkdownText(parsed.quoteMarkdown, false, markdownRenderOptions)}
+              </div>
+            </details>
+          `
+        : html`
+            <div class="chat-user-quote chat-user-quote--compact">
+              <div class="chat-user-quote__head">
+                <span class="chat-user-quote__label">
+                  <svg class="chat-user-quote__icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M5.5 3.5 2.5 6.5l3 3M3 6.5h6a4 4 0 0 1 4 4v2"></path>
+                  </svg>
+                  <span>${quoteLabel}</span>
+                </span>
+              </div>
+              <div class="chat-user-quote__preview">${parsed.previewText}</div>
+            </div>
+          `}
+      ${renderMarkdownText(parsed.body, isStreaming, markdownRenderOptions)}
+    </div>
+  `;
+}
 function renderMarkdownText(
   markdown: string,
   isStreaming: boolean,

@@ -7769,6 +7769,19 @@ html:not([data-laolao-plain-composer]) .agent-chat__input > .agent-chat__compose
   min-width: 0;
   margin: 0 6px;
 }
+/* 引用预览条放在输入盒上方（兼容旧结构时也不得落入第 2 行 auto 列撑爆窄分屏）。 */
+html:not([data-laolao-plain-composer]) .agent-chat__composer-shell > .chat-reply-preview {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 2px;
+}
+html:not([data-laolao-plain-composer]) .agent-chat__input > .chat-reply-preview {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 6px;
+}
 html:not([data-laolao-plain-composer]) .agent-chat__input openclaw-tooltip {
   display: contents;
 }
