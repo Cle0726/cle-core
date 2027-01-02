@@ -283,4 +283,11 @@ describe("splitMediaFromOutput", () => {
       extractMarkdownImages,
     );
   });
+
+  it("keeps unquoted external volume paths with multiple spaces intact", () => {
+    expectParsedMediaOutputCase("Done\nMEDIA:/Volumes/w w w/U盘整理记录-20270101.md", {
+      text: "Done",
+      mediaUrls: ["/Volumes/w w w/U盘整理记录-20270101.md"],
+    });
+  });
 });

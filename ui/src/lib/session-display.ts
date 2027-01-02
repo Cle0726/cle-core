@@ -26,7 +26,15 @@ type SessionKeyInfo = {
 type SessionDisplayRow = {
   label?: string;
   displayName?: string;
+  derivedTitle?: string;
 };
+
+const RAW_INTERNAL_SESSION_KEY_RE =
+  /^(?:agent:[a-z0-9_-]+:[^\s]*|(?:direct|dm|group|channel):[^\s]+)$/i;
+
+function isRawInternalSessionKey(value: string): boolean {
+  return RAW_INTERNAL_SESSION_KEY_RE.test(value.trim());
+}
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -78,6 +86,12 @@ function parseSessionKey(key: string): SessionKeyInfo {
     }
   }
 
+  // Other internal agent session keys (e.g. agent:learning:..., agent:project:...)
+  // should never leak raw keys into user-visible labels.
+  if (/^agent:[^:]+:.+$/i.test(key)) {
+    return { prefix: "", fallbackName: "新会话" };
+  }
+
   // Unknown: return key as-is.
   return { prefix: "", fallbackName: key };
 }
@@ -85,6 +99,7 @@ function parseSessionKey(key: string): SessionKeyInfo {
 export function resolveSessionDisplayName(key: string, row?: SessionDisplayRow): string {
   const label = normalizeOptionalString(row?.label) ?? "";
   const displayName = normalizeOptionalString(row?.displayName) ?? "";
+  const derivedTitle = normalizeOptionalString(row?.derivedTitle) ?? "";
   const { prefix, fallbackName } = parseSessionKey(key);
 
   const applyTypedPrefix = (name: string): string => {
@@ -95,11 +110,14 @@ export function resolveSessionDisplayName(key: string, row?: SessionDisplayRow):
     return prefixPattern.test(name) ? name : `${prefix} ${name}`;
   };
 
-  if (label && label !== key) {
+  if (label && label !== key && !isRawInternalSessionKey(label)) {
     return applyTypedPrefix(label);
   }
-  if (displayName && displayName !== key) {
+  if (displayName && displayName !== key && !isRawInternalSessionKey(displayName)) {
     return applyTypedPrefix(displayName);
+  }
+  if (derivedTitle && derivedTitle !== key && !isRawInternalSessionKey(derivedTitle)) {
+    return applyTypedPrefix(derivedTitle);
   }
   return fallbackName;
 }

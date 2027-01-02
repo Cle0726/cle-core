@@ -50,6 +50,7 @@ import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "../inp
 import type { QueueSteerView } from "../queue-steer-native.ts";
 import type { RealtimeTalkConversationEntry } from "../realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "../realtime-talk.ts";
+import { formatReplyPreviewText } from "../reply-quote-helpers.ts";
 import { CHAT_RUN_STATUS_TOAST_DURATION_MS, type ChatRunUiStatus } from "../run-lifecycle.ts";
 import { renderRunStatusBar } from "../run-status-bar.ts";
 import type { RunStatusActionId, RunStatusView } from "../run-status-describe.ts";
@@ -2452,36 +2453,35 @@ export function renderChatComposer(props: ChatComposerProps) {
             </div>
           `
         : nothing}
+      ${props.replyTarget
+        ? html`
+            <div class="chat-reply-preview">
+              <span class="chat-reply-preview__icon">${icons.messageSquare}</span>
+              <span class="chat-reply-preview__label"
+                >Replying to ${props.replyTarget.senderLabel ?? "message"}</span
+              >
+              <span class="chat-reply-preview__text"
+                >${formatReplyPreviewText(props.replyTarget.text, 120) ||
+                props.replyTarget.text.slice(0, 120)}</span
+              >
+              <button
+                type="button"
+                class="chat-reply-preview__dismiss"
+                @click=${() => props.onClearReply?.()}
+                aria-label="Cancel reply"
+                title="Cancel reply"
+              >
+                ${icons.x}
+              </button>
+            </div>
+          `
+        : nothing}
       <div
         class="agent-chat__input"
         @click=${(event: MouseEvent) => focusComposerFromChrome(event, canCompose)}
       >
         ${slashMenuVisible ? renderSlashMenu(requestUpdate, props, visibleDraft) : nothing}
         ${renderAttachmentPreview(props)}
-        ${props.replyTarget
-          ? html`
-              <div class="chat-reply-preview">
-                <span class="chat-reply-preview__icon">${icons.messageSquare}</span>
-                <span class="chat-reply-preview__label"
-                  >Replying to ${props.replyTarget.senderLabel ?? "message"}</span
-                >
-                <span class="chat-reply-preview__text"
-                  >${props.replyTarget.text.slice(0, 120)}${props.replyTarget.text.length > 120
-                    ? "..."
-                    : ""}</span
-                >
-                <button
-                  type="button"
-                  class="chat-reply-preview__dismiss"
-                  @click=${() => props.onClearReply?.()}
-                  aria-label="Cancel reply"
-                  title="Cancel reply"
-                >
-                  ${icons.x}
-                </button>
-              </div>
-            `
-          : nothing}
         <div class="agent-chat__composer-status-stack">
           ${renderFallbackIndicator(props.fallbackStatus)}
           ${renderCompactionIndicator(props.compactionStatus)}
