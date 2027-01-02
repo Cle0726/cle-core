@@ -500,6 +500,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   web_gpt: "请网页 GPT 帮忙",
   pinkie_sessions: "整理会话",
   pinkie_models: "看可用模型",
+  pinkie_critique: "挑成品的毛病",
   metre_memory: "项目记忆",
 };
 
