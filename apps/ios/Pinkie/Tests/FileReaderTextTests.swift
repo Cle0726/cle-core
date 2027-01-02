@@ -171,6 +171,25 @@ struct FileReaderTextTests {
         #expect(!pc.asked.contains { $0.contains(room) })
     }
 
+    @MainActor @Test func lostWaitResponseOnlyRechecksTheAcknowledgedRun() async throws {
+        let pc = FakeComputer()
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone") { method, params, timeout in
+            let reply = try await pc.request(method, params, timeout)
+            if method == "agent.wait", pc.asked.count == 2 { throw PinkieProblem(text: "请求超时") }
+            return reply
+        }
+        let id = child.id.uuidString.lowercased()
+        pc.answers["chat.send"] = jsonText(["runId": id, "status": "started"])
+        pc.answers["agent.wait"] = jsonText(["runId": id, "status": "ok"])
+        pc.answers["chat.history"] = #"{"messages":[{"role":"assistant","content":"收到"}]}"#
+        pc.answers["sessions.patch"] = #"{"ok":true}"#
+        let receipt = try await child.run("测试") { _ in }
+        #expect(receipt.archived && receipt.text == "收到")
+        let methods = pc.asked.map { String($0.prefix(while: { $0 != " " })) }
+        #expect(methods == ["chat.send", "agent.wait", "agent.wait", "chat.history", "sessions.patch"])
+        #expect(pc.asked.last?.contains(child.key) == true)
+    }
+
     @MainActor @Test func lostWorkerAcknowledgementNeverArchivesOrRetries() async throws {
         let pc = FakeComputer()
         let child = PhoneWorker(parent: "agent:main:pinkie-phone", request: pc.request)

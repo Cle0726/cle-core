@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,7 @@ internal class PhoneWorker(
         )
       if (ack.string("runId") != id || ack.string("status") !in setOf("started", "in_flight", "ok")) return uncertain
       var stopSent = false
+      var rechecked = false
       for (attempt in 0 until 150) {
         if (stopping && !stopSent) {
           progress("正在请求停止")
@@ -139,14 +141,22 @@ internal class PhoneWorker(
         }
         progress(if (stopSent) "等待停止确认" else "电脑处理中")
         val state =
-          call(
-            "agent.wait",
-            buildJsonObject {
-              put("runId", id)
-              put("timeoutMs", 4_000)
-            },
-            10_000L,
-          )
+          try {
+            call(
+              "agent.wait",
+              buildJsonObject {
+                put("runId", id)
+                put("timeoutMs", 4_000)
+              },
+              15_000L,
+            )
+          } catch (_: GatewayRequestOutcomeUnknown) {
+            // A cold desktop can stall the first wait. The accepted job is still running.
+            if (rechecked) return uncertain
+            rechecked = true
+            delay(450)
+            continue
+          }
         if (state.string("runId") != id) return uncertain
         val status = state.string("status")
         val stopped = state.string("stopReason") in setOf("rpc", "stop", "aborted")

@@ -120,6 +120,37 @@ class ComputerHandoffTest {
     }
 
   @Test
+  fun lostWaitResponseOnlyRetriesAnAcknowledgedRunAndArchivesItsOwnKey() =
+    runTest {
+      for (outage in listOf(false, true)) {
+        val calls = mutableListOf<String>()
+        lateinit var worker: PhoneWorker
+        worker =
+          PhoneWorker("agent:main:pinkie-phone") { method, raw, _ ->
+            calls += method
+            when (method) {
+              "chat.send" -> """{"runId":"${worker.id}","status":"started"}"""
+              "agent.wait" -> {
+                assertTrue(raw.contains(worker.id))
+                if (calls.size == 2 || outage) throw GatewayRequestOutcomeUnknown("request timeout")
+                """{"runId":"${worker.id}","status":"ok"}"""
+              }
+              "chat.history" -> """{"messages":[{"role":"assistant","content":"收到"}]}"""
+              "sessions.patch" -> {
+                assertTrue(raw.contains(worker.key))
+                """{"ok":true}"""
+              }
+              else -> error(method)
+            }
+          }
+        val receipt = worker.run("测试") {}
+        assertEquals(!outage, receipt.archived)
+        val final = if (outage) emptyList() else listOf("chat.history", "sessions.patch")
+        assertEquals(listOf("chat.send", "agent.wait", "agent.wait") + final, calls)
+      }
+    }
+
+  @Test
   fun onlyTheTerminalWorkersArchiveCanRetryAnActiveRunRefusal() =
     runTest {
       for (busy in listOf(true, false)) {
