@@ -1,12 +1,10 @@
 /* chat-usage.ts -- standalone TS port of laolao-chat-usage.js.
- * Per-reply usage line + session total in the context panel, for all modes except Metre (Metre has its own).
+ * Sidebar usage entry + session total in the context panel, for all modes except Metre (Metre has its own).
  *
  * Pure functions (usageLine / sessionTotals / sessionTotalLine) have zero side effects and are unit
  * tested directly. DOM wiring lives behind `initChatUsage`, which must be called explicitly by a
  * caller -- importing this module never touches the DOM or any global by itself. Reuses the host
  * app's existing polling helper for re-paint instead of adding a new observer. */
-
-import { matchHistoryItem } from "../../pages/chat/message-actions-helpers.ts";
 
 export interface ChatUsage {
   input?: number;
@@ -303,71 +301,6 @@ function ensureSidebarEntry(): void {
   controls.append(btn);
 }
 
-function findMessageForBubble(
-  bubble: HTMLElement,
-  history: readonly ChatUsageMessage[],
-): ChatUsageMessage | undefined {
-  const id = String(bubble.dataset.messageId || "");
-  const matched = matchHistoryItem(id, history);
-  if (matched) {
-    return matched as ChatUsageMessage;
-  }
-  // The legacy renderer also emitted a suffixed direct id; accept only an
-  // unambiguous match so two historical messages cannot share a usage line.
-  const matches = history.filter((message) => {
-    const directId = message?.id || message?.messageId;
-    return directId && id.startsWith(`msg:${directId}:`);
-  });
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-// 每条助手回复底下一行：和 chat-group-footer__meta 里的时间戳同一排。
-function paintReplies(pane: ChatPaneElement, history: unknown): void {
-  if (!Array.isArray(history)) {
-    pane.querySelectorAll(".pk-chat-usage-line").forEach((node) => node.remove());
-    return;
-  }
-  const messages = history as ChatUsageMessage[];
-  const thread = pane.querySelector(".chat-thread-inner") || pane;
-  for (const group of thread.querySelectorAll(".chat-group.assistant")) {
-    if (
-      group.closest(".pinkie-session-cards") ||
-      group.classList.contains("chat-group--timeline-step")
-    ) {
-      continue;
-    }
-    const meta = group.querySelector(".chat-group-footer__meta, .chat-group-footer");
-    if (!meta) {
-      continue;
-    }
-    const bubbles = Array.from(
-      group.querySelectorAll<HTMLElement>(".chat-bubble[data-message-id]"),
-    );
-    let usage: ChatUsage | undefined;
-    for (const bubble of bubbles) {
-      const item = findMessageForBubble(bubble, messages);
-      if (item?.role === "assistant" && item.usage) {
-        usage = item.usage;
-      }
-    }
-    const line = usageLine(usage ?? null);
-    let node = meta.querySelector(":scope > .pk-chat-usage-line");
-    if (!line) {
-      if (node) {
-        node.remove();
-      }
-      continue;
-    }
-    if (!node) {
-      node = el("span", "pk-chat-usage-line");
-      meta.append(node);
-    }
-    if (node.textContent !== line) {
-      node.textContent = line;
-    }
-  }
-}
-
 // 本会话合计放在右边圆环点开的「上下文」面板里：单独占一行会把输入框顶高，
 // 而项目模式的按钮行本来就排满了。
 function paintTotal(pane: ChatPaneElement, history: unknown): void {
@@ -422,7 +355,7 @@ export function paint(): void {
     return;
   }
   const history = pane.state?.chatMessages;
-  paintReplies(pane, history);
+  pane.querySelectorAll(".pk-chat-usage-line").forEach((node) => node.remove());
   paintTotal(pane, history);
 }
 

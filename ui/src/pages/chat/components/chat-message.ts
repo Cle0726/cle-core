@@ -41,7 +41,6 @@ import {
 import type { EmbedSandboxMode } from "../../../lib/chat/tool-display.ts";
 import { resolveToolDisplay } from "../../../lib/chat/tool-display.ts";
 import { resolveUiHourCycleOptions } from "../../../lib/format.ts";
-import { formatCompactTokenCount } from "../../../lib/format.ts";
 import { openExternalUrlSafe } from "../../../lib/open-external-url.ts";
 import { stripThinkingTags } from "../../../lib/strip-thinking-tags.ts";
 import "../../../components/tooltip.ts";
@@ -54,7 +53,6 @@ import {
 } from "../ask-user-helpers.ts";
 import { renderChatAvatar } from "../chat-avatar.ts";
 import type { CheckpointButtonView } from "../checkpoint-native.ts";
-import { findDeepThinkTier } from "../deep-think-helpers.ts";
 import {
   entryIdOf,
   isReadonlySessionKey,
@@ -62,7 +60,6 @@ import {
   markdownToPlainText,
 } from "../message-actions-helpers.ts";
 import type { MessageActionsRuntime } from "../message-actions-runtime.ts";
-import { formatChatModelLabel } from "../model-display.ts";
 import { localizedToolDetail } from "../phrases.ts";
 import { parseUserQuotedReply, type ParsedUserQuotedReply } from "../reply-quote-helpers.ts";
 import { STREAM_CURSOR_CLASS } from "../stream-fx.ts";
@@ -167,55 +164,6 @@ export function formatChatTimestampForDisplay(timestamp: number): ChatTimestampD
   };
   chatTimestampCache.set(key, display);
   return display;
-}
-
-function renderChatTimestamp(timestamp: number, interactive = false) {
-  const display = formatChatTimestampForDisplay(timestamp);
-  return html`
-    <time
-      class="chat-group-timestamp"
-      datetime=${display.dateTime}
-      title=${interactive ? nothing : display.title}
-    >
-      ${display.label}
-    </time>
-  `;
-}
-
-function resolveMessageMetaDetails(target: EventTarget | null): HTMLDetailsElement | null {
-  if (target instanceof HTMLDetailsElement) {
-    return target;
-  }
-  return target instanceof HTMLElement
-    ? target.closest<HTMLDetailsElement>("details.msg-meta")
-    : null;
-}
-
-function previewMessageMeta(event: PointerEvent | FocusEvent) {
-  const details = resolveMessageMetaDetails(event.currentTarget);
-  if (!details || details.open || ("pointerType" in event && event.pointerType === "touch")) {
-    return;
-  }
-  details.dataset.preview = "true";
-  details.open = true;
-}
-
-function closeMessageMetaPreview(event: PointerEvent | FocusEvent) {
-  const details = resolveMessageMetaDetails(event.currentTarget);
-  if (!details || details.dataset.preview !== "true" || details.matches(":hover, :focus-within")) {
-    return;
-  }
-  delete details.dataset.preview;
-  details.open = false;
-}
-
-function pinMessageMetaPreview(event: MouseEvent) {
-  const details = resolveMessageMetaDetails(event.currentTarget);
-  if (details?.dataset.preview !== "true") {
-    return;
-  }
-  event.preventDefault();
-  delete details.dataset.preview;
 }
 
 export function resetAssistantAttachmentAvailabilityCacheForTest() {
@@ -713,7 +661,6 @@ export function renderStreamGroup(parts: StreamGroupPart[], opts: StreamGroupOpt
           ? html`
               <div class="chat-group-footer">
                 <span class="chat-sender-name">${name}</span>
-                ${renderChatTimestamp(footerStartedAt)}
               </div>
             `
           : nothing}
@@ -825,9 +772,6 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
         : normalizedRole === "tool"
           ? "tool"
           : "other";
-
-  // Aggregate usage/cost/model across all messages in the group
-  const meta = extractGroupMeta(group, opts.contextWindow ?? null);
 
   if (normalizedRole === "tool" && opts.showToolCalls === false) {
     return nothing;
@@ -943,7 +887,6 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
           </div>
           <div class="chat-group-footer">
             <span class="chat-sender-name">Activity</span>
-            ${renderChatTimestamp(group.timestamp)}
             ${opts.onDelete ? renderDeleteButton(opts.onDelete, "right") : nothing}
           </div>
         </div>
@@ -1037,7 +980,6 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
               ? renderDeleteButton(opts.onDelete, "left")
               : nothing}
             <span class="chat-sender-name">${who}</span>
-            ${renderMessageMeta(group.timestamp, meta, opts.deepThinkTier)}
           </div>
           ${showNativeAssistantActions ||
           wholeTurnMarkdown ||
@@ -1087,168 +1029,6 @@ export function renderMessageGroup(group: MessageGroup, opts: RenderMessageGroup
         </div>
       </div>
     </div>
-  `;
-}
-
-// ── Per-message metadata (tokens, cost, model, context %) ──
-
-type GroupMeta = {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number;
-  model: string | null;
-  contextPercent: number | null;
-};
-
-function extractGroupMeta(group: MessageGroup, contextWindow: number | null): GroupMeta | null {
-  let input = 0;
-  let output = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  let cost = 0;
-  let model: string | null = null;
-  let hasUsage = false;
-  let maxPromptTokens = 0;
-
-  for (const { message } of group.messages) {
-    const m = message as Record<string, unknown>;
-    if (m.role !== "assistant") {
-      continue;
-    }
-    const usage = m.usage as Record<string, number> | undefined;
-    if (usage) {
-      hasUsage = true;
-      const callInput = usage.input ?? usage.inputTokens ?? 0;
-      const callOutput = usage.output ?? usage.outputTokens ?? 0;
-      const callCacheRead = usage.cacheRead ?? usage.cache_read_input_tokens ?? 0;
-      const callCacheWrite = usage.cacheWrite ?? usage.cache_creation_input_tokens ?? 0;
-      input += callInput;
-      output += callOutput;
-      cacheRead += callCacheRead;
-      cacheWrite += callCacheWrite;
-      maxPromptTokens = Math.max(maxPromptTokens, callInput + callCacheRead + callCacheWrite);
-    }
-    const c = m.cost as Record<string, number> | undefined;
-    if (c?.total) {
-      cost += c.total;
-    }
-    if (typeof m.model === "string" && m.model !== "gateway-injected") {
-      model = m.model;
-    }
-  }
-
-  if (!hasUsage && !model) {
-    return null;
-  }
-
-  const contextPercent =
-    contextWindow && maxPromptTokens > 0
-      ? Math.min(Math.round((maxPromptTokens / contextWindow) * 100), 100)
-      : null;
-
-  return { input, output, cacheRead, cacheWrite, cost, model, contextPercent };
-}
-
-function renderMessageMeta(
-  timestamp: number,
-  meta: GroupMeta | null,
-  deepThinkTier?: string | null,
-) {
-  if (!meta) {
-    return renderChatTimestamp(timestamp);
-  }
-
-  const parts: Array<ReturnType<typeof html>> = [];
-
-  // Token counts: ↑input ↓output
-  if (meta.input) {
-    parts.push(html`<span class="msg-meta__tokens">↑${formatCompactTokenCount(meta.input)}</span>`);
-  }
-  if (meta.output) {
-    parts.push(
-      html`<span class="msg-meta__tokens">↓${formatCompactTokenCount(meta.output)}</span>`,
-    );
-  }
-
-  // Cache: R/W
-  if (meta.cacheRead) {
-    parts.push(
-      html`<span class="msg-meta__cache">R${formatCompactTokenCount(meta.cacheRead)}</span>`,
-    );
-  }
-  if (meta.cacheWrite) {
-    parts.push(
-      html`<span class="msg-meta__cache">W${formatCompactTokenCount(meta.cacheWrite)}</span>`,
-    );
-  }
-
-  // Cost
-  if (meta.cost > 0) {
-    parts.push(html`<span class="msg-meta__cost">$${meta.cost.toFixed(4)}</span>`);
-  }
-
-  // Context %
-  if (meta.contextPercent !== null) {
-    const pct = meta.contextPercent;
-    const cls =
-      pct >= 90
-        ? "msg-meta__ctx msg-meta__ctx--danger"
-        : pct >= 75
-          ? "msg-meta__ctx msg-meta__ctx--warn"
-          : "msg-meta__ctx";
-    parts.push(html`<span class="${cls}">${pct}% ctx</span>`);
-  }
-
-  // K6-7c: deep-think tier badge from the session's thinkingLevel (pure projection).
-  const tier = deepThinkTier ? findDeepThinkTier(deepThinkTier) : undefined;
-  if (tier) {
-    parts.push(
-      html`<span class="msg-meta__tier" aria-label=${`深度思考：${tier.label}`}
-        >${tier.label}</span
-      >`,
-    );
-  }
-
-  // K6-5c follow-up: the readable model name stays on the meta row beside the
-  // timestamp. Keeping it in the hover popover puts an absolutely-positioned
-  // capsule over the bubble's bottom edge.
-  const modelLabel = meta.model ? formatChatModelLabel(meta.model) : "";
-
-  if (parts.length === 0 && !modelLabel) {
-    return renderChatTimestamp(timestamp);
-  }
-
-  const display = formatChatTimestampForDisplay(timestamp);
-  const metaRow = html`
-    ${renderChatTimestamp(timestamp, true)}
-    ${modelLabel ? html`<span class="msg-meta__model">${modelLabel}</span>` : nothing}
-  `;
-
-  // With no token/cost/context parts there is nothing to reveal: render the
-  // row directly so no empty .msg-meta__details box shows above the timestamp.
-  if (parts.length === 0) {
-    return html`<span class="msg-meta__summary">${metaRow}</span>`;
-  }
-
-  return html`
-    <details
-      class="msg-meta"
-      @pointerenter=${previewMessageMeta}
-      @pointerleave=${closeMessageMetaPreview}
-      @focusin=${previewMessageMeta}
-      @focusout=${closeMessageMetaPreview}
-    >
-      <summary
-        class="msg-meta__summary"
-        aria-label=${`Message context for ${display.title}`}
-        @click=${pinMessageMetaPreview}
-      >
-        ${metaRow}
-      </summary>
-      <span class="msg-meta__details">${parts}</span>
-    </details>
   `;
 }
 
