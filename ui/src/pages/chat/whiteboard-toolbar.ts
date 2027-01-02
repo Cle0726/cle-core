@@ -18,6 +18,7 @@ const paths: Record<string, string> = {
   expand: "M4 10V4h6M4 4l6 6m10 4v6h-6m6 0-6-6",
   close: "M6 6l12 12M18 6 6 18",
   copy: "M8 8h12v12H8zM4 16V4h12",
+  format: "M4 6h12M4 12h16M4 18h10M19 4l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z",
   delete: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7",
 };
 
@@ -92,6 +93,7 @@ export function setupWhiteboardMenus(
       previous.focus({ preventScroll: true });
     } else if (
       (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
       event.key.toLowerCase() === "f" &&
       !(event.target as HTMLElement).closest("textarea, input:not([type=search])")
     ) {

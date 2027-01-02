@@ -32,6 +32,7 @@ import {
   type WhiteboardWindowBounds,
 } from "./chat-whiteboard.ts";
 import {
+  formatWhiteboardNoteText,
   layoutWhiteboardMarkdown,
   prepareMarkdownImportNotes,
   type MdMatchPoint,
@@ -134,6 +135,7 @@ type WhiteboardPageMeta = {
 
 const MAX_INK_POINTS = 2000;
 const WINDOW_PREF_KEY = "pinkie-whiteboard-window";
+const WINDOW_DETACH_PREF_KEY = "pinkie-whiteboard-detached";
 const SERVER_FIELDS = new Set(["rev", "by", "updatedAt", "deleted"]);
 // Single-key tool shortcuts, matching the legacy toolbar.
 const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>([
@@ -224,6 +226,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       zoomCentre(direction === "reset" ? 1 / view.z : direction === "in" ? 1.25 : 1 / 1.25),
     onDelete: deleteSelection,
     onDuplicate: () => duplicateSelection(),
+    onFormatText: (all) => formatNotes(Boolean(all)),
     onArrange: (mode) => {
       const before = selectedItems().filter((it) => it.kind !== "link");
       if (before.length > 1) {
@@ -242,6 +245,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
               say("请先切回原会话再收回，或关闭独立窗口");
               return;
             }
+            const docking = Boolean(detached.current);
+            saveDetachedPreference(!docking);
             void detached.toggle();
           }
         : undefined,
@@ -347,6 +352,28 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const width = win.innerWidth || doc.documentElement?.clientWidth || 1280;
     const height = win.innerHeight || doc.documentElement?.clientHeight || 800;
     return { width, height, topInset: computeTopInset() };
+  }
+
+  const supportsDetach =
+    host === "gateway" && doc.documentElement.dataset.pinkieWhiteboardWindow === "1";
+
+  function wantDetachedByDefault(): boolean {
+    if (!supportsDetach) {
+      return false;
+    }
+    try {
+      return win.localStorage.getItem(WINDOW_DETACH_PREF_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+
+  function saveDetachedPreference(value: boolean): void {
+    try {
+      win.localStorage.setItem(WINDOW_DETACH_PREF_KEY, value ? "1" : "0");
+    } catch {
+      // Storage blocked or full.
+    }
   }
 
   function loadWindowPreference(): void {
@@ -599,6 +626,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       selection.some((it) => it.kind === "ink" || it.kind === "note")
     );
     refs.context.hidden = !hasSelection && refs.colorsBox.hidden;
+    refs.formatBtn.hidden = !selection.some((it) => it.kind === "note");
     refs.arrange.hidden = selection.length < 2;
     refs.copyBtn.hidden = !hasSelection || item?.kind === "link";
     refs.delBtn.hidden = !hasSelection;
@@ -1957,8 +1985,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         say("已按文字高度自动展开便签");
         return;
       }
-      if (!handle) {
-        openEditor(item ?? newNote(world));
+      if (!handle && item) {
+        openEditor(item);
       }
       return;
     }
@@ -2353,6 +2381,11 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       setTool("select");
       return;
     }
+    if (mod && ev.shiftKey && lower === "f") {
+      ev.preventDefault();
+      formatNotes(!selectedItems().some((it) => it.kind === "note"));
+      return;
+    }
     if (mod && lower === "d" && selected.size) {
       ev.preventDefault();
       duplicateSelection();
@@ -2425,6 +2458,77 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       setTool(tool);
     }
   }
+  function formatNotes(all: boolean): void {
+    commitEdit();
+    const candidates = (all ? [...items.values()] : selectedItems()).filter(
+      (it): it is Extract<WhiteboardItem, { kind: "note" }> =>
+        it.kind === "note" && Boolean(it.text.trim()),
+    );
+    if (!candidates.length) {
+      say(all ? "白板上还没有可排版的便签文字" : "先选中一张带文字的便签再点排版整理");
+      return;
+    }
+    const measure = styledMeasurer(doc);
+    const ordered = [...candidates].sort((a, b) => a.y - b.y || a.x - b.x);
+    const nextList = ordered.map((note) => {
+      const nextText = formatWhiteboardNoteText(note.text);
+      let nextW = Math.round(note.w);
+      if (nextW > 480) {
+        nextW = nextText.length > 140 ? 440 : 400;
+      } else if (nextW < 340 && nextText.length > 44) {
+        nextW = 380;
+      } else {
+        nextW = Math.max(300, Math.min(460, nextW));
+      }
+      const layout = layoutWhiteboardMarkdown(nextText, {
+        x: 0,
+        y: 0,
+        w: nextW,
+        h: 4000,
+        measure,
+        unbounded: true,
+      });
+      const nextH = Math.max(96, Math.min(3600, Math.ceil(layout.totalHeight + 12)));
+      return {
+        ...note,
+        text: nextText,
+        w: nextW,
+        h: nextH,
+      };
+    });
+    // Gently push vertically stacked notes apart when formatting increases card height.
+    for (let i = 1; i < nextList.length; i++) {
+      const cur = nextList[i];
+      let minY = cur.y;
+      for (let j = 0; j < i; j++) {
+        const prev = nextList[j];
+        const horizOverlap = Math.min(prev.x + prev.w, cur.x + cur.w) > Math.max(prev.x, cur.x) + 8;
+        if (horizOverlap && prev.y + prev.h + 18 > minY) {
+          minY = prev.y + prev.h + 18;
+        }
+      }
+      if (minY !== cur.y) {
+        nextList[i] = { ...cur, y: Math.round(minY) };
+      }
+    }
+    const changedBefore: WhiteboardItem[] = [];
+    const changedAfter: WhiteboardItem[] = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const b = ordered[i];
+      const a = nextList[i];
+      if (b.text !== a.text || b.w !== a.w || b.h !== a.h || b.y !== a.y) {
+        changedBefore.push(b);
+        changedAfter.push(a);
+      }
+    }
+    if (!changedAfter.length) {
+      say("排版已经很规整了");
+      return;
+    }
+    change(changedBefore, changedAfter);
+    say(`已整理 ${changedAfter.length} 张便签排版（⌘Z 可撤销）`);
+  }
+
   function keyup(ev: KeyboardEvent): void {
     if (ev.code === "Space" && spacePanning) {
       spacePanning = false;
@@ -2579,9 +2683,23 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!windowDrag || ev.pointerId !== windowDrag.pointerId) {
       return;
     }
-    const resized = windowDrag.mode === "resize";
+    const mode = windowDrag.mode;
+    const resized = mode === "resize";
     windowDrag = null;
     refs.dialog.classList.remove("is-resizing");
+    if (mode === "move" && supportsDetach && !detached.current) {
+      const vp = viewportMetrics();
+      const draggedOutside =
+        ev.clientX < -16 ||
+        ev.clientX > vp.width + 16 ||
+        ev.clientY < -16 ||
+        ev.clientY > vp.height + 16;
+      if (draggedOutside) {
+        saveDetachedPreference(true);
+        void detached.open();
+        return;
+      }
+    }
     if (resized && items.size) {
       fit();
     }
@@ -2654,6 +2772,14 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       if (currentKey() !== sessionKey) {
         say("独立白板仍属于原来的会话，关闭后可打开新会话的白板");
       }
+      // Re-raising through the same trusted popup URL also deminiaturizes on macOS.
+      if (supportsDetach) {
+        try {
+          win.open("about:blank#pinkie-whiteboard", "_blank", "popup");
+        } catch {
+          // Fallback to plain focus below.
+        }
+      }
       detached.current.focus();
       return true;
     }
@@ -2667,6 +2793,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!refs.dialog.isConnected) {
       doc.body.append(refs.scrim, refs.dialog);
     }
+    // Open the native OS window synchronously inside the click gesture (before any await)
+    // when the host supports it and the user hasn't explicitly docked the board inside.
+    let openingDetached: Promise<boolean> | null = null;
+    if (wantDetachedByDefault()) {
+      refs.dialog.hidden = false;
+      openingDetached = detached.open();
+    }
     if (k !== sessionKey) {
       cancelPreview();
       commitEdit();
@@ -2674,6 +2807,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         saveView(true);
         await chain;
         if (disposed || currentKey() !== k) {
+          if (openingDetached) {
+            detached.dock();
+          }
           return false;
         }
       }
@@ -2699,9 +2835,14 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     loadWindowPreference();
     refs.dialog.hidden = false;
-    place();
-    if (!windowFloating) {
-      showBackdrop();
+    if (openingDetached) {
+      await openingDetached;
+    }
+    if (!detached.current) {
+      place();
+      if (!windowFloating) {
+        showBackdrop();
+      }
     }
     stopPoll?.();
     stopPoll = schedule(() => {

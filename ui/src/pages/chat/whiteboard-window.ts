@@ -56,22 +56,21 @@ export function createWhiteboardWindow(
     callbacks.close();
   }
 
-  async function toggle() {
-    if (popup) {
-      dock();
-      callbacks.restore();
-      return;
+  async function open(): Promise<boolean> {
+    if (popup && !popup.closed) {
+      popup.focus();
+      return true;
     }
     // Opening must happen synchronously inside the click, before loading the small board stylesheet.
     try {
       const child = owner.open(
         "about:blank#pinkie-whiteboard",
         "_blank",
-        "popup,width=1000,height=680",
+        "popup,width=920,height=680",
       );
       if (!child) {
         callbacks.failed();
-        return;
+        return false;
       }
       popup = child;
       child.addEventListener("pagehide", closed);
@@ -79,11 +78,11 @@ export function createWhiteboardWindow(
       owner.addEventListener("pagehide", callbacks.close);
       const { default: css } = await import("../../styles/chat/whiteboard.css?inline");
       if (popup !== child) {
-        return;
+        return false;
       }
       if (child.closed) {
         closed();
-        return;
+        return false;
       }
       const doc = child.document;
       const style = doc.createElement("style");
@@ -91,6 +90,13 @@ export function createWhiteboardWindow(
       doc.head.append(style);
       doc.title = "白板";
       doc.documentElement.lang = "zh-CN";
+      for (const el of [doc.documentElement, doc.body]) {
+        el.style.margin = "0";
+        el.style.padding = "0";
+        el.style.width = "100%";
+        el.style.height = "100%";
+        el.style.overflow = "hidden";
+      }
       syncTheme();
       callbacks.commit();
       callbacks.releaseBackdrop();
@@ -106,14 +112,26 @@ export function createWhiteboardWindow(
       child.addEventListener("resize", callbacks.commit);
       child.addEventListener("paste", callbacks.paste);
       dialog.focus({ preventScroll: true });
+      return true;
     } catch {
       dock();
       callbacks.restore();
       callbacks.failed();
+      return false;
     }
   }
 
+  async function toggle(): Promise<boolean> {
+    if (popup) {
+      dock();
+      callbacks.restore();
+      return false;
+    }
+    return open();
+  }
+
   return {
+    open,
     toggle,
     dock,
     syncTheme,
