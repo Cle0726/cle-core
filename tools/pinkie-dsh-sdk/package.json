@@ -1,0 +1,10 @@
+{
+  "name": "pinkie-dsh-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.2",
+    "debug": "4.4.3",
+    "ms": "2.1.3"
+  }
+}
