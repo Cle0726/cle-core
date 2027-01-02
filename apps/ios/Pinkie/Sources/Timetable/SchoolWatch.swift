@@ -301,17 +301,26 @@ final class SchoolWatch {
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         var redirectedSSO = false
         var probedPortal = false
+        var triedSSOReentry = false
+        let allowedHosts = Set([URL(string: last.page)?.host, URL(string: last.address)?.host].compactMap(\.self))
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
             if browser {
                 guard self.memory.keep, self.memory.last == last else { return }
                 let action = pageSays(message)
+                if let fill = signIn.receive(origin, message) { site?.run(fill) }
                 if action == "form" || action == "qr" {
+                    if action == "form", !signIn.stuck { return }
+                    if !triedSSOReentry, !last.page.isEmpty, !last.address.isEmpty, last.address != last.page {
+                        triedSSOReentry = true
+                        site?.go(last.address)
+                        return
+                    }
                     end.yield(.signIn)
                     return
                 }
-                guard let host = URL(string: origin)?.host, host == site?.view.url?.host, host == URL(string: start)?.host else { return }
+                guard let host = URL(string: origin)?.host, host == site?.view.url?.host, allowedHosts.contains(host) else { return }
                 if action == "clear" || action == "portal" {
                     importing.begin(.nothing)
                     site?.run(targetPrefix + script)

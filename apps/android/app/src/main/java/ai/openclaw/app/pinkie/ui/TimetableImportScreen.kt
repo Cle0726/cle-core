@@ -24,6 +24,7 @@ import ai.openclaw.app.pinkie.timetable.portalCandidatesFor
 import ai.openclaw.app.pinkie.timetable.probeFirstReachablePortal
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -300,20 +301,37 @@ private fun SchoolBrowser(
     page.listen(SchoolScripts(app.assets).signIn(browser = adapter.readsByModel), browser = adapter.readsByModel) { origin, message ->
       if (page.failing) return@listen
       if (adapter.readsByModel) {
+        val action = pageSays(message)
+        if (action == "signin") {
+          if (!isSearchEngineUrl(origin)) visit.receive(origin, message)
+          return@listen
+        }
         val current = page.view.url ?: return@listen
         if (isSearchEngineUrl(current) || hostOfUrl(origin) != hostOfUrl(current)) return@listen
-        when (pageSays(message)) {
+        visit.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
+        when (action) {
           "form", "qr" -> {
             importing.cancel()
             signedIn = false
-            scanning = pageSays(message) == "qr"
+            scanning = action == "qr"
             statusNote = null
           }
           "clear", "portal" -> {
-            if (pageSays(message) == "portal" && !signedIn) return@listen
+            if (action == "portal" && !signedIn) return@listen
             signedIn = true
             scanning = false
             trouble = null
+            CookieManager.getInstance().flush()
+            app.schoolWatch.rememberSignedInSite(
+              LastSchool(
+                id = activeSchool.id,
+                script = activeAdapter.script,
+                address = rememberedEntrance(),
+                page = current,
+                desktop = page.desktop,
+                answers = answers.toMap(),
+              ),
+            )
             if (!importing.state.value.finished) read(TimetableImport.Asking.OnlyNew)
           }
           else -> if (signedIn) importing.receive(message)

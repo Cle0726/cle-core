@@ -460,3 +460,58 @@ test('Zhengfang xskbcx page whose grid DOM hides weeks/rooms/sections reads exac
   assert.deepEqual(courses[1].weeks, [14, 15, 16, 17, 18]);
   assert.equal(courses[1].endSection, 4);
 });
+
+test('portal-session captures trusted password sign-in, auto-fills on same origin only, and never captures SMS OTP forms', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [];
+  await page.exposeFunction('hear', raw => events.push(JSON.parse(raw)));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/sms') {
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html><h2>短信登录</h2><form onsubmit="return false">
+          <input type="tel" id="phone" placeholder="手机号"><input type="text" id="otp" autocomplete="one-time-code" placeholder="验证码">
+          <button id="go">登 录</button></form>`,
+      });
+    }
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!DOCTYPE html><script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script>
+        <h2>教务系统登录</h2><form onsubmit="window.__submitted = true; return false">
+        <input type="password" style="display:none">
+        <input type="text" id="yhm" placeholder="学号">
+        <input type="text" id="mm" placeholder="密码" onfocus="this.type='password'">
+        <button id="submit" type="submit">登 录</button></form>`,
+    });
+  });
+  // 1. SMS OTP form must never emit signin.
+  await page.goto('http://school.test/sms');
+  await page.fill('#phone', '13800138000');
+  await page.fill('#otp', '123456');
+  await page.click('#go');
+  await page.waitForTimeout(100);
+  assert.ok(!events.some(e => e.action === 'signin'), JSON.stringify(events));
+
+  // 2. Trusted password submit emits signin, and pinkieFillSignIn only fills matching origin.
+  events.length = 0;
+  await page.goto('http://school.test/login');
+  await page.fill('#yhm', '20250001');
+  await page.fill('#mm', 'demo-pass');
+  await page.click('#submit');
+  await page.waitForTimeout(100);
+  const signin = events.find(e => e.action === 'signin');
+  assert.deepEqual(signin, {action: 'signin', data: {name: '20250001', secret: 'demo-pass'}});
+
+  await page.fill('#yhm', '');
+  await page.fill('#mm', '');
+  await page.evaluate(() => window.pinkieFillSignIn('http://other.invalid', 'wrong', 'wrong', true));
+  assert.equal(await page.inputValue('#yhm'), '');
+  await page.evaluate(() => window.pinkieFillSignIn('http://school.test', '20250001', 'demo-pass', true));
+  assert.equal(await page.inputValue('#yhm'), '20250001');
+  assert.equal(await page.inputValue('#mm'), 'demo-pass');
+  await page.waitForFunction(() => window.__submitted === true, null, {timeout: 2000});
+});

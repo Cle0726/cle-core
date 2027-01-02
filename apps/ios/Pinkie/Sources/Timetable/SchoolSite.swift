@@ -389,7 +389,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.httpFallbackURL = nil
         self.address = view.url?.absoluteString ?? self.address
         self.syncNavigationState()
-        if !self.browserMode { self.keepSignIn() }
+        self.keepSignIn()
     }
 
     func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) { self.stopped(error, provisional: false) }

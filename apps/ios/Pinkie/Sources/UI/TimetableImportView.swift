@@ -373,7 +373,7 @@ struct SchoolSiteView: View {
             self.allSchools = (try? SchoolScripts.schools()) ?? []
             self.site.onMessage = { [visit = SchoolVisit(self.watch.memory)] origin, message in
                 if self.adapter.readsByModel {
-                    self.browserMessage(origin, message)
+                    self.browserMessage(origin, message, visit: visit)
                     return
                 }
                 self.importing.receive(message)
@@ -504,20 +504,33 @@ struct SchoolSiteView: View {
         }
     }
 
-    private func browserMessage(_ origin: String, _ message: String) {
+    private func browserMessage(_ origin: String, _ message: String, visit: SchoolVisit) {
+        let action = pageSays(message)
+        if action == "signin" {
+            if !SchoolSite.isSearchEngine(origin) { _ = visit.receive(origin, message) }
+            return
+        }
         guard let current = self.site.view.url, let host = current.host, !SchoolSite.isSearchEngine(current.absoluteString),
               URL(string: origin)?.host == host else { return }
-        switch pageSays(message) {
+        if let fill = visit.receive(origin, message) { self.site.run(fill) }
+        switch action {
         case "form", "qr":
             self.importing.cancel()
             self.signedIn = false
-            self.scanning = pageSays(message) == "qr"
+            self.scanning = action == "qr"
             self.statusNote = nil
         case "clear", "portal":
-            if pageSays(message) == "portal", !self.signedIn { return }
+            if action == "portal", !self.signedIn { return }
             self.signedIn = true
             self.scanning = false
             self.trouble = nil
+            self.watch.rememberSignedInSite(LastSchool(
+                id: self.activeSchool.id,
+                script: self.activeAdapter.script,
+                address: self.rememberedEntrance,
+                page: current.absoluteString,
+                desktop: self.site.desktop,
+                answers: self.importing.answers))
             if self.importing.needsSetup == nil { self.read(.onlyNew) }
         default:
             if self.signedIn { self.importing.receive(message) }

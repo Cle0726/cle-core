@@ -306,6 +306,8 @@ class SchoolWatch(
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     var redirectedSso = false
     var probedPortal = false
+    var triedSsoReentry = false
+    val allowedHosts = setOfNotNull(hostOfUrl(last.page), hostOfUrl(last.address))
     try {
       if (!page.listens) return Visit.Nothing
       // Pages lay themselves out only for a window with a size.
@@ -316,12 +318,19 @@ class SchoolWatch(
         if (browser) {
           if (ended.isCompleted || page.failing || !memory.keep || memory.last != last) return@listen
           val action = pageSays(message)
+          signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
           if (action == "form" || action == "qr") {
+            if (action == "form" && !signIn.stuck) return@listen
+            if (!triedSsoReentry && last.page.isNotBlank() && last.address.isNotBlank() && last.address != last.page) {
+              triedSsoReentry = true
+              page.go(last.address)
+              return@listen
+            }
             ended.complete(Visit.SignIn)
             return@listen
           }
           val host = hostOfUrl(origin) ?: return@listen
-          if (host != hostOfUrl(page.view.url.orEmpty()) || host != hostOfUrl(last.page.ifBlank { last.address })) return@listen
+          if (host != hostOfUrl(page.view.url.orEmpty()) || host !in allowedHosts) return@listen
           if (action == "clear" || action == "portal") {
             importing.begin(TimetableImport.Asking.Nothing)
             page.view.evaluateJavascript(targetPrefix + scripts.runnable(adapter), null)
