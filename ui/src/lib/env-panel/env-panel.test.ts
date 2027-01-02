@@ -89,6 +89,14 @@ describe("environment panel", () => {
     }
     document.querySelector(".shell")!.classList.add("shell--nav-drawer-open");
     expect(away()).toBe(true);
+    document.querySelector(".shell")!.classList.remove("shell--nav-drawer-open");
+    expect(away()).toBe(false);
+    const pane = document.body.appendChild(document.createElement("openclaw-chat-pane"));
+    const banner = pane.appendChild(document.createElement("div"));
+    banner.className = "callout danger callout--dismissible";
+    expect(away()).toBe(true);
+    banner.setAttribute("data-pinkie-dup", "");
+    expect(away()).toBe(false);
     document.body.innerHTML = "";
   });
 

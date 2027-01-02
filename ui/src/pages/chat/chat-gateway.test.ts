@@ -1639,6 +1639,50 @@ describe("handleChatEvent", () => {
     expect(state.lastError).toBe("request failed before start");
   });
 
+  it("does not pin raw tool-execution failure notices in lastError and clears stale errors on delta/final", () => {
+    const state = createState({
+      sessionKey: "main",
+      chatRunId: "run-1",
+      lastError: "stale gateway error",
+      chatError: "stale gateway error",
+    });
+
+    expect(
+      handleChatEvent(state, {
+        runId: "run-1",
+        sessionKey: "main",
+        state: "delta",
+        message: { role: "assistant", content: [{ type: "text", text: "继续回复" }] },
+      }),
+    ).toBe("delta");
+    expect(state.lastError).toBeNull();
+    expect(state.chatError).toBeNull();
+
+    state.lastError = "another stale error";
+    state.chatError = "another stale error";
+    expect(
+      handleChatEvent(state, {
+        runId: "run-1",
+        sessionKey: "main",
+        state: "final",
+        message: { role: "assistant", content: [{ type: "text", text: "完成了" }] },
+      }),
+    ).toBe("final");
+    expect(state.lastError).toBeNull();
+    expect(state.chatError).toBeNull();
+
+    expect(
+      handleChatEvent(state, {
+        runId: "run-2",
+        sessionKey: "main",
+        state: "error",
+        errorMessage: '⚠️ 🛠️ Exec failed: `search "前站|后站" (in /Volumes/技能大赛)`',
+      }),
+    ).toBe("error");
+    expect(state.lastError).toBeNull();
+    expect(state.chatError).toBeNull();
+  });
+
   it("drops NO_REPLY final payload from another run", () => {
     const state = createActiveStreamingState();
     const payload = createOtherRunNoReplyFinalPayload();

@@ -163,6 +163,20 @@ function replyText(reply: RuleReply, match: RegExpMatchArray): string {
 }
 
 /**
+ * Matches raw gateway tool-execution failure notices such as
+ * `⚠️ 🛠️ Exec failed: \`...\`` or `Exec failed (id, code 1)`.
+ * These are internal tool step failures (often embedding Chinese file paths)
+ * that break Pinkie immersion when shown raw or pinned as top error banners.
+ */
+export const BIQI_TOOL_FAILURE_PATTERN =
+  /^(?:(?:⚠️|⚠|❌)\s*)?(?:(?:🛠️|🔧|📊|📖|📝|🔍|🔎|⚙️)\s*[A-Za-z][A-Za-z0-9 _-]{0,40}\s+failed(?:\s*[:(]|$)|Exec failed(?:\s*[:(]|$))/iu;
+
+/** True when a notice is a raw gateway tool-execution failure warning. */
+export function isBiqiToolFailureNotice(raw: unknown): boolean {
+  return BIQI_TOOL_FAILURE_PATTERN.test(cleanNoticeText(raw));
+}
+
+/**
  * Port of the injection's `translate(raw, { fallback })`. Returns the rewritten
  * text, or null when the notice is already Chinese or unrecognisable.
  */
@@ -174,11 +188,18 @@ export function translateBiqiNotice(
   if (!text) {
     return null;
   }
-  if (CJK.test(text) && !LATIN_WORD.test(text.replace(/[㐀-鿿].*/s, ""))) {
+  const metre = options.mode === "metre";
+  if (isBiqiToolFailureNotice(text)) {
+    return metre
+      ? "刚才有一步工具调用没有成功。"
+      : "碧琪刚才用工具时碰了点小状况，换个法子试试就好。";
+  }
+  const hasCjk = CJK.test(text);
+  const leadingLatin = LATIN_WORD.test(text.replace(/[㐀-鿿].*/s, ""));
+  if (hasCjk && !leadingLatin) {
     return null;
   }
   const beforeReply = /^Agent failed before reply:/i.test(text);
-  const metre = options.mode === "metre";
   for (let i = 0; i < BIQI_NOTICE_RULES.length; i++) {
     const [pattern, reply] = BIQI_NOTICE_RULES[i];
     const match = text.match(pattern);
@@ -192,7 +213,7 @@ export function translateBiqiNotice(
       ? "还没开始回复就出错了。再发一次；还不行就点「原文」看具体原因。"
       : "碧琪还没来得及回话就卡住了。再发一次试试；还不行就点「原文」看看具体原因。";
   }
-  if (options.fallback === false || CJK.test(text) || !LATIN_WORD.test(text)) {
+  if (options.fallback === false || (hasCjk && !leadingLatin) || !LATIN_WORD.test(text)) {
     return null;
   }
   return metre

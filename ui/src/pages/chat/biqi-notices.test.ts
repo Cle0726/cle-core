@@ -6,6 +6,7 @@ import {
   isBiqiAgentFailedBubble,
   isBiqiFailureCardText,
   isBiqiModelFailure,
+  isBiqiToolFailureNotice,
   isBiqiWarningBubble,
   translateBiqiNotice,
 } from "./biqi-notices.ts";
@@ -104,5 +105,19 @@ describe("K6-15b biqi-notices pure engine", () => {
     expect(isBiqiWarningBubble("普通回复")).toBe(false);
     expect(isBiqiAgentFailedBubble("⚠️ Agent failed before reply: x")).toBe(true);
     expect(isBiqiAgentFailedBubble("⚠️ Gateway is restarting")).toBe(false);
+  });
+
+  it("recognizes and translates raw tool-execution failure notices even with Chinese paths", () => {
+    const raw =
+      '⚠️ 🛠️ Exec failed: `search "前站|后站" in 2>/dev/null -> show first 10 lines (in /Volumes/w w w/技能大赛)`';
+    expect(isBiqiToolFailureNotice(raw)).toBe(true);
+    expect(isBiqiToolFailureNotice("Exec failed (abc, code 1)")).toBe(true);
+    expect(isBiqiToolFailureNotice("普通中文提示")).toBe(false);
+    expect(translateBiqiNotice(raw)).toBe("碧琪刚才用工具时碰了点小状况，换个法子试试就好。");
+    expect(translateBiqiNotice(raw, { mode: "metre" })).toBe("刚才有一步工具调用没有成功。");
+    expect(translateBiqiNotice("Command error in /Volumes/技能大赛/demo.js")).toBe(
+      "碧琪这里碰到一点小状况，没能做完。点「原文」能看到具体信息。",
+    );
+    expect(translateBiqiNotice("无法打开 demo.js")).toBeNull();
   });
 });

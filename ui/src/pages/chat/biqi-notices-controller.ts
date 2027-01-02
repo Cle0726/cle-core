@@ -12,6 +12,7 @@ import {
   isBiqiAgentFailedBubble,
   isBiqiFailureCardText,
   isBiqiModelFailure,
+  isBiqiToolFailureNotice,
   isBiqiWarningBubble,
   translateBiqiNotice,
   type BiqiTranslateOptions,
@@ -77,8 +78,8 @@ export function createBiqiNoticesController(
     const text = translateBiqiNotice(rawSource, translateOptions);
     const hideDuplicate =
       Boolean(input.isChatErrorBanner) &&
-      isBiqiModelFailure(raw) &&
-      isBiqiFailureCardText(input.rawText);
+      (isBiqiToolFailureNotice(raw) ||
+        (isBiqiModelFailure(raw) && isBiqiFailureCardText(input.rawText)));
     return {
       key: input.key,
       text,
