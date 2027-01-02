@@ -33,8 +33,8 @@ let originalPinkie: PinkieNs | undefined;
 let savedDunders: Array<{ key: string; had: boolean; value: unknown }> = [];
 let handles: Handle[] = [];
 let pollCallbacks: Array<() => unknown> = [];
-let stop: ReturnType<typeof vi.fn>;
-let poll: ReturnType<typeof vi.fn>;
+let stop: () => void;
+let poll: (...args: unknown[]) => unknown;
 
 function install(options: Parameters<typeof installWhiteboard>[0] = {}): Handle | null {
   const handle = installWhiteboard({
@@ -490,7 +490,7 @@ describe("installWhiteboard", () => {
     expect(gwRequest.mock.calls[0]?.[0]).toBe("pinkie.whiteboard.get");
     const dialog = document.querySelector<HTMLElement>(".pk-whiteboard");
     expect(dialog?.getAttribute("role")).toBe("dialog");
-    const svg = dialog?.querySelector("svg");
+    const svg = dialog?.querySelector(".pk-whiteboard__svg");
     expect(svg).not.toBeNull();
     expect(svg?.querySelectorAll("*").length ?? 0).toBeGreaterThanOrEqual(4);
     expect(api().isOpen()).toBe(true);
@@ -734,7 +734,18 @@ describe("installWhiteboard", () => {
       items: Array<Record<string, unknown>>;
     }> = [];
     const currentItems = [
-      { id: "n00001", kind: "note", x: 20, y: 30, w: 160, h: 120, text: "方案A", color: "sun", rev: 1, by: "user" },
+      {
+        id: "n00001",
+        kind: "note",
+        x: 20,
+        y: 30,
+        w: 160,
+        h: 120,
+        text: "方案A",
+        color: "sun",
+        rev: 1,
+        by: "user",
+      },
     ];
     const request = vi.fn(async (method: string, params?: unknown) => {
       const p = (params ?? {}) as Record<string, unknown>;
@@ -762,7 +773,7 @@ describe("installWhiteboard", () => {
         return {
           ok: true,
           rev: 5,
-          items: entry.items.map((it) => ({ ...it, rev: 5 })),
+          items: entry.items.map((item) => Object.assign({}, item, { rev: 5 })),
           archive: entry,
           backupCreated: true,
         };
@@ -797,22 +808,28 @@ describe("installWhiteboard", () => {
     expect(panel.textContent).toContain("1 便签");
 
     // Clicking Load replaces board and closes archive drawer
-    const loadBtn = panel.querySelector<HTMLButtonElement>(".pk-whiteboard__archive-btn.is-primary")!;
+    const loadBtn = panel.querySelector<HTMLButtonElement>(
+      ".pk-whiteboard__archive-btn.is-primary",
+    )!;
     loadBtn.click();
     await vi.waitFor(() => expect(panel.hidden).toBe(true));
-    expect(document.querySelector(".pk-whiteboard__status")?.textContent).toContain("已载入存档「初版脑图」");
+    expect(document.querySelector(".pk-whiteboard__status")?.textContent).toContain(
+      "已载入存档「初版脑图」",
+    );
 
     // Reopen and 2-step delete
     archiveBtn.click();
     await vi.waitFor(() =>
       expect(panel.querySelectorAll(".pk-whiteboard__archive-item")).toHaveLength(1),
     );
-    const deleteButtons = [...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn")];
+    const deleteButtons = [
+      ...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn"),
+    ];
     const delBtn = deleteButtons.find((b) => b.textContent === "删除")!;
     delBtn.click();
-    const confirmBtn = [...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn")].find(
-      (b) => b.textContent === "确认删",
-    )!;
+    const confirmBtn = [
+      ...panel.querySelectorAll<HTMLButtonElement>(".pk-whiteboard__archive-btn"),
+    ].find((b) => b.textContent === "确认删")!;
     expect(confirmBtn).toBeDefined();
     confirmBtn.click();
     await vi.waitFor(() =>
@@ -852,7 +869,7 @@ describe("installWhiteboard", () => {
           applied: ops
             .map((op) => op.item)
             .filter(Boolean)
-            .map((item) => ({ ...item, rev: 2, by: "user" })),
+            .map((item) => Object.assign({}, item, { rev: 2, by: "user" })),
           conflicts: [],
         };
       }
@@ -911,14 +928,18 @@ describe("installWhiteboard", () => {
         };
       }
       if (method === "pinkie.whiteboard.apply") {
-        const ops = (p.ops ?? []) as Array<{ op: string; id?: string; item?: Record<string, unknown> }>;
+        const ops = (p.ops ?? []) as Array<{
+          op: string;
+          id?: string;
+          item?: Record<string, unknown>;
+        }>;
         return {
           ok: true,
           rev: 2,
           applied: ops.map((op) =>
             op.op === "del"
               ? { id: op.id, kind: "note", rev: 2, by: "user", deleted: true }
-              : { ...op.item, rev: 2, by: "user" },
+              : Object.assign({}, op.item, { rev: 2, by: "user" }),
           ),
           conflicts: [],
         };
@@ -934,13 +955,17 @@ describe("installWhiteboard", () => {
     const originalNoteNode = svg.querySelector('[data-id="n00100"]')!;
 
     // Trackpad wheel pan must update world transform WITHOUT tearing down existing SVG item nodes
-    svg.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 20, bubbles: true, cancelable: true }));
+    svg.dispatchEvent(
+      new WheelEvent("wheel", { deltaX: 30, deltaY: 20, bubbles: true, cancelable: true }),
+    );
     expect(svg.querySelector('[data-id="n00100"]')).toBe(originalNoteNode);
 
     // Select note, nudge right with ArrowRight, duplicate with Cmd+D, then Undo twice
     originalNoteNode.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
     originalNoteNode.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }));
-    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    dialog.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }),
+    );
     expect(svg.querySelector('[data-id="n00100"] rect')?.getAttribute("x")).toBe("120");
 
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "d", metaKey: true, bubbles: true }));
@@ -1025,7 +1050,9 @@ describe("installWhiteboard", () => {
       expect(document.querySelectorAll(".pk-whiteboard__tab")).toHaveLength(2),
     );
     await vi.waitFor(() => expect(document.querySelectorAll('[data-kind="note"]')).toHaveLength(0));
-    expect(document.querySelector(".pk-whiteboard__tab.is-active")?.textContent).toContain("草稿 1");
+    expect(document.querySelector(".pk-whiteboard__tab.is-active")?.textContent).toContain(
+      "草稿 1",
+    );
 
     // Delete draft tab returns to 主白板 with original note intact
     const closeBtn = document.querySelector<HTMLButtonElement>(".pk-whiteboard__tab-close")!;

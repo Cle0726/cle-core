@@ -23,6 +23,7 @@ import {
   type WhiteboardItem,
   type WhiteboardNoteColorId,
   type WhiteboardResizeEdge,
+  type WhiteboardRect,
   type WhiteboardView,
 } from "./chat-whiteboard.ts";
 import {
@@ -30,6 +31,7 @@ import {
   looksLikeMarkdown,
   type MdMatchPoint,
 } from "./whiteboard-markdown.ts";
+import { decorateWhiteboardButton, setupWhiteboardMenus } from "./whiteboard-toolbar.ts";
 
 export const WHITEBOARD_SVG_NS = "http://www.w3.org/2000/svg";
 export const WHITEBOARD_FONT =
@@ -155,8 +157,14 @@ export function getWhiteboardPalette(doc: Document): WhiteboardPalette {
 }
 
 export type WhiteboardDraft =
-  | { kind: "ink"; color: string; width?: number; straight?: boolean; points: Array<[number, number]> }
-  | { kind: "box"; x: number; y: number; w: number; h: number }
+  | {
+      kind: "ink";
+      color: string;
+      width?: number;
+      straight?: boolean;
+      points: Array<[number, number]>;
+    }
+  | { kind: "box" | "marquee"; x: number; y: number; w: number; h: number }
   | { kind: "link"; from: string; to?: string; tx: number; ty: number };
 
 export interface WhiteboardDomHandlers {
@@ -169,6 +177,9 @@ export interface WhiteboardDomHandlers {
   onFit: () => void;
   onZoom: (direction: "in" | "out" | "reset") => void;
   onDelete: () => void;
+  onDuplicate: () => void;
+  onArrange: (mode: string) => void;
+  onDetach?: () => void;
   onImportMd?: () => void;
   onArchives?: () => void;
   onExport: () => void;
@@ -187,6 +198,7 @@ export interface WhiteboardDomRefs {
   bg: SVGRectElement;
   world: SVGGElement;
   itemsLayer: SVGGElement;
+  painted: Map<string, PaintedItem>;
   draftLayer: SVGGElement;
   overlayLayer: SVGGElement;
   editor: HTMLTextAreaElement;
@@ -197,6 +209,12 @@ export interface WhiteboardDomRefs {
   undoBtn: HTMLButtonElement;
   redoBtn: HTMLButtonElement;
   delBtn: HTMLButtonElement;
+  copyBtn: HTMLButtonElement;
+  arrange: HTMLSelectElement;
+  context: HTMLElement;
+  detachBtn: HTMLButtonElement;
+  searchBtn: HTMLButtonElement;
+  closeMenus: () => void;
   keywordInput: HTMLInputElement;
   keywordCount: HTMLSpanElement;
   keywordClearBtn: HTMLButtonElement;
@@ -280,14 +298,16 @@ function measurer(doc: Document): (s: string) => number {
   return (s) => ctx.measureText(s).width;
 }
 
-export function styledMeasurer(doc: Document): (s: string, fontSize: number, bold: boolean) => number {
+export function styledMeasurer(
+  doc: Document,
+): (s: string, fontSize: number, bold: boolean) => number {
   measureCtx ??= doc.createElement("canvas").getContext("2d");
   const ctx = measureCtx;
   if (!ctx) {
     return (s, fontSize) => {
       let width = 0;
       for (const ch of s) {
-        width += /[^\x00-\x7F]/.test(ch) ? fontSize : fontSize * 0.56;
+        width += ch.charCodeAt(0) > 127 ? fontSize : fontSize * 0.56;
       }
       return width;
     };
@@ -424,6 +444,7 @@ export function createWhiteboardDom(
       () => handlers.onTool(tool.id),
     );
     setAttrs(b, { "data-tool": tool.id, "aria-pressed": "false" });
+    decorateWhiteboardButton(b, tool.id, true);
     toolButtons.set(tool.id, b);
     toolsBox.append(b);
   }
@@ -478,6 +499,8 @@ export function createWhiteboardDom(
     handlers.onRedo?.(),
   );
   redoBtn.disabled = true;
+  decorateWhiteboardButton(undoBtn, "undo");
+  decorateWhiteboardButton(redoBtn, "redo");
   historyBox.append(undoBtn, redoBtn);
 
   const delBtn = button(
@@ -488,6 +511,37 @@ export function createWhiteboardDom(
     handlers.onDelete,
   );
   delBtn.disabled = true;
+  decorateWhiteboardButton(delBtn, "delete");
+  const copyBtn = button(
+    doc,
+    "pk-whiteboard__btn",
+    "复制一份",
+    "复制一份（⌘D / Ctrl+D）",
+    handlers.onDuplicate,
+  );
+  decorateWhiteboardButton(copyBtn, "copy");
+  const context = htmlEl(doc, "div", "pk-whiteboard__context");
+  const arrange = htmlEl(doc, "select", "pk-whiteboard__arrange");
+  arrange.setAttribute("aria-label", "排列选中元素");
+  for (const [value, label] of [
+    ["", "排列"],
+    ["left", "左对齐"],
+    ["top", "顶对齐"],
+    ["row", "横向排开"],
+    ["column", "纵向排开"],
+  ]) {
+    const option = htmlEl(doc, "option", "", label);
+    option.value = value;
+    option.disabled = !value;
+    arrange.append(option);
+  }
+  arrange.selectedIndex = 0;
+  arrange.addEventListener("change", () => {
+    handlers.onArrange(arrange.value);
+    arrange.selectedIndex = 0;
+    dialog.focus({ preventScroll: true });
+  });
+  context.append(colorsBox, inkWidthBox, arrange, copyBtn, delBtn);
   const zoomLabel = button(doc, "pk-whiteboard__btn pk-whiteboard__zoom", "100%", "回到 100%", () =>
     handlers.onZoom("reset"),
   );
@@ -527,12 +581,8 @@ export function createWhiteboardDom(
   importMdInput.multiple = true;
   importMdInput.hidden = true;
 
-  const archiveBtn = button(
-    doc,
-    "pk-whiteboard__btn",
-    "存档",
-    "保存或载入白板存档",
-    () => handlers.onArchives?.(),
+  const archiveBtn = button(doc, "pk-whiteboard__btn", "存档", "保存或载入白板存档", () =>
+    handlers.onArchives?.(),
   );
   setAttrs(archiveBtn, { "data-action": "archives", "aria-pressed": "false" });
   const exportBtn = button(
@@ -553,7 +603,33 @@ export function createWhiteboardDom(
   const closeBtn = button(doc, "pk-whiteboard__btn", "关闭", "关闭白板（Esc）", handlers.onClose);
   closeBtn.setAttribute("aria-label", "关闭白板");
   const actionsBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__actions");
-  actionsBox.append(importMdBtn, importMdInput, archiveBtn, exportBtn, windowSizeBtn, closeBtn);
+  const searchBtn = button(doc, "pk-whiteboard__btn", "搜索", "搜索白板（⌘F / Ctrl+F）", () => {});
+  const moreBtn = button(doc, "pk-whiteboard__btn", "更多", "更多操作", () => {});
+  const detachBtn = button(
+    doc,
+    "pk-whiteboard__btn pk-whiteboard__detach",
+    "独立窗口",
+    "在独立窗口打开白板",
+    () => handlers.onDetach?.(),
+  );
+  detachBtn.hidden = !handlers.onDetach;
+  decorateWhiteboardButton(searchBtn, "search");
+  decorateWhiteboardButton(moreBtn, "more");
+  decorateWhiteboardButton(archiveBtn, "archive", true);
+  decorateWhiteboardButton(detachBtn, "detach", true);
+  decorateWhiteboardButton(closeBtn, "close");
+  const files = htmlEl(doc, "div", "pk-whiteboard__files");
+  files.append(importMdBtn, importMdInput, exportBtn);
+  actionsBox.append(
+    searchBtn,
+    findBox,
+    archiveBtn,
+    moreBtn,
+    files,
+    detachBtn,
+    windowSizeBtn,
+    closeBtn,
+  );
   const tabsBar = htmlEl(doc, "div", "pk-whiteboard__tabs");
   setAttrs(tabsBar, { role: "tablist", "aria-label": "白板页面标签" });
   const tabsList = htmlEl(doc, "div", "pk-whiteboard__tabs-list");
@@ -568,8 +644,13 @@ export function createWhiteboardDom(
 
   const statusEl = htmlEl(doc, "p", "pk-whiteboard__status");
   setAttrs(statusEl, { role: "status", "aria-live": "polite" });
-  bar.append(title, toolsBox, colorsBox, inkWidthBox, historyBox, delBtn, zoomBox, findBox, actionsBox);
-  dialog.append(bar, tabsBar, stage, statusEl);
+  bar.append(title, toolsBox, historyBox, actionsBox);
+  const strip = htmlEl(doc, "div", "pk-whiteboard__strip");
+  strip.append(tabsBar, context);
+  const footer = htmlEl(doc, "footer", "pk-whiteboard__footer");
+  footer.append(statusEl, zoomBox);
+  dialog.append(bar, strip, stage, footer);
+  const closeMenus = setupWhiteboardMenus(bar, searchBtn, findBox, keywordInput, moreBtn, files);
   const resizeEdges: WhiteboardResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
   for (const edge of resizeEdges) {
     const grip = htmlEl(doc, "div", `pk-whiteboard__win-resize pk-whiteboard__win-resize--${edge}`);
@@ -587,6 +668,7 @@ export function createWhiteboardDom(
     bg,
     world,
     itemsLayer,
+    painted: new Map(),
     draftLayer,
     overlayLayer,
     editor,
@@ -597,6 +679,12 @@ export function createWhiteboardDom(
     undoBtn,
     redoBtn,
     delBtn,
+    copyBtn,
+    arrange,
+    context,
+    detachBtn,
+    searchBtn,
+    closeMenus,
     keywordInput,
     keywordCount,
     keywordClearBtn,
@@ -622,7 +710,7 @@ export function createWhiteboardDom(
   };
 }
 
-const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 function renderRichNoteContent(
   doc: Document,
@@ -791,6 +879,20 @@ function renderRichNoteContent(
   }
 }
 
+function linkGeometry(A: WhiteboardRect, B: WhiteboardRect) {
+  const [x1, y1] = whiteboardEdgePoint(A, ...whiteboardCentre(B));
+  const [x2, y2] = whiteboardEdgePoint(B, ...whiteboardCentre(A));
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const tip = (da: number): string =>
+    `${r1(x2 - 10 * Math.cos(ang + da))} ${r1(y2 - 10 * Math.sin(ang + da))}`;
+  const line = { x1: r1(x1), y1: r1(y1), x2: r1(x2), y2: r1(y2) };
+  return {
+    line,
+    arrow: `M${r1(x2)} ${r1(y2)}L${tip(-0.45)}L${tip(0.45)}Z`,
+    label: { x: r1((x1 + x2) / 2), y: r1((y1 + y2) / 2 - 6) },
+  };
+}
+
 function itemNode(
   doc: Document,
   it: WhiteboardItem,
@@ -909,13 +1011,8 @@ function itemNode(
     if (!A || !B) {
       return null;
     }
-    const [x1, y1] = whiteboardEdgePoint(A, ...whiteboardCentre(B));
-    const [x2, y2] = whiteboardEdgePoint(B, ...whiteboardCentre(A));
+    const { line, arrow, label } = linkGeometry(A, B);
     const color = picked ? p.pick : mine ? p.pinkie : p.link;
-    const ang = Math.atan2(y2 - y1, x2 - x1);
-    const tip = (da: number): string =>
-      `${r1(x2 - 10 * Math.cos(ang + da))} ${r1(y2 - 10 * Math.sin(ang + da))}`;
-    const line = { x1: r1(x1), y1: r1(y1), x2: r1(x2), y2: r1(y2) };
     g.append(
       svgEl(doc, "line", {
         ...line,
@@ -931,7 +1028,7 @@ function itemNode(
         "pointer-events": "none",
       }),
       svgEl(doc, "path", {
-        d: `M${r1(x2)} ${r1(y2)}L${tip(-0.45)}L${tip(0.45)}Z`,
+        d: arrow,
         fill: color,
         "pointer-events": "none",
       }),
@@ -942,8 +1039,7 @@ function itemNode(
           doc,
           "text",
           {
-            x: r1((x1 + x2) / 2),
-            y: r1((y1 + y2) / 2 - 6),
+            ...label,
             "text-anchor": "middle",
             fill: p.text,
             stroke: p.bg,
@@ -1048,20 +1144,24 @@ function draftNodes(
       }),
     ];
   }
-  if (draft.kind === "box") {
+  if (draft.kind === "box" || draft.kind === "marquee") {
     return [
       svgEl(doc, "rect", {
         x: draft.x,
         y: draft.y,
         width: draft.w,
         height: draft.h,
-        rx: 12,
-        fill: "none",
-        stroke: p.box,
+        rx: draft.kind === "marquee" ? 2 : 12,
+        fill: draft.kind === "marquee" ? p.pick : "none",
+        "fill-opacity": 0.09,
+        stroke: draft.kind === "marquee" ? p.pick : p.box,
         "stroke-width": 1.6,
         "stroke-dasharray": "6 4",
       }),
     ];
+  }
+  if (draft.kind !== "link") {
+    return [];
   }
   const from = items.get(draft.from);
   const A = from && whiteboardBbox(from);
@@ -1086,10 +1186,7 @@ function draftNodes(
   ];
 }
 
-export function renderWhiteboardViewTransform(
-  refs: WhiteboardDomRefs,
-  view: WhiteboardView,
-): void {
+export function renderWhiteboardViewTransform(refs: WhiteboardDomRefs, view: WhiteboardView): void {
   const { x, y, z } = view;
   const pattern = refs.svg.querySelector("pattern");
   const dot = pattern?.querySelector("circle");
@@ -1107,15 +1204,96 @@ export function renderWhiteboardDraftOnly(
   draft: WhiteboardDraft | null,
   items: Map<string, WhiteboardItem>,
 ): void {
-  const p = getWhiteboardPalette(doc);
-  refs.draftLayer.replaceChildren(...draftNodes(doc, draft, p, items));
+  const path = refs.draftLayer.firstElementChild;
+  if (draft?.kind === "ink" && path?.localName === "path") {
+    path.setAttribute("d", whiteboardInkPath(draft.points, draft.straight));
+    return;
+  }
+  refs.draftLayer.replaceChildren(...draftNodes(doc, draft, getWhiteboardPalette(doc), items));
 }
 
-export function resolveWhiteboardInkPreviewColor(
-  doc: Document,
-  color: string | undefined,
-): string {
+export function resolveWhiteboardInkPreviewColor(doc: Document, color: string | undefined): string {
   return resolveInkStrokeColor(color, getWhiteboardPalette(doc), false);
+}
+
+interface PaintedItem {
+  item: WhiteboardItem;
+  node: SVGGElement;
+  palette: WhiteboardPalette;
+  keyword: string;
+  picked: boolean;
+  matches: MdMatchPoint[];
+  from?: WhiteboardItem;
+  to?: WhiteboardItem;
+}
+
+// Resolve neighbours once at pointer-down. Moving a long note or stroke never
+// reflows its text or recreates its points until pointer-up.
+export function startWhiteboardDrag(
+  refs: WhiteboardDomRefs,
+  items: Map<string, WhiteboardItem>,
+  ids: Set<string>,
+) {
+  const moving = [refs.overlayLayer];
+  const edges: Array<(dx: number, dy: number) => void> = [];
+  for (const { item, node } of refs.painted.values()) {
+    if (item.kind !== "link") {
+      if (ids.has(item.id)) {
+        moving.push(node);
+      }
+      continue;
+    }
+    const from = ids.has(item.from),
+      to = ids.has(item.to);
+    if (!from && !to) {
+      continue;
+    }
+    if (from && to) {
+      moving.push(node);
+      continue;
+    }
+    const start = items.get(item.from),
+      end = items.get(item.to);
+    const a = start && whiteboardBbox(start);
+    const b = end && whiteboardBbox(end);
+    if (!a || !b) {
+      continue;
+    }
+    const lines = node.querySelectorAll("line");
+    const tip = node.querySelector("path")!;
+    const text = node.querySelector("text");
+    edges.push((dx, dy) => {
+      const { line, arrow, label } = linkGeometry(
+        from ? { ...a, x: a.x + dx, y: a.y + dy } : a,
+        to ? { ...b, x: b.x + dx, y: b.y + dy } : b,
+      );
+      for (const segment of lines) {
+        setAttrs(segment, line);
+      }
+      tip.setAttribute("d", arrow);
+      if (text) {
+        setAttrs(text, label);
+      }
+    });
+  }
+  return (dx: number, dy: number) => {
+    const translation = `translate(${dx} ${dy})`;
+    for (const node of moving) {
+      if (dx || dy) {
+        node.setAttribute("transform", translation);
+      } else {
+        node.removeAttribute("transform");
+      }
+    }
+    for (const update of edges) {
+      update(dx, dy);
+    }
+  };
+}
+
+// Unmatched notes keep their original line wrapping, measurements and SVG nodes.
+function noteKeyword(it: WhiteboardItem, query: string, needle: string): string {
+  return needle && it.kind === "note" && it.text.toLowerCase().includes(needle) ? query : "";
 }
 
 export function renderWhiteboardScene(
@@ -1123,7 +1301,7 @@ export function renderWhiteboardScene(
   refs: WhiteboardDomRefs,
   state: {
     items: Map<string, WhiteboardItem>;
-    selected: string;
+    selected: Set<string>;
     view: WhiteboardView;
     draft: WhiteboardDraft | null;
     linkFrom: string;
@@ -1131,36 +1309,74 @@ export function renderWhiteboardScene(
   },
 ): MdMatchPoint[] {
   const p = getWhiteboardPalette(doc);
-  const { x, y, z } = state.view;
-  const keyword = state.keyword ?? "";
+  const { z } = state.view;
   refs.bg.setAttribute("fill", p.bg);
-  const pattern = refs.svg.querySelector("pattern");
-  const dot = pattern?.querySelector("circle");
-  if (pattern && dot) {
-    setAttrs(pattern, { x: r1(x), y: r1(y), width: r1(24 * z), height: r1(24 * z) });
-    setAttrs(dot, { r: Math.max(0.6, 1.1 * z), fill: p.dot });
-  }
-  refs.world.setAttribute("transform", `translate(${r1(x)} ${r1(y)}) scale(${z})`);
-  const live = [...state.items.values()].filter((it) => !it.deleted);
+  refs.svg.querySelector("pattern circle")?.setAttribute("fill", p.dot);
+  renderWhiteboardViewTransform(refs, state.view);
   const matches: MdMatchPoint[] = [];
-  const nodes = sortWhiteboardItemsForRender(live)
-    .map((it) => itemNode(doc, it, p, state.items, state.selected, keyword, matches))
-    .filter((n): n is SVGGElement => n !== null);
-  refs.itemsLayer.replaceChildren(...nodes);
+  const { painted, itemsLayer } = refs;
+  const query = state.keyword?.trim() ?? "";
+  const needle = query.toLowerCase();
+  for (const [id, old] of painted) {
+    const it = state.items.get(id);
+    if (!it || it.deleted) {
+      old.node.remove();
+      painted.delete(id);
+    }
+  }
+  let cursor = itemsLayer.firstChild;
+  for (const it of sortWhiteboardItemsForRender([...state.items.values()])) {
+    if (it.deleted) {
+      continue;
+    }
+    const picked = (it.kind === "ink" || it.kind === "link") && state.selected.has(it.id);
+    const keyword = noteKeyword(it, query, needle);
+    const from = it.kind === "link" ? state.items.get(it.from) : undefined;
+    const to = it.kind === "link" ? state.items.get(it.to) : undefined;
+    let entry = painted.get(it.id);
+    if (
+      !entry ||
+      entry.item !== it ||
+      entry.palette !== p ||
+      entry.picked !== picked ||
+      entry.keyword !== keyword ||
+      entry.from !== from ||
+      entry.to !== to
+    ) {
+      const hits: MdMatchPoint[] = [];
+      const node = itemNode(doc, it, p, state.items, picked ? it.id : "", keyword, hits);
+      if (entry) {
+        if (cursor === entry.node) {
+          cursor = cursor.nextSibling;
+        }
+        entry.node.remove();
+        painted.delete(it.id);
+      }
+      if (!node) {
+        continue;
+      }
+      entry = { item: it, node, palette: p, picked, keyword, matches: hits, from, to };
+      painted.set(it.id, entry);
+    }
+    if (entry.node !== cursor) {
+      itemsLayer.insertBefore(entry.node, cursor);
+    } else {
+      cursor = cursor.nextSibling;
+    }
+    if (entry.matches.length) {
+      matches.push(...entry.matches);
+    }
+  }
   const linkFrom = state.linkFrom;
   refs.overlayLayer.replaceChildren(
-    ...outline(doc, state.items.get(state.selected), p, z, "5 4", true),
-    ...(linkFrom && linkFrom !== state.selected
+    ...[...state.selected].flatMap((id) =>
+      outline(doc, state.items.get(id), p, z, "5 4", state.selected.size === 1),
+    ),
+    ...(linkFrom && !state.selected.has(linkFrom)
       ? outline(doc, state.items.get(linkFrom), p, z, "2 3", false)
       : []),
   );
   refs.draftLayer.replaceChildren(...draftNodes(doc, state.draft, p, state.items));
-  refs.zoomLabel.textContent = `${Math.round(z * 100)}%`;
-  refs.delBtn.disabled = !state.items.has(state.selected);
-  for (const [id, b] of refs.colorButtons) {
-    b.style.setProperty("--sw", WHITEBOARD_PALETTE.day.note[id]);
-    b.style.setProperty("--sw-night", WHITEBOARD_PALETTE.night.note[id]);
-  }
   return matches;
 }
 
@@ -1171,6 +1387,7 @@ export async function exportWhiteboardPng(
   now: () => Date = () => new Date(),
   keyword = "",
 ): Promise<Blob | null> {
+  const needle = keyword.trim().toLowerCase();
   const live = [...items.values()].filter((it) => !it.deleted);
   const b = whiteboardBounds(live);
   if (!b) {
@@ -1197,7 +1414,7 @@ export async function exportWhiteboardPng(
   });
   const g = svgEl(doc, "g", { transform: `translate(${r1(pad - b.x)} ${r1(pad - b.y)})` });
   for (const it of sortWhiteboardItemsForRender(live)) {
-    const node = itemNode(doc, it, p, items, "", keyword);
+    const node = itemNode(doc, it, p, items, "", noteKeyword(it, keyword, needle));
     if (node) {
       g.append(node);
     }

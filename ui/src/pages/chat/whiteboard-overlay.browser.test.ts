@@ -130,11 +130,40 @@ it.each([
       expect(win.getComputedStyle(dialog).backgroundColor).toBe(
         theme === "night" ? "rgb(35, 35, 38)" : "rgb(255, 255, 255)",
       );
-      for (const button of dialog.querySelectorAll<HTMLButtonElement>("button")) {
-        const rect = button.getBoundingClientRect();
-        expect(rect.left).toBeGreaterThanOrEqual(box.left);
-        expect(rect.right).toBeLessThanOrEqual(box.right);
-      }
+      // Hidden tools and drawers have no layout box. Open each surface before measuring it.
+      const visibleButtonsFit = () => {
+        for (const button of dialog.querySelectorAll<HTMLButtonElement>("button")) {
+          if (button.closest("[hidden]")) {
+            continue;
+          }
+          const rect = button.getBoundingClientRect();
+          expect(rect.width, button.title).toBeGreaterThan(0);
+          expect(rect.left, button.title).toBeGreaterThanOrEqual(box.left);
+          expect(rect.right, button.title).toBeLessThanOrEqual(box.right);
+          expect(rect.bottom, button.title).toBeLessThanOrEqual(box.bottom);
+        }
+      };
+      visibleButtonsFit();
+      const more = dialog.querySelector<HTMLButtonElement>('[aria-label="更多"]')!;
+      const files = dialog.querySelector<HTMLElement>(".pk-whiteboard__files")!;
+      expect(files.hidden).toBe(true);
+      more.click();
+      expect(files.hidden).toBe(false);
+      expect(files.textContent).toContain("导入 MD");
+      expect(files.textContent).toContain("导出 PNG");
+      visibleButtonsFit();
+      more.click();
+      dialog.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }),
+      );
+      const input = dialog.querySelector<HTMLInputElement>(".pk-whiteboard__find-input")!;
+      expect(doc.activeElement).toBe(input);
+      visibleButtonsFit();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(dialog.querySelector<HTMLElement>(".pk-whiteboard__context")!.hidden).toBe(true);
+      dialog.querySelector<HTMLButtonElement>('button[data-tool="ink"]')!.click();
+      expect(dialog.querySelector<HTMLElement>(".pk-whiteboard__ink-widths")!.hidden).toBe(false);
+      visibleButtonsFit();
       dialog.querySelector<HTMLButtonElement>('button[data-tool="note"]')!.click();
       const rect = svg.getBoundingClientRect();
       // Synthetic pointer events do not have a browser-managed active pointer.
@@ -259,5 +288,95 @@ it("supports shrinking into a non-blocking floating resizable window and restori
     win.localStorage.removeItem("pinkie-whiteboard-window");
     board.dispose();
     frame.remove();
+  }
+});
+
+it("moves the live editor to a separate document, keeps the original session and reclaims it on close", async () => {
+  const owner = document.createElement("iframe");
+  const popup = document.createElement("iframe");
+  document.body.append(owner, popup);
+  const doc = owner.contentDocument!;
+  const win = owner.contentWindow!;
+  const child = popup.contentWindow!;
+  doc.documentElement.dataset.pinkieWhiteboardWindow = "1";
+  const pane = Object.assign(doc.createElement("openclaw-chat-pane"), {
+    state: { sessionKey: "agent:thinking:popup" },
+  });
+  doc.body.append(pane);
+  const writes: unknown[] = [];
+  const board = createWhiteboardController({
+    win: win as unknown as Window & Record<string, unknown>,
+    doc,
+    request: async (method, params) => {
+      if (method.endsWith(".apply")) {
+        writes.push(params);
+        return { applied: [] };
+      }
+      return {
+        rev: 1,
+        items: [
+          {
+            id: "note01",
+            kind: "note",
+            text: "计划",
+            color: "sun",
+            rev: 1,
+            x: 40,
+            y: 50,
+            w: 140,
+            h: 120,
+          },
+        ],
+      };
+    },
+  });
+  const open = vi.spyOn(win, "open").mockReturnValueOnce(null).mockReturnValue(child);
+  const close = vi.spyOn(child, "close").mockImplementation(() => {});
+  try {
+    await board.open();
+    const dialog = doc.querySelector<HTMLElement>(".pk-whiteboard")!;
+    const toggle = dialog.querySelector<HTMLButtonElement>(".pk-whiteboard__detach")!;
+    const item = dialog.querySelector<SVGGElement>('[data-id="note01"]')!;
+    expect(toggle.hidden).toBe(false);
+    toggle.click();
+    expect(dialog.ownerDocument).toBe(doc);
+    expect(dialog.textContent).toContain("独立窗口没能打开");
+    toggle.click();
+    expect(open).toHaveBeenCalledWith(
+      "about:blank#pinkie-whiteboard",
+      "_blank",
+      expect.stringContaining("popup"),
+    );
+    await vi.waitFor(() => expect(dialog.ownerDocument === child.document).toBe(true));
+    expect(child.document.querySelector('[data-id="note01"]')).toBe(item);
+    expect(dialog.getBoundingClientRect().width).toBe(child.innerWidth);
+    expect(pane.inert).toBe(false);
+    expect(dialog.getAttribute("aria-modal")).toBe("false");
+    expect(toggle.textContent).toBe("收回");
+    pane.state.sessionKey = "agent:thinking:other";
+    board.syncEntry();
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true }));
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    await vi.waitFor(() => expect(writes[0]).toMatchObject({ key: "agent:thinking:popup" }));
+    toggle.click();
+    expect(dialog.ownerDocument).toBe(child.document);
+    pane.state.sessionKey = "agent:thinking:popup";
+    toggle.click();
+    expect(dialog.ownerDocument).toBe(doc);
+    expect(pane.inert).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }));
+    expect(dialog.querySelector('[data-id="note01"] rect')?.getAttribute("x")).toBe("40");
+    toggle.click();
+    await vi.waitFor(() => expect(dialog.ownerDocument === child.document).toBe(true));
+    child.dispatchEvent(new Event("pinkie:whiteboard-close"));
+    expect(dialog.ownerDocument).toBe(doc);
+    expect(board.isOpen()).toBe(false);
+    expect(pane.inert).toBe(false);
+  } finally {
+    board.dispose();
+    owner.remove();
+    popup.remove();
+    vi.restoreAllMocks();
   }
 });

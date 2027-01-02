@@ -833,6 +833,215 @@
     margin-left: 0;
   }
 }
+/* The toolbar adapts to the board itself, including floating and detached windows. */
+.pk-whiteboard {
+  container-type: inline-size;
+  container-name: board;
+}
+.pk-whiteboard.is-detached {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pk-whiteboard.is-detached .pk-whiteboard__win-resize,
+.pk-whiteboard__bar [hidden],
+.pk-whiteboard__context [hidden],
+.pk-whiteboard__context[hidden] {
+  display: none;
+}
+.pk-whiteboard__bar {
+  position: relative;
+  z-index: 5;
+  gap: 6px 12px;
+  padding: 9px 14px;
+}
+.pk-whiteboard__tools {
+  padding: 3px;
+  gap: 2px;
+  background: var(--wb-hover);
+  border-radius: 11px;
+}
+.pk-whiteboard
+  :is(.pk-whiteboard__bar, .pk-whiteboard__context, .pk-whiteboard__footer)
+  .pk-whiteboard__btn:not(.pk-whiteboard__swatch, [hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  color: var(--wb-fg);
+}
+.pk-whiteboard
+  .pk-whiteboard__btn:not(.pk-whiteboard__swatch):is(
+    :hover:not(:disabled),
+    [aria-expanded="true"]
+  ) {
+  background: var(--wb-hover);
+  color: var(--wb-on);
+}
+.pk-whiteboard .pk-whiteboard__btn:not(.pk-whiteboard__swatch)[aria-pressed="true"] {
+  color: var(--wb-on);
+  background: var(--wb-on-bg);
+}
+.pk-whiteboard
+  .pk-whiteboard__tools
+  .pk-whiteboard__btn:not(.pk-whiteboard__swatch):hover:not(:disabled) {
+  background: var(--wb-panel);
+}
+.pk-whiteboard .pk-whiteboard__btn[hidden] {
+  display: none;
+}
+.pk-whiteboard__btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.pk-whiteboard__btn:not(.has-label) > span {
+  display: none;
+}
+.pk-whiteboard__actions {
+  gap: 2px;
+}
+.pk-whiteboard__find,
+.pk-whiteboard__files {
+  position: absolute;
+  right: 12px;
+  top: calc(100% + 6px);
+  padding: 6px;
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-line);
+  border-radius: 11px;
+  box-shadow: 0 5px 18px rgb(0 0 0 / 12%);
+}
+.pk-whiteboard__find-input {
+  width: 165px;
+}
+.pk-whiteboard__files {
+  display: grid;
+  min-width: 130px;
+  gap: 2px;
+}
+.pk-whiteboard__strip,
+.pk-whiteboard__footer,
+.pk-whiteboard__context {
+  display: flex;
+  align-items: center;
+}
+.pk-whiteboard__strip {
+  min-height: 38px;
+  background: var(--wb-hover);
+  border-bottom: 1px solid var(--wb-line);
+}
+.pk-whiteboard__strip .pk-whiteboard__tabs {
+  align-self: end;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+}
+.pk-whiteboard__strip .pk-whiteboard__tabs-list {
+  flex: none;
+}
+.pk-whiteboard__context {
+  margin-left: auto;
+  padding: 0 10px;
+  gap: 6px;
+}
+.pk-whiteboard__context .pk-whiteboard__swatch {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+}
+.pk-whiteboard__footer {
+  border-top: 1px solid var(--wb-line);
+  padding-right: 8px;
+}
+.pk-whiteboard__footer .pk-whiteboard__status {
+  flex: 1;
+  border: 0;
+}
+.pk-whiteboard__footer .pk-whiteboard__zoom {
+  width: 54px;
+}
+.pk-whiteboard[data-tool="marquee"] .pk-whiteboard__svg {
+  cursor: crosshair;
+}
+@container board (max-width: 884px) {
+  .pk-whiteboard__title,
+  .pk-whiteboard__actions .has-label span {
+    display: none;
+  }
+  .pk-whiteboard__bar {
+    gap: 5px;
+    padding: 7px 8px;
+  }
+  .pk-whiteboard__actions {
+    margin-left: auto;
+  }
+}
+@container board (max-width: 704px) {
+  .pk-whiteboard__tools .has-label span {
+    display: none;
+  }
+  .pk-whiteboard__bar .pk-whiteboard__group {
+    gap: 1px;
+  }
+}
+@container board (max-width: 490px) {
+  .pk-whiteboard__bar {
+    justify-content: space-between;
+  }
+  .pk-whiteboard__actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .pk-whiteboard__actions .has-label span {
+    display: inline;
+  }
+  .pk-whiteboard__context {
+    padding: 2px 6px;
+    gap: 3px;
+  }
+}
+.pk-whiteboard__arrange {
+  width: 64px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--wb-line);
+  color: var(--wb-fg);
+  background: var(--wb-panel);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+@container board (max-width: 490px) {
+  .pk-whiteboard__strip {
+    display: contents;
+  }
+  .pk-whiteboard__strip .pk-whiteboard__tabs {
+    flex: none;
+    align-self: stretch;
+  }
+  .pk-whiteboard__context {
+    order: 1;
+    align-self: stretch;
+    justify-content: safe center;
+    margin-left: 0;
+    border-top: 1px solid var(--wb-line);
+    overflow-x: auto;
+  }
+  .pk-whiteboard__footer {
+    order: 2;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .pk-whiteboard,
   .pk-whiteboard-entry {

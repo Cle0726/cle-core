@@ -32,12 +32,17 @@ import {
   type WhiteboardWindowBounds,
 } from "./chat-whiteboard.ts";
 import {
+  layoutWhiteboardMarkdown,
+  prepareMarkdownImportNotes,
+  type MdMatchPoint,
+} from "./whiteboard-markdown.ts";
+import {
   createWhiteboardDom,
   exportWhiteboardPng,
-  getWhiteboardPalette,
   isWhiteboardNight,
   renderWhiteboardDraftOnly,
   renderWhiteboardScene,
+  startWhiteboardDrag,
   renderWhiteboardViewTransform,
   resolveWhiteboardInkPreviewColor,
   styledMeasurer,
@@ -45,10 +50,14 @@ import {
   type WhiteboardDraft,
 } from "./whiteboard-render.ts";
 import {
-  layoutWhiteboardMarkdown,
-  prepareMarkdownImportNotes,
-  type MdMatchPoint,
-} from "./whiteboard-markdown.ts";
+  arrangeItems,
+  copyItems,
+  enclosedItems,
+  moveItems,
+  selectionWithLinks,
+} from "./whiteboard-selection.ts";
+import { decorateWhiteboardButton } from "./whiteboard-toolbar.ts";
+import { createWhiteboardWindow } from "./whiteboard-window.ts";
 import { onWorkspaceRailSync } from "./workspace-rail-entries.ts";
 
 export const WHITEBOARD_ENTRY_ID = "pinkie-whiteboard-entry";
@@ -84,13 +93,17 @@ type Point = [number, number];
 type Gesture =
   | { type: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { type: "ink"; points: Point[]; straight: boolean; color: string; width: number }
-  | { type: "box"; x0: number; y0: number; x1: number; y1: number }
+  | { type: "box" | "marquee"; x0: number; y0: number; x1: number; y1: number }
   | {
       type: "move" | "resize";
       id: string;
       sx: number;
       sy: number;
       orig: WhiteboardItem;
+      dx: number;
+      dy: number;
+      preview?: (dx: number, dy: number) => void;
+      toggle: boolean;
       moved: boolean;
     };
 
@@ -125,6 +138,7 @@ const SERVER_FIELDS = new Set(["rev", "by", "updatedAt", "deleted"]);
 // Single-key tool shortcuts, matching the legacy toolbar.
 const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>([
   ["v", "select"],
+  ["m", "marquee"],
   ["n", "note"],
   ["p", "ink"],
   ["b", "box"],
@@ -169,37 +183,38 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   const refs: WhiteboardDomRefs = createWhiteboardDom(doc, {
     onTool: (id) => setTool(id as Parameters<typeof describeWhiteboardHint>[0]),
     onColor: (id) => {
-      const it = items.get(selected);
-      if (it?.kind === "ink") {
-        const before = structuredClone(it);
-        const nextColor = it.color === id ? "ink" : id;
-        it.color = nextColor;
-        activeInkColor = nextColor;
-        save(it.id);
-        pushItemChangeHistory(before, structuredClone(it));
-      } else if (activeTool === "ink" && !it) {
-        activeInkColor = activeInkColor === id ? "ink" : id;
+      const current = selectedItems();
+      if (activeTool === "ink" || current[0]?.kind === "ink") {
+        activeInkColor =
+          (current[0]?.kind === "ink" ? current[0].color : activeInkColor) === id ? "ink" : id;
       } else {
         activeColor = id;
-        if (it?.kind === "note") {
-          const before = structuredClone(it);
-          it.color = id;
-          save(it.id);
-          pushItemChangeHistory(before, structuredClone(it));
-        }
       }
-      render();
+      const changed = current.filter((it) => it.kind === "note" || it.kind === "ink");
+      if (changed.length) {
+        change(
+          changed,
+          changed.map((it) =>
+            Object.assign({}, it, {
+              color: it.kind === "note" || current.length > 1 ? id : activeInkColor,
+            }),
+          ),
+        );
+      } else {
+        render();
+      }
     },
-    onInkWidth: (w) => {
-      activeInkWidth = w;
-      const it = items.get(selected);
-      if (it?.kind === "ink" && it.width !== w) {
-        const before = structuredClone(it);
-        it.width = w;
-        save(it.id);
-        pushItemChangeHistory(before, structuredClone(it));
+    onInkWidth: (width) => {
+      activeInkWidth = width;
+      const strokes = selectedItems().filter((it) => it.kind === "ink" && it.width !== width);
+      if (strokes.length) {
+        change(
+          strokes,
+          strokes.map((it) => Object.assign({}, it, { width })),
+        );
+      } else {
+        render();
       }
-      render();
     },
     onUndo: () => performUndo(),
     onRedo: () => performRedo(),
@@ -207,9 +222,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     onFit: () => fit(),
     onZoom: (direction) =>
       zoomCentre(direction === "reset" ? 1 / view.z : direction === "in" ? 1.25 : 1 / 1.25),
-    onDelete: () => {
-      if (selected) {
-        removeItem(selected);
+    onDelete: deleteSelection,
+    onDuplicate: () => duplicateSelection(),
+    onArrange: (mode) => {
+      const before = selectedItems().filter((it) => it.kind !== "link");
+      if (before.length > 1) {
+        change(before, arrangeItems(before, mode));
       }
     },
     onImportMd: () => refs.importMdInput.click(),
@@ -217,6 +235,16 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     onExport: () => {
       void exportPng();
     },
+    onDetach:
+      host === "gateway" && doc.documentElement.dataset.pinkieWhiteboardWindow === "1"
+        ? () => {
+            if (detached.current && currentKey() !== sessionKey) {
+              say("请先切回原会话再收回，或关闭独立窗口");
+              return;
+            }
+            void detached.toggle();
+          }
+        : undefined,
     onToggleWindowSize: () => toggleWindowSize(),
     onClose: () => close(),
   });
@@ -237,7 +265,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let pendingDeleteTabTimer = 0;
   let rev = 0;
   let loaded = false;
-  let selected = "";
+  let selected = new Set<string>();
   let linkFrom = "";
   let view: WhiteboardView = parseWhiteboardView(null);
   let gesture: Gesture | null = null;
@@ -262,7 +290,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   let spacePanning = false;
   let viewSaveTimer = 0;
   let moveRafId = 0;
-  let clipboardItem: WhiteboardItem | null = null;
+  let pointerId: number | undefined;
+  const frameWindow = () => detached.current ?? win;
+  let clipboard: WhiteboardItem[] = [];
   const undoStack: HistoryAction[] = [];
   const redoStack: HistoryAction[] = [];
   const inerted = new Set<Element>();
@@ -286,6 +316,20 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         start: WhiteboardWindowBounds;
       }
     | null = null;
+
+  const detached = createWhiteboardWindow(win, refs, {
+    commit: () => commitEdit(),
+    close,
+    releaseBackdrop: hideBackdrop,
+    keyup,
+    paste: onPaste,
+    restore: () => {
+      place();
+      refs.dialog.focus({ preventScroll: true });
+    },
+    failed: () => say("独立窗口没能打开，可以继续在这里编辑"),
+    night: () => isWhiteboardNight(doc),
+  });
 
   function computeTopInset(): number {
     const bottoms = [
@@ -336,12 +380,16 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     refs.windowSizeBtn.title = windowFloating
       ? "还原铺满窗口"
       : "切换为可拖拽缩放的浮动窗口（可边聊边看白板）";
+    decorateWhiteboardButton(refs.windowSizeBtn, windowFloating ? "expand" : "shrink");
     refs.windowSizeBtn.setAttribute("aria-pressed", String(windowFloating));
   }
 
   // Keep the desktop shell controls and the full topbar clear of the dialog.
   // Match the original injection's visible, near-top bounds and spacing.
   function place(): void {
+    if (detached.current) {
+      return;
+    }
     const topInset = computeTopInset();
     if (windowFloating) {
       const vp = viewportMetrics();
@@ -435,7 +483,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   function schedule(fn: () => void, ms: number): Stop {
     let alive = true;
     const tick = () => {
-      if (alive && !disposed && !doc.hidden) {
+      if (alive && !disposed && !refs.dialog.ownerDocument.hidden) {
         fn();
       }
     };
@@ -490,9 +538,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const pane = doc.querySelector("openclaw-chat-pane") as
       | (Element & { state?: { sessionKey?: unknown } })
       | null;
-    const sessionKey = pane?.state?.sessionKey;
-    return typeof sessionKey === "string" && sessionKey
-      ? sessionKey
+    const paneKey = pane?.state?.sessionKey;
+    return typeof paneKey === "string" && paneKey
+      ? paneKey
       : (url.searchParams.get("session") ?? "");
   }
   const allowed = (k: string): boolean => whiteboardKeyAllowed(k, host);
@@ -523,6 +571,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       keyword,
     });
     const trimmedKeyword = keyword.trim();
+    refs.searchBtn.setAttribute("aria-pressed", String(Boolean(trimmedKeyword)));
     refs.keywordClearBtn.hidden = !trimmedKeyword;
     refs.keywordCount.hidden = !trimmedKeyword;
     if (trimmedKeyword) {
@@ -541,24 +590,37 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     refs.empty.hidden = !loaded || items.size > 0;
     refs.dialog.dataset.tool = activeTool;
-    const item = items.get(selected);
+    const selection = selectedItems();
+    const item = selection.length === 1 ? selection[0] : undefined;
+    const hasSelection = selection.length > 0;
+    refs.colorsBox.hidden = !(
+      activeTool === "note" ||
+      activeTool === "ink" ||
+      selection.some((it) => it.kind === "ink" || it.kind === "note")
+    );
+    refs.context.hidden = !hasSelection && refs.colorsBox.hidden;
+    refs.arrange.hidden = selection.length < 2;
+    refs.copyBtn.hidden = !hasSelection || item?.kind === "link";
+    refs.delBtn.hidden = !hasSelection;
     for (const [toolId, btn] of refs.toolButtons) {
       btn.setAttribute("aria-pressed", String(toolId === activeTool));
     }
-    const showInkControls = activeTool === "ink" || item?.kind === "ink";
+    const showInkControls = activeTool === "ink" || selection.some((it) => it.kind === "ink");
     refs.inkWidthBox.hidden = !showInkControls;
     const currentInkWidth = item?.kind === "ink" ? (item.width ?? 2) : activeInkWidth;
     for (const [w, btn] of refs.inkWidthButtons) {
       btn.setAttribute("aria-pressed", String(w === currentInkWidth));
     }
     const activeSwatch =
-      item?.kind === "note"
-        ? item.color
-        : item?.kind === "ink"
+      selection.length > 1
+        ? undefined
+        : item?.kind === "note"
           ? item.color
-          : activeTool === "ink"
-            ? activeInkColor
-            : activeColor;
+          : item?.kind === "ink"
+            ? item.color
+            : activeTool === "ink"
+              ? activeInkColor
+              : activeColor;
     for (const [colorId, btn] of refs.colorButtons) {
       btn.disabled = Boolean(item && item.kind !== "note" && item.kind !== "ink");
       btn.setAttribute("aria-pressed", String(colorId === activeSwatch));
@@ -566,19 +628,20 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     refs.undoBtn.disabled = undoStack.length === 0;
     refs.redoBtn.disabled = redoStack.length === 0;
     lastPaintedNight = isWhiteboardNight(doc);
-    refs.delBtn.disabled = !item;
-    refs.zoomLabel.textContent = `${Math.round(view.z * 100)}%`;
+    detached.syncTheme();
+    refs.delBtn.disabled = !hasSelection;
     if (archiveOpen) {
       refs.archiveExportJsonBtn.disabled = archiveBusy || items.size === 0;
     }
   }
   function setTool(id: Parameters<typeof describeWhiteboardHint>[0]): void {
     activeTool = id;
+    if (id !== "select") {
+      selected.clear();
+    }
+    press = null;
     linkFrom = "";
     draft = null;
-    for (const [toolId, btn] of refs.toolButtons) {
-      btn.setAttribute("aria-pressed", String(toolId === id));
-    }
     say(hint());
     render();
   }
@@ -594,42 +657,57 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     refs.redoBtn.disabled = true;
   }
 
-  function applyLocalPut(snapshot: WhiteboardItem): void {
-    const clone = structuredClone(snapshot);
-    gone.delete(clone.id);
-    items.set(clone.id, clone);
-    selected = clone.id;
-    save(clone.id);
+  function selectedItems(): WhiteboardItem[] {
+    return [...selected].flatMap((id) => items.get(id) ?? []);
+  }
+
+  // Items are immutable snapshots. History and the SVG cache share unchanged data.
+  function put(batch: WhiteboardItem[], selection: Set<string>): void {
+    for (const it of batch) {
+      gone.delete(it.id);
+      items.set(it.id, it);
+    }
+    selected = new Set(selection);
+    persist(batch);
     render();
   }
 
-  function applyLocalDelete(id: string): void {
-    if (!items.delete(id)) {
+  function erase(batch: WhiteboardItem[]): void {
+    for (const it of batch) {
+      items.delete(it.id);
+      gone.add(it.id);
+    }
+    selected.clear();
+    persist(batch, true);
+    render();
+  }
+
+  function change(before: WhiteboardItem[], after: WhiteboardItem[]): void {
+    const ids = new Set(selected);
+    pushHistory({ undo: () => put(before, ids), redo: () => put(after, ids) });
+    put(after, ids);
+  }
+
+  function deleteSelection(): void {
+    if (!selected.size) {
       return;
     }
-    gone.add(id);
-    for (const l of items.values()) {
-      if (l.kind === "link" && (l.from === id || l.to === id)) {
-        items.delete(l.id);
-      }
-    }
-    if (selected === id) {
-      selected = "";
-    }
-    queue(() => {
-      const baseRev = lastRev.get(id) ?? 0;
-      return baseRev ? [{ op: "del", id, baseRev }] : [];
-    }, id);
-    render();
+    const batch = selectionWithLinks(items, selected, true);
+    const ids = new Set(selected);
+    pushHistory({ undo: () => put(batch, ids), redo: () => erase(batch) });
+    erase(batch);
   }
 
-  function pushItemChangeHistory(before: WhiteboardItem, after: WhiteboardItem): void {
-    const b = structuredClone(before);
-    const a = structuredClone(after);
-    pushHistory({
-      undo: () => applyLocalPut(b),
-      redo: () => applyLocalPut(a),
-    });
+  function duplicateSelection(source = selectionWithLinks(items, selected)) {
+    if (!source.length) {
+      return [];
+    }
+    const copies = copyItems(source, (kind) => generateWhiteboardId(kind, idSource));
+    const ids = new Set(copies.filter((it) => it.kind !== "link").map((it) => it.id));
+    pushHistory({ undo: () => erase(copies), redo: () => put(copies, ids) });
+    put(copies, ids);
+    say("已复制一份");
+    return copies;
   }
 
   function performUndo(): void {
@@ -658,23 +736,6 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     say("已重做");
   }
 
-  function duplicateItem(source: WhiteboardItem, offset = 24): WhiteboardItem | null {
-    const clone = structuredClone(source);
-    if (clone.kind === "link") {
-      return null;
-    }
-    clone.id = generateWhiteboardId(clone.kind, idSource);
-    clone.rev = 0;
-    clone.by = "user";
-    if (clone.kind === "ink") {
-      clone.points = clone.points.map(([px, py]): Point => [roundToTenth(px + offset), roundToTenth(py + offset)]);
-    } else {
-      clone.x = roundToTenth(clone.x + offset);
-      clone.y = roundToTenth(clone.y + offset);
-    }
-    return add(clone, true);
-  }
-
   // ---------- Markdown file import & keyword highlight ----------
   function focusMatch(delta: 1 | -1): void {
     if (!keyword.trim() || keywordMatches.length === 0) {
@@ -683,7 +744,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (keywordMatchIndex < 0) {
       keywordMatchIndex = delta > 0 ? 0 : keywordMatches.length - 1;
     } else {
-      keywordMatchIndex = (keywordMatchIndex + delta + keywordMatches.length) % keywordMatches.length;
+      keywordMatchIndex =
+        (keywordMatchIndex + delta + keywordMatches.length) % keywordMatches.length;
     }
     const target = keywordMatches[keywordMatchIndex];
     if (!target) {
@@ -704,6 +766,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     fileList: FileList | readonly File[],
     dropPoint?: Point,
   ): Promise<void> {
+    const importKey = key;
     const files = Array.from(fileList);
     if (!files.length || !key) {
       return;
@@ -712,12 +775,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const wasEmpty = items.size === 0;
     const measure = styledMeasurer(doc);
     const rect = stage();
-    let cursorX = dropPoint
-      ? dropPoint[0]
-      : (rect.width / 2 - view.x) / view.z - 260;
-    let cursorY = dropPoint
-      ? dropPoint[1]
-      : (rect.height / 2 - view.y) / view.z - 180;
+    let cursorX = dropPoint ? dropPoint[0] : (rect.width / 2 - view.x) / view.z - 260;
+    let cursorY = dropPoint ? dropPoint[1] : (rect.height / 2 - view.y) / view.z - 180;
     if (!dropPoint && items.size > 0) {
       const boxes = [...items.values()].flatMap((it) => whiteboardBbox(it) ?? []);
       if (boxes.length) {
@@ -725,18 +784,25 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         cursorY = Math.min(...boxes.map((b) => b.y));
       }
     }
-    let addedCount = 0;
+    const imported: WhiteboardItem[] = [];
     let lastName = "";
     for (const file of files) {
       if (/\.json$/i.test(file.name)) {
         await importArchiveFile(file);
         continue;
       }
-      if (!/\.(?:md|markdown|txt)$/i.test(file.name) && file.type && !file.type.startsWith("text/")) {
+      if (
+        !/\.(?:md|markdown|txt)$/i.test(file.name) &&
+        file.type &&
+        !file.type.startsWith("text/")
+      ) {
         continue;
       }
       try {
         const raw = await file.text();
+        if (importKey !== key || disposed) {
+          return;
+        }
         const notes = prepareMarkdownImportNotes(file.name, raw);
         for (const textContent of notes) {
           const cardW = 540;
@@ -749,8 +815,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
             unbounded: true,
           });
           const cardH = Math.max(180, Math.min(4800, layout.totalHeight + 12));
-          const created = add({
-            id: generateWhiteboardId("n", idSource),
+          imported.push({
+            id: generateWhiteboardId("note", idSource),
             kind: "note",
             x: roundToTenth(cursorX),
             y: roundToTenth(cursorY),
@@ -761,20 +827,20 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
             rev: 0,
             by: "user",
           });
-          selected = created.id;
           cursorX += cardW + 36;
-          addedCount += 1;
           lastName = file.name;
         }
       } catch (error) {
         say(`读取 ${file.name} 失败：${errorText(error)}`);
       }
     }
-    if (addedCount > 0) {
+    const addedCount = imported.length;
+    if (addedCount > 0 && key === importKey && !disposed) {
+      const ids = new Set(imported.map((it) => it.id));
+      pushHistory({ undo: () => erase(imported), redo: () => put(imported, ids) });
+      put(imported, ids);
       if (wasEmpty) {
         fit();
-      } else {
-        render();
       }
       say(
         addedCount === 1
@@ -784,12 +850,21 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
 
+  function updateKeyword(): void {
+    if (keyword === refs.keywordInput.value) {
+      return;
+    }
+    keyword = refs.keywordInput.value;
+    keywordMatchIndex = -1;
+    render();
+  }
+  refs.keywordInput.addEventListener("compositionend", updateKeyword, on);
   refs.keywordInput.addEventListener(
     "input",
-    () => {
-      keyword = refs.keywordInput.value;
-      keywordMatchIndex = -1;
-      render();
+    (event) => {
+      if (!(event as InputEvent).isComposing) {
+        updateKeyword();
+      }
     },
     on,
   );
@@ -797,6 +872,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     "keydown",
     (ev) => {
       ev.stopPropagation();
+      // oxlint-disable-next-line unicorn/prefer-keyboard-event-key
+      if (ev.isComposing || ev.keyCode === 229) {
+        return;
+      }
       if (ev.key === "Enter") {
         ev.preventDefault();
         focusMatch(ev.shiftKey ? -1 : 1);
@@ -808,7 +887,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
           keywordMatchIndex = -1;
           render();
         } else {
-          refs.keywordInput.blur();
+          refs.closeMenus();
+          refs.searchBtn.focus({ preventScroll: true });
         }
       }
     },
@@ -945,16 +1025,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         btn.className = "pk-whiteboard__tab-btn";
         btn.textContent = page.title;
         btn.title = `${page.title}（双击可改名）`;
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (ev) => {
           if (page.id !== activePageId) {
             void switchToPage(page);
+          } else if (ev.detail === 2) {
+            renamingTabId = page.id;
+            renderTabs();
           }
-        });
-        btn.addEventListener("dblclick", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          renamingTabId = page.id;
-          renderTabs();
         });
         tab.append(btn);
         if (!page.primary) {
@@ -964,7 +1041,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
           del.className = `pk-whiteboard__tab-close${confirming ? " is-confirm" : ""}`;
           del.textContent = confirming ? "删?" : "×";
           del.title = confirming ? "再点一次删除这个草稿页" : "删除草稿页";
-          del.setAttribute("aria-label", confirming ? `确认删除${page.title}` : `删除${page.title}`);
+          del.setAttribute(
+            "aria-label",
+            confirming ? `确认删除${page.title}` : `删除${page.title}`,
+          );
           del.addEventListener("click", (ev) => {
             ev.stopPropagation();
             if (pendingDeleteTabId === page.id) {
@@ -990,26 +1070,6 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
 
-  async function refreshPages(): Promise<void> {
-    if (host !== "gateway" || !sessionKey) {
-      return;
-    }
-    try {
-      const r = await rpc("pinkie.whiteboard.pages.list", { key: sessionKey });
-      if (Array.isArray(r.pages) && r.pages.length > 0) {
-        pages = r.pages as WhiteboardPageMeta[];
-        if (!pages.some((p) => p.id === activePageId)) {
-          const main = pages[0];
-          activePageId = main.id;
-          key = main.key;
-        }
-        renderTabs();
-      }
-    } catch {
-      // Keep default main tab when backend does not support pages yet.
-    }
-  }
-
   async function switchToPage(page: WhiteboardPageMeta): Promise<void> {
     if (!page || page.id === activePageId) {
       return;
@@ -1026,7 +1086,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     redoStack.length = 0;
     rev = 0;
     loaded = false;
-    selected = "";
+    selected.clear();
     linkFrom = "";
     draft = null;
     view = loadView(key);
@@ -1173,28 +1233,28 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       list.append(emptyNote);
       return;
     }
-    for (const entry of archiveEntries) {
+    for (const archive of archiveEntries) {
       const card = doc.createElement("div");
       card.className = "pk-whiteboard__archive-item";
-      card.dataset.archiveId = entry.id;
+      card.dataset.archiveId = archive.id;
 
       const top = doc.createElement("div");
       top.className = "pk-whiteboard__archive-top";
-      if (renamingArchiveId === entry.id) {
+      if (renamingArchiveId === archive.id) {
         const input = doc.createElement("input");
         input.type = "text";
         input.className = "pk-whiteboard__archives-input pk-whiteboard__archive-rename";
         input.maxLength = 80;
-        input.value = entry.title;
+        input.value = archive.title;
         input.setAttribute("aria-label", "修改存档名称");
         const confirmRename = () => {
           const nextTitle = input.value.trim();
           renamingArchiveId = "";
-          if (!nextTitle || nextTitle === entry.title) {
+          if (!nextTitle || nextTitle === archive.title) {
             renderArchiveList();
             return;
           }
-          void renameArchive(entry.id, nextTitle);
+          void renameArchive(archive.id, nextTitle);
         };
         input.addEventListener("keydown", (ev) => {
           ev.stopPropagation();
@@ -1216,15 +1276,15 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       } else {
         const titleEl = doc.createElement("span");
         titleEl.className = "pk-whiteboard__archive-name";
-        titleEl.textContent = entry.title;
-        titleEl.title = entry.title;
+        titleEl.textContent = archive.title;
+        titleEl.title = archive.title;
         top.append(titleEl);
-        if (entry.autoBackup) {
+        if (archive.autoBackup) {
           const badge = doc.createElement("span");
           badge.className = "pk-whiteboard__archive-badge is-backup";
           badge.textContent = "自动备份";
           top.append(badge);
-        } else if (entry.sourceKey && entry.sourceKey === key) {
+        } else if (archive.sourceKey && archive.sourceKey === key) {
           const badge = doc.createElement("span");
           badge.className = "pk-whiteboard__archive-badge";
           badge.textContent = "当前会话";
@@ -1234,7 +1294,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
 
       const meta = doc.createElement("div");
       meta.className = "pk-whiteboard__archive-meta";
-      meta.textContent = `${formatArchiveTime(entry.updatedAt || entry.createdAt)} · ${formatArchiveCounts(entry.counts)}`;
+      meta.textContent = `${formatArchiveTime(archive.updatedAt || archive.createdAt)} · ${formatArchiveCounts(archive.counts)}`;
 
       const actions = doc.createElement("div");
       actions.className = "pk-whiteboard__archive-actions";
@@ -1250,29 +1310,29 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       };
       actions.append(
         mkBtn("载入", "载入此存档替换当前白板（旧内容会自动备份）", "is-primary", () => {
-          void loadArchive(entry.id, "replace");
+          void loadArchive(archive.id, "replace");
         }),
         mkBtn("追加", "把存档内容放到当前白板旁边，不覆盖现有内容", "", () => {
-          void loadArchive(entry.id, "append");
+          void loadArchive(archive.id, "append");
         }),
         mkBtn("改名", "重命名这个存档", "", () => {
-          renamingArchiveId = entry.id;
+          renamingArchiveId = archive.id;
           renderArchiveList();
         }),
         mkBtn(
-          pendingDeleteArchiveId === entry.id ? "确认删" : "删除",
-          pendingDeleteArchiveId === entry.id ? "再点一次确认删除" : "删除这个存档",
-          pendingDeleteArchiveId === entry.id ? "is-danger" : "",
+          pendingDeleteArchiveId === archive.id ? "确认删" : "删除",
+          pendingDeleteArchiveId === archive.id ? "再点一次确认删除" : "删除这个存档",
+          pendingDeleteArchiveId === archive.id ? "is-danger" : "",
           () => {
-            if (pendingDeleteArchiveId === entry.id) {
+            if (pendingDeleteArchiveId === archive.id) {
               pendingDeleteArchiveId = "";
               win.clearTimeout(pendingDeleteTimer);
-              void deleteArchive(entry.id);
+              void deleteArchive(archive.id);
             } else {
-              pendingDeleteArchiveId = entry.id;
+              pendingDeleteArchiveId = archive.id;
               win.clearTimeout(pendingDeleteTimer);
               pendingDeleteTimer = win.setTimeout(() => {
-                if (pendingDeleteArchiveId === entry.id) {
+                if (pendingDeleteArchiveId === archive.id) {
                   pendingDeleteArchiveId = "";
                   renderArchiveList();
                 }
@@ -1303,7 +1363,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       const title = refs.archiveTitleInput.value.trim();
       const r = await rpc("pinkie.whiteboard.archive.save", { key, title });
       refs.archiveTitleInput.value = "";
-      const savedTitle = typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : title;
+      const savedTitle =
+        typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : title;
       say(`已存档「${savedTitle}」`);
       await refreshArchives();
     } catch (error) {
@@ -1333,7 +1394,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       if (typeof r.rev === "number") {
         rev = r.rev;
       }
-      selected = "";
+      selected.clear();
+      undoStack.length = 0;
+      redoStack.length = 0;
       linkFrom = "";
       loaded = true;
       render();
@@ -1341,12 +1404,17 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         fit();
       }
       setArchiveOpen(false);
-      const title = typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : "白板存档";
+      const title =
+        typeof asRecord(r.archive).title === "string"
+          ? String(asRecord(r.archive).title)
+          : "白板存档";
       if (mode === "append") {
         const added = typeof r.added === "number" ? r.added : 0;
         say(`已追加存档「${title}」（新增 ${added} 个元素）`);
       } else {
-        say(r.backupCreated ? `已载入存档「${title}」（原白板已自动备份）` : `已载入存档「${title}」`);
+        say(
+          r.backupCreated ? `已载入存档「${title}」（原白板已自动备份）` : `已载入存档「${title}」`,
+        );
       }
     } catch (error) {
       say(`载入存档失败：${errorText(error)}`);
@@ -1392,7 +1460,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     commitEdit();
     const live = [...items.values()]
       .filter((it) => !it.deleted)
-      .map((it) => Object.fromEntries(Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field))));
+      .map((it) =>
+        Object.fromEntries(Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field))),
+      );
     if (!live.length) {
       say("白板还是空的");
       return;
@@ -1406,7 +1476,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       items: live,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const viewWin = win as Window & typeof globalThis;
+    const viewWin = win as unknown as Window & typeof globalThis;
     const href = viewWin.URL.createObjectURL(blob);
     const a = doc.createElement("a");
     a.href = href;
@@ -1493,113 +1563,108 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   // ---------- sync ----------
   function take(it: WhiteboardItem, keepLocal = false): void {
     lastRev.set(it.id, it.rev);
+    if (keepLocal && it.deleted && items.has(it.id)) {
+      return;
+    }
     const action = reconcileWhiteboardItem(it, {
       existing: items.get(it.id),
       isGone: gone.has(it.id),
       keepLocal,
-      selectedId: selected,
+      selectedId: selected.has(it.id) ? it.id : "",
     });
     if (action.kind === "delete") {
       items.delete(it.id);
-      selected = action.clearSelection ? "" : selected;
+      selected.delete(it.id);
     } else if (action.kind !== "skip") {
       items.set(it.id, action.item);
     }
   }
   const busy = (id: string): boolean =>
     pending.has(id) ||
-    (gesture !== null && "id" in gesture && gesture.id === id) ||
+    (gesture !== null && "id" in gesture && selected.has(id)) ||
     editingId() === id;
 
-  function queue(build: () => unknown[], id: string): void {
+  // Both whiteboard backends accept up to 200 operations per request.
+  function persist(batch: WhiteboardItem[], deleting = false): void {
     const k = key;
-    const gen = generation.get(id) ?? 0;
-    pending.set(id, (pending.get(id) ?? 0) + 1);
-    chain = chain.then(async () => {
-      try {
-        const ops = k === key && (generation.get(id) ?? 0) === gen ? build() : [];
-        if (!ops.length) {
-          return;
-        }
-        const r = await rpc("pinkie.whiteboard.apply", { key: k, ops });
+    for (let start = 0; start < batch.length; start += 200) {
+      const chunk = batch.slice(start, start + 200);
+      const versions = chunk.map(({ id }) => generation.get(id) ?? 0);
+      for (const { id } of chunk) {
+        pending.set(id, (pending.get(id) ?? 0) + 1);
+      }
+      chain = chain.then(async () => {
         if (k !== key) {
           return;
         }
-        for (const it of asItems(r.applied)) {
-          take(it, (pending.get(it.id) ?? 0) > 1);
+        try {
+          const ops: unknown[] = [];
+          for (const [i, it] of chunk.entries()) {
+            const id = it.id;
+            if ((generation.get(id) ?? 0) !== versions[i]) {
+              continue;
+            }
+            const baseRev = lastRev.get(id) ?? 0;
+            if (deleting) {
+              if (baseRev) {
+                ops.push({ op: "del", id, baseRev });
+              }
+            } else {
+              const item = Object.fromEntries(
+                Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field)),
+              );
+              ops.push({ op: "put", baseRev, item });
+            }
+          }
+          if (!ops.length) {
+            return;
+          }
+          const r = await rpc("pinkie.whiteboard.apply", { key: k, ops });
+          if (k !== key) {
+            return;
+          }
+          for (const it of asItems(r.applied)) {
+            take(it, (pending.get(it.id) ?? 0) > 1);
+          }
+          const conflicts = asItems(r.conflicts);
+          for (const it of conflicts) {
+            generation.set(it.id, (generation.get(it.id) ?? 0) + 1);
+            gone.delete(it.id);
+            take(it);
+          }
+          if (conflicts.length) {
+            say("这处刚被改过，已换成最新的，没有盖掉别人的改动");
+          }
+        } catch (error) {
+          if (k === key) {
+            say(`没存上：${errorText(error)}`);
+            await pull(true);
+          }
+        } finally {
+          if (k === key) {
+            for (const { id } of chunk) {
+              const count = (pending.get(id) ?? 1) - 1;
+              if (count) {
+                pending.set(id, count);
+              } else {
+                pending.delete(id);
+              }
+            }
+            if (!gesture && isOpen()) {
+              render();
+            }
+          }
         }
-        const conflicts = asItems(r.conflicts);
-        for (const it of conflicts) {
-          generation.set(it.id, (generation.get(it.id) ?? 0) + 1);
-          gone.delete(it.id);
-          take(it);
-        }
-        if (conflicts.length) {
-          say("这处刚被改过，已换成最新的，没有盖掉别人的改动");
-        }
-      } catch (error) {
-        if (k === key) {
-          say(`没存上：${errorText(error)}`);
-          await pull(true);
-        }
-      } finally {
-        const n = (pending.get(id) ?? 1) - 1;
-        if (n) {
-          pending.set(id, n);
-        } else {
-          pending.delete(id);
-        }
-        render();
-      }
-    });
-  }
-  function save(id: string): void {
-    queue(() => {
-      const it = items.get(id);
-      if (!it || gone.has(id)) {
-        return [];
-      }
-      const item = Object.fromEntries(
-        Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field)),
-      );
-      return [{ op: "put", baseRev: lastRev.get(id) ?? 0, item }];
-    }, id);
+      });
+    }
   }
   function add<T extends WhiteboardItem>(item: T, recordHistory = false): T {
-    items.set(item.id, item);
-    selected = item.id;
-    save(item.id);
+    const ids = new Set([item.id]);
     if (recordHistory) {
-      const snap = structuredClone(item);
-      pushHistory({
-        undo: () => applyLocalDelete(snap.id),
-        redo: () => applyLocalPut(snap),
-      });
+      pushHistory({ undo: () => erase([item]), redo: () => put([item], ids) });
     }
-    render();
+    put([item], ids);
     return item;
-  }
-  function removeItem(id: string, recordHistory = true): void {
-    const existing = items.get(id);
-    if (!existing) {
-      return;
-    }
-    const removedLinks = [...items.values()]
-      .filter((l) => l.kind === "link" && (l.from === id || l.to === id))
-      .map((l) => structuredClone(l));
-    const snap = structuredClone(existing);
-    applyLocalDelete(id);
-    if (recordHistory) {
-      pushHistory({
-        undo: () => {
-          applyLocalPut(snap);
-          for (const link of removedLinks) {
-            applyLocalPut(link);
-          }
-        },
-        redo: () => applyLocalDelete(snap.id),
-      });
-    }
   }
   async function pull(full = false): Promise<void> {
     const k = key;
@@ -1608,7 +1673,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     try {
       const r = await rpc("pinkie.whiteboard.get", { key: k, since: full ? 0 : rev });
-      if (k !== key) {
+      if (k !== key || (!full && gesture)) {
         return;
       }
       if (full) {
@@ -1621,16 +1686,33 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         }
       }
       const wasEmpty = items.size === 0;
+      let changed = false;
+      let deferred = false;
       let byPinkie = 0;
       for (const it of asItems(r.items)) {
-        if (!full && busy(it.id)) {
+        if (!full && (lastRev.get(it.id) ?? -1) >= it.rev) {
           continue;
         }
+        if (!full && busy(it.id)) {
+          deferred = true;
+          continue;
+        }
+        changed = true;
         byPinkie += !full && loaded && it.by === "pinkie" ? 1 : 0;
         take(it);
       }
       const serverRev = typeof r.rev === "number" ? r.rev : 0;
-      rev = full ? serverRev : Math.max(rev, serverRev);
+      if (!deferred) {
+        rev = full ? serverRev : Math.max(rev, serverRev);
+      }
+      if (!full && loaded && !changed) {
+        return;
+      }
+      for (const id of selected) {
+        if (!items.has(id)) {
+          selected.delete(id);
+        }
+      }
       const first = !loaded;
       loaded = true;
       if (byPinkie) {
@@ -1666,7 +1748,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
   function saveView(immediate = false): void {
-    const persist = () => {
+    const persistView = () => {
       try {
         win.localStorage.setItem(viewKey(key), JSON.stringify(view));
       } catch {
@@ -1675,10 +1757,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     };
     win.clearTimeout(viewSaveTimer);
     if (immediate) {
-      persist();
+      persistView();
       return;
     }
-    viewSaveTimer = win.setTimeout(persist, 250);
+    viewSaveTimer = win.setTimeout(persistView, 250);
   }
   const stage = (): DOMRect => refs.svg.getBoundingClientRect();
   function zoomAt(factor: number, cx: number, cy: number, fast = false): void {
@@ -1715,10 +1797,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     saveView();
     render();
   }
-  const toWorld = (ev: PointerEvent): Point => [
-    (ev.clientX - stage().left - view.x) / view.z,
-    (ev.clientY - stage().top - view.y) / view.z,
-  ];
+  const toWorld = (ev: PointerEvent): Point => {
+    const rect = stage();
+    return [(ev.clientX - rect.left - view.x) / view.z, (ev.clientY - rect.top - view.y) / view.z];
+  };
 
   // ---------- inline editor ----------
   function openEditor(it: WhiteboardItem | undefined): void {
@@ -1793,15 +1875,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     ta.hidden = true;
     const it = items.get(ta.dataset.id ?? "");
     if (it?.kind === "note" && !cancel && ta.value !== it.text) {
-      const before = structuredClone(it);
-      it.text = ta.value.slice(0, 20000);
-      save(it.id);
-      pushItemChangeHistory(before, structuredClone(it));
-    } else if ((it?.kind === "box" || it?.kind === "link") && !cancel && ta.value !== (it.label ?? "")) {
-      const before = structuredClone(it);
-      it.label = ta.value.slice(0, 200);
-      save(it.id);
-      pushItemChangeHistory(before, structuredClone(it));
+      change([it], [{ ...it, text: ta.value.slice(0, 20000) }]);
+    } else if (
+      (it?.kind === "box" || it?.kind === "link") &&
+      !cancel &&
+      ta.value !== (it.label ?? "")
+    ) {
+      change([it], [{ ...it, label: ta.value.slice(0, 200) }]);
     }
     render();
     refs.dialog.focus({ preventScroll: true });
@@ -1825,7 +1905,6 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     );
 
   function autoFitNoteHeight(note: Extract<WhiteboardItem, { kind: "note" }>): void {
-    const before = structuredClone(note);
     const layout = layoutWhiteboardMarkdown(note.text, {
       x: 0,
       y: 0,
@@ -1834,31 +1913,39 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       measure: styledMeasurer(doc),
       unbounded: true,
     });
-    note.h = roundToTenth(Math.max(120, Math.min(4800, layout.totalHeight + 12)));
-    save(note.id);
-    pushItemChangeHistory(before, structuredClone(note));
-    render();
+    change(
+      [note],
+      [{ ...note, h: roundToTenth(Math.max(120, Math.min(4800, layout.totalHeight + 12))) }],
+    );
   }
 
   function down(ev: PointerEvent): void {
     if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 1) {
       return;
     }
-    // Re-rendering swaps the pressed node, so focus and double-click are handled here, not natively.
+    if (gesture) {
+      return;
+    }
     ev.preventDefault();
     commitEdit();
     refs.dialog.focus({ preventScroll: true });
     const world = toWorld(ev);
-    const target = ev.target instanceof Element ? ev.target : null;
+    const target = targetElement(ev.target);
     const item = items.get(target?.closest("[data-id]")?.getAttribute("data-id") ?? "");
     const handle = items.get(target?.closest("[data-handle]")?.getAttribute("data-handle") ?? "");
     const t = win.performance.now();
     const last = press;
-    press = { t, x: ev.clientX, y: ev.clientY, id: handle ? `handle:${handle.id}` : (item?.id ?? "") };
+    press = {
+      t,
+      x: ev.clientX,
+      y: ev.clientY,
+      id: handle ? `handle:${handle.id}` : (item?.id ?? ""),
+    };
     if (
       activeTool === "select" &&
       ev.button === 0 &&
       !spacePanning &&
+      !ev.shiftKey &&
       last?.id === press.id &&
       t - last.t < 450 &&
       Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 8
@@ -1870,15 +1957,29 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         say("已按文字高度自动展开便签");
         return;
       }
-      openEditor(item ?? newNote(world));
+      if (!handle) {
+        openEditor(item ?? newNote(world));
+      }
       return;
     }
     refs.svg.setPointerCapture?.(ev.pointerId);
-    const base = { sx: ev.clientX, sy: ev.clientY, moved: false };
+    pointerId = ev.pointerId;
+    const base = { sx: ev.clientX, sy: ev.clientY, moved: false, dx: 0, dy: 0, toggle: false };
     gesture = null;
-    if (ev.button === 1 || spacePanning || (activeTool === "select" && !item && !handle)) {
+    if (
+      ev.button === 0 &&
+      !spacePanning &&
+      (activeTool === "marquee" || (activeTool === "select" && ev.shiftKey && !item && !handle))
+    ) {
+      press = null;
+      gesture = { type: "marquee", x0: world[0], y0: world[1], x1: world[0], y1: world[1] };
+    } else if (
+      ev.button === 1 ||
+      spacePanning ||
+      (activeTool === "select" && !item && !handle && ev.pointerType !== "pen")
+    ) {
       if (activeTool === "select" && !spacePanning) {
-        selected = "";
+        selected.clear();
       }
       gesture = { type: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
       refs.dialog.classList.add("is-panning");
@@ -1923,13 +2024,29 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         say("连上了（双击连线可加标注）");
       }
     } else if (handle) {
-      gesture = { type: "resize", id: handle.id, orig: structuredClone(handle), ...base };
+      gesture = { type: "resize", id: handle.id, orig: handle, ...base };
     } else if (item) {
-      selected = item.id;
-      gesture =
-        item.kind === "link"
-          ? null
-          : { type: "move", id: item.id, orig: structuredClone(item), ...base };
+      const wasSelected = selected.has(item.id);
+      if (ev.shiftKey && item.kind !== "link") {
+        press = null;
+        for (const id of selected) {
+          if (items.get(id)?.kind === "link") {
+            selected.delete(id);
+          }
+        }
+        selected.add(item.id);
+      } else if (!wasSelected) {
+        selected = new Set([item.id]);
+      }
+      if (item.kind !== "link") {
+        gesture = {
+          type: "move",
+          id: item.id,
+          orig: item,
+          ...base,
+          toggle: ev.shiftKey && wasSelected,
+        };
+      }
     }
     if (gesture?.type === "ink") {
       draft = {
@@ -1942,9 +2059,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       renderWhiteboardDraftOnly(doc, refs, draft, items);
       return;
     }
-    if (gesture?.type === "box") {
+    if (gesture?.type === "box" || gesture?.type === "marquee") {
       draft = {
-        kind: "box",
+        kind: gesture.type,
         x: Math.min(gesture.x0, gesture.x1),
         y: Math.min(gesture.y0, gesture.y1),
         w: Math.abs(gesture.x1 - gesture.x0),
@@ -1958,34 +2075,63 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     render();
   }
+  function paintMove(): void {
+    moveRafId = 0;
+    const g = gesture;
+    if (g?.type === "move") {
+      g.preview ??= startWhiteboardDrag(refs, items, selected);
+      g.preview(g.dx, g.dy);
+    } else if (draft) {
+      renderWhiteboardDraftOnly(doc, refs, draft, items);
+    }
+  }
   function scheduleMoveRender(): void {
     if (moveRafId) {
       return;
     }
-    if (typeof win.requestAnimationFrame !== "function") {
-      render();
-      return;
+    const frame = frameWindow();
+    if (typeof frame.requestAnimationFrame === "function") {
+      moveRafId = frame.requestAnimationFrame(paintMove);
+    } else {
+      paintMove();
     }
-    moveRafId = win.requestAnimationFrame(() => {
-      moveRafId = 0;
-      render();
-    });
+  }
+  function cancelPreview(): void {
+    if (moveRafId) {
+      frameWindow().cancelAnimationFrame?.(moveRafId);
+    }
+    moveRafId = 0;
+    if (gesture && "preview" in gesture) {
+      gesture.preview?.(0, 0);
+    }
+    gesture = null;
+    pointerId = undefined;
+    refs.dialog.classList.remove("is-panning");
+    if (activeTool !== "link") {
+      draft = null;
+    }
   }
   function move(ev: PointerEvent): void {
+    if (gesture && pointerId !== ev.pointerId) {
+      return;
+    }
     const g = gesture;
     if (!g) {
       if (activeTool === "link" && linkFrom) {
         const [wx, wy] = toWorld(ev);
-        const target = ev.target instanceof Element ? ev.target : null;
+        const target = targetElement(ev.target);
         const hovered = items.get(target?.closest("[data-id]")?.getAttribute("data-id") ?? "");
         const toId =
           hovered && hovered.kind !== "link" && hovered.id !== linkFrom ? hovered.id : undefined;
         draft = { kind: "link", from: linkFrom, to: toId, tx: wx, ty: wy };
-        renderWhiteboardDraftOnly(doc, refs, draft, items);
+        scheduleMoveRender();
       }
       return;
     }
     if (g.type === "pan") {
+      if (Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) > 2) {
+        press = null;
+      }
       view = { ...view, x: g.vx + ev.clientX - g.sx, y: g.vy + ev.clientY - g.sy };
       renderWhiteboardViewTransform(refs, view);
       return;
@@ -2013,59 +2159,71 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       }
       draft = {
         kind: "ink",
-        color: resolveWhiteboardInkPreviewColor(doc, g.color),
+        color: draft?.kind === "ink" ? draft.color : resolveWhiteboardInkPreviewColor(doc, g.color),
         width: g.width,
         straight: g.straight,
         points: g.points,
       };
-      renderWhiteboardDraftOnly(doc, refs, draft, items);
+      scheduleMoveRender();
       return;
     }
-    if (g.type === "box") {
+    if (g.type === "box" || g.type === "marquee") {
       [g.x1, g.y1] = toWorld(ev);
       draft = {
-        kind: "box",
+        kind: g.type,
         x: Math.min(g.x0, g.x1),
         y: Math.min(g.y0, g.y1),
         w: Math.abs(g.x1 - g.x0),
         h: Math.abs(g.y1 - g.y0),
       };
-      renderWhiteboardDraftOnly(doc, refs, draft, items);
+      scheduleMoveRender();
       return;
     }
-    const it = items.get(g.id);
+    if (!("id" in g)) {
+      return;
+    }
     g.moved ||= Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) > 2;
-    if (!it || !g.moved) {
+    if (!g.moved) {
       return;
     }
+    press = null;
     const dx = (ev.clientX - g.sx) / view.z;
     const dy = (ev.clientY - g.sy) / view.z;
     const snap = (v: number): number => (ev.shiftKey ? Math.round(v / 12) * 12 : roundToTenth(v));
-    const box = sized(it);
     const orig = sized(g.orig);
-    if (it.kind === "ink" && g.orig.kind === "ink") {
-      it.points = g.orig.points.map(
-        ([x, y]): Point => [roundToTenth(x + dx), roundToTenth(y + dy)],
-      );
-    } else if (box && orig && g.type === "resize") {
-      box.w = Math.max(48, snap(orig.w + dx));
-      box.h = Math.max(32, snap(orig.h + dy));
-    } else if (box && orig) {
-      box.x = snap(orig.x + dx);
-      box.y = snap(orig.y + dy);
+    if (g.type === "resize" && orig) {
+      draft = {
+        kind: "box",
+        x: orig.x,
+        y: orig.y,
+        w: Math.max(48, snap(orig.w + dx)),
+        h: Math.max(32, snap(orig.h + dy)),
+      };
+    } else {
+      g.dx = orig ? roundToTenth(snap(orig.x + dx) - orig.x) : roundToTenth(dx);
+      g.dy = orig ? roundToTenth(snap(orig.y + dy) - orig.y) : roundToTenth(dy);
     }
     scheduleMoveRender();
   }
-  function up(): void {
+  function up(ev: PointerEvent): void {
     const g = gesture;
-    gesture = null;
-    if (moveRafId && typeof win.cancelAnimationFrame === "function") {
-      win.cancelAnimationFrame(moveRafId);
-      moveRafId = 0;
+    if (!g || pointerId !== ev.pointerId) {
+      return;
     }
-    refs.dialog.classList.remove("is-panning");
-    if (activeTool !== "link") {
-      draft = null;
+    const preview = draft;
+    cancelPreview();
+    if (ev.type === "pointercancel") {
+      press = null;
+      render();
+      return;
+    }
+    if (g.type === "marquee" && preview?.kind === "marquee") {
+      selected = enclosedItems(items.values(), preview);
+      setTool("select");
+      if (selected.size) {
+        say(`选中 ${selected.size} 个 · 拖动移动 · Shift 点选增减 · ⌘D / Ctrl+D 复制`);
+      }
+      return;
     }
     if (g?.type === "pan") {
       saveView(true);
@@ -2073,8 +2231,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       return;
     }
     if (g?.type === "ink" && g.points.length >= 2) {
-      const step = Math.ceil(g.points.length / MAX_INK_POINTS);
-      const points = g.points.filter((_point, i) => i % step === 0 || i === g.points.length - 1);
+      const points =
+        g.points.length <= MAX_INK_POINTS
+          ? g.points
+          : Array.from(
+              { length: MAX_INK_POINTS },
+              (_, i) => g.points[Math.round((i * (g.points.length - 1)) / (MAX_INK_POINTS - 1))],
+            );
       add(
         {
           id: generateWhiteboardId("ink", idSource),
@@ -2087,7 +2250,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         },
         true,
       );
-      selected = "";
+      selected.clear();
     } else if (g?.type === "box") {
       let x = Math.min(g.x0, g.x1);
       let y = Math.min(g.y0, g.y1);
@@ -2115,19 +2278,32 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       );
       setTool("select");
       openEditor(it);
-    } else if (g && g.type !== "ink" && g.moved) {
-      const current = items.get(g.id);
-      if (current) {
-        pushItemChangeHistory(g.orig, current);
+    } else if (g.type === "move") {
+      if (g.moved && (g.dx || g.dy)) {
+        const before = selectedItems();
+        change(before, moveItems(before, g.dx, g.dy));
+        return;
       }
-      save(g.id);
+      if (g.toggle && !g.moved) {
+        selected.delete(g.id);
+      }
+    } else if (g.type === "resize" && g.moved && preview?.kind === "box") {
+      const it = items.get(g.id);
+      if (it && (it.kind === "note" || it.kind === "box")) {
+        change([it], [{ ...it, w: preview.w, h: preview.h }]);
+        return;
+      }
     }
     render();
   }
   function wheel(ev: WheelEvent): void {
     ev.preventDefault();
+    if (gesture) {
+      return;
+    }
     if (ev.ctrlKey || ev.metaKey) {
-      zoomAt(Math.exp(-ev.deltaY / 260), ev.clientX - stage().left, ev.clientY - stage().top, true);
+      const rect = stage();
+      zoomAt(Math.exp(-ev.deltaY / 260), ev.clientX - rect.left, ev.clientY - rect.top, true);
       return;
     }
     commitEdit();
@@ -2137,13 +2313,21 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   }
   function keydown(ev: KeyboardEvent): void {
     const target = targetElement(ev.target);
-    if (ev.target === refs.editor || ev.altKey) {
+    if (ev.target === refs.editor || ev.altKey || ev.isComposing) {
       return;
     }
     if (target?.closest("input, textarea, select")) {
       if (ev.key === "Escape" && archiveOpen) {
         ev.preventDefault();
         setArchiveOpen(false);
+      }
+      return;
+    }
+    if (gesture) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        cancelPreview();
+        render();
       }
       return;
     }
@@ -2163,32 +2347,33 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       performRedo();
       return;
     }
-    if (mod && lower === "d") {
-      const current = items.get(selected);
-      if (current && current.kind !== "link") {
-        ev.preventDefault();
-        duplicateItem(current);
-        say("已复制一份");
-      }
-      return;
-    }
-    if (mod && lower === "c") {
-      const current = items.get(selected);
-      if (current && current.kind !== "link") {
-        clipboardItem = structuredClone(current);
-      }
-      return;
-    }
-    if (mod && lower === "v" && clipboardItem) {
+    if (mod && lower === "a") {
       ev.preventDefault();
-      const created = duplicateItem(clipboardItem);
-      if (created) {
-        clipboardItem = structuredClone(created);
-        say("已粘贴");
-      }
+      selected = new Set([...items.values()].filter((it) => it.kind !== "link").map((it) => it.id));
+      setTool("select");
       return;
     }
-    if (ev.code === "Space" && !ev.repeat) {
+    if (mod && lower === "d" && selected.size) {
+      ev.preventDefault();
+      duplicateSelection();
+      return;
+    }
+    if (mod && lower === "c" && selected.size) {
+      clipboard = selectionWithLinks(items, selected);
+      return;
+    }
+    if (mod && lower === "v" && clipboard.length) {
+      ev.preventDefault();
+      clipboard = duplicateSelection(clipboard);
+      say("已粘贴");
+      return;
+    }
+    if (!mod && ev.key === "Enter" && selected.size === 1 && !target?.closest("button")) {
+      ev.preventDefault();
+      openEditor(selectedItems()[0]);
+      return;
+    }
+    if (ev.code === "Space" && !ev.repeat && !target?.closest("button")) {
       ev.preventDefault();
       spacePanning = true;
       refs.dialog.classList.add("is-space-pan");
@@ -2196,25 +2381,19 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     if (
       !mod &&
-      selected &&
-      (ev.key === "ArrowUp" || ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "ArrowRight")
+      selected.size &&
+      (ev.key === "ArrowUp" ||
+        ev.key === "ArrowDown" ||
+        ev.key === "ArrowLeft" ||
+        ev.key === "ArrowRight")
     ) {
-      const it = items.get(selected);
-      if (it && it.kind !== "link") {
+      const before = selectedItems().filter((it) => it.kind !== "link");
+      if (before.length) {
         ev.preventDefault();
         const step = ev.shiftKey ? 20 : 4;
         const dx = ev.key === "ArrowLeft" ? -step : ev.key === "ArrowRight" ? step : 0;
         const dy = ev.key === "ArrowUp" ? -step : ev.key === "ArrowDown" ? step : 0;
-        const before = structuredClone(it);
-        if (it.kind === "ink") {
-          it.points = it.points.map(([px, py]): Point => [roundToTenth(px + dx), roundToTenth(py + dy)]);
-        } else {
-          it.x = roundToTenth(it.x + dx);
-          it.y = roundToTenth(it.y + dy);
-        }
-        save(it.id);
-        pushItemChangeHistory(before, structuredClone(it));
-        render();
+        change(before, moveItems(before, dx, dy));
         return;
       }
     }
@@ -2227,15 +2406,17 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         linkFrom = "";
         draft = null;
         render();
-      } else if (selected) {
-        selected = "";
+      } else if (activeTool !== "select") {
+        setTool("select");
+      } else if (selected.size) {
+        selected.clear();
         render();
       } else {
         close();
       }
-    } else if ((ev.key === "Delete" || ev.key === "Backspace") && selected) {
+    } else if ((ev.key === "Delete" || ev.key === "Backspace") && selected.size) {
       ev.preventDefault();
-      removeItem(selected);
+      deleteSelection();
     } else if (!mod && (ev.key === "+" || ev.key === "=" || ev.key === "-")) {
       zoomCentre(ev.key === "-" ? 1 / 1.25 : 1.25);
     } else if (!mod && ev.key === "0") {
@@ -2251,7 +2432,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
   function onPaste(ev: ClipboardEvent): void {
-    if (!isOpen()) {
+    if (!isOpen() || !ev.composedPath().includes(refs.dialog)) {
       return;
     }
     const target = targetElement(ev.target);
@@ -2300,7 +2481,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       : null;
 
   function startWindowMove(ev: PointerEvent): void {
-    if (ev.pointerType === "mouse" && ev.button !== 0) {
+    if (detached.current || (ev.pointerType === "mouse" && ev.button !== 0)) {
       return;
     }
     const target = targetElement(ev.target);
@@ -2332,7 +2513,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   }
 
   function startWindowResize(ev: PointerEvent): void {
-    if (ev.pointerType === "mouse" && ev.button !== 0) {
+    if (detached.current || (ev.pointerType === "mouse" && ev.button !== 0)) {
       return;
     }
     const target = targetElement(ev.target);
@@ -2420,26 +2601,6 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   refs.dialog.addEventListener("keydown", keydown, on);
   win.addEventListener("keyup", keyup, on);
   win.addEventListener("paste", onPaste, on);
-  // Toolbar buttons rendered by whiteboard-render.ts carry `data-action`.
-  refs.dialog.addEventListener(
-    "click",
-    (ev) => {
-      const action =
-        ev.target instanceof Element
-          ? ev.target.closest("[data-action]")?.getAttribute("data-action")
-          : null;
-      const actions: Record<string, () => void> = {
-        close,
-        fit,
-        export: () => void exportPng(),
-        "zoom-in": () => zoomCentre(1.25),
-        "zoom-out": () => zoomCentre(1 / 1.25),
-        "toggle-window-size": toggleWindowSize,
-      };
-      actions[action ?? ""]?.();
-    },
-    on,
-  );
   refs.editor.addEventListener("blur", () => commitEdit(), on);
   refs.editor.addEventListener(
     "keydown",
@@ -2462,6 +2623,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
   win.addEventListener(
     "resize",
     () => {
+      if (detached.current) {
+        return;
+      }
       commitEdit();
       if (isOpen()) {
         place();
@@ -2486,6 +2650,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
   }
   async function open(): Promise<boolean> {
+    if (detached.current) {
+      if (currentKey() !== sessionKey) {
+        say("独立白板仍属于原来的会话，关闭后可打开新会话的白板");
+      }
+      detached.current.focus();
+      return true;
+    }
     if (disposed) {
       return false;
     }
@@ -2497,6 +2668,15 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       doc.body.append(refs.scrim, refs.dialog);
     }
     if (k !== sessionKey) {
+      cancelPreview();
+      commitEdit();
+      if (key) {
+        saveView(true);
+        await chain;
+        if (disposed || currentKey() !== k) {
+          return false;
+        }
+      }
       sessionKey = k;
       key = k;
       activePageId = "main";
@@ -2510,7 +2690,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       redoStack.length = 0;
       rev = 0;
       loaded = false;
-      selected = "";
+      selected.clear();
       linkFrom = "";
       press = null;
       view = loadView(k);
@@ -2525,7 +2705,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     stopPoll?.();
     stopPoll = schedule(() => {
-      if (gesture || doc.hidden) {
+      if (gesture || refs.dialog.ownerDocument.hidden) {
         return;
       }
       // Theme changes must repaint even when the gateway is offline or slow.
@@ -2544,13 +2724,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!isOpen() && !stopPoll && refs.scrim.hidden) {
       return;
     }
+    cancelPreview();
+    refs.closeMenus();
+    detached.dock();
     windowDrag = null;
     spacePanning = false;
     refs.dialog.classList.remove("is-resizing", "is-panning", "is-space-pan");
-    if (moveRafId && typeof win.cancelAnimationFrame === "function") {
-      win.cancelAnimationFrame(moveRafId);
-      moveRafId = 0;
-    }
     setArchiveOpen(false);
     commitEdit();
     refs.dialog.hidden = true;
@@ -2564,7 +2743,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       entry.focus({ preventScroll: true });
     }
   }
-  const toggle = (): Promise<boolean> | void => (isOpen() ? close() : open());
+  const toggle = (): Promise<boolean> | void => (isOpen() && !detached.current ? close() : open());
 
   function placeEntryInRail(rail: Element, button: HTMLButtonElement): void {
     const domWatch = (
@@ -2635,7 +2814,7 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!refs.scrim.hidden && !isOpen()) {
       // The host removed or hid the dialog without using the bridge.
       close();
-    } else if (isOpen() && k !== sessionKey) {
+    } else if (isOpen() && !detached.current && k !== sessionKey) {
       if (show) {
         void open();
       } else {
