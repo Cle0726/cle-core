@@ -52,6 +52,9 @@ terminal output, focused tests, CI results, live observations, redacted logs,
 and artifact links are all useful. Include before/after evidence for visual
 changes when it clarifies the result.
 
+Changed anything under ui/? Paste the table from the lag self-check
+(root AGENTS.md, 「不许变卡」).
+
 Reviewers will inspect the code, tests, and CI. Use this section to make the
 validation easy to understand, not to restate the diff.
 -->
