@@ -94,19 +94,31 @@ struct RoomTitle: View {
     let name: String
     let state: String?
     var statusWord = ""
+    var busy = false
+    var liveState: String? = nil
     let onBack: () -> Void
 
     var body: some View {
+        let subtitle = self.liveState?.isEmpty == false ? self.liveState : self.state
         Button(action: self.onBack) {
             VStack(spacing: 1) {
                 Text(self.name)
                     .songLine(self.name, 18, .bold, relativeTo: .headline)
                     .foregroundStyle(Glass.ink)
                     .lineLimit(1)
-                Text(self.state.map { "‹ 主对话 · \($0)" } ?? "‹ 主对话")
-                    .font(.song(12, relativeTo: .caption))
-                    .foregroundStyle(Glass.inkSoft)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if self.busy {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(Glass.accent)
+                            .scaleEffect(0.72)
+                            .frame(width: 12, height: 12)
+                    }
+                    Text(subtitle.map { "‹ 主对话 · \($0)" } ?? "‹ 主对话")
+                        .font(.song(12, relativeTo: .caption))
+                        .foregroundStyle(self.busy ? Glass.accent : Glass.inkSoft)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)

@@ -126,6 +126,7 @@ interface RevealState {
 
 interface ProgressFrame {
   offset: number;
+  scale: number;
   fill: string;
   surface: string;
   tip: string;
@@ -573,6 +574,9 @@ export function installModeTransitionFx(
       const rect = ui.overlay.getBoundingClientRect();
       view.w = Math.max(1, rect.width);
       view.h = Math.max(1, rect.height);
+      // The track is sized by the viewport, not the text inside it. Measure
+      // before the canvas/style writes rather than forcing layout each tick.
+      progressBox = { w: ui.progress.clientWidth, h: ui.progress.clientHeight };
       const dpr = win.devicePixelRatio || 1;
       // The assets are only 1672px wide; a bigger canvas is not sharper, so cap it.
       view.glScale = Math.min(dpr, Math.max(1, 2000 / view.w), 2);
@@ -609,27 +613,28 @@ export function installModeTransitionFx(
       const { w, h } = progressBox;
       return w > 0 ? (h + (w - h) * clamp(p)) / w : clamp(p);
     };
-    const valueFromTransform = (element: HTMLElement, inverse = false) => {
+    let sampleProgress = () => compositorProgress;
+    const valueFromTransform = (element: HTMLElement, fallback: number) => {
       let transform = "";
       try {
         transform = win.getComputedStyle(element).transform;
       } catch {
-        // Detached element: fall back to the last known progress.
+        // Detached element: fall back to the sampled progress.
       }
       const match = /^matrix(?:3d)?\(([^)]+)\)/.exec(transform);
       const scale = Number(match?.[1]?.split(",")[0] ?? Number.NaN);
       if (!Number.isFinite(scale)) {
-        return compositorProgress;
+        return fallback;
       }
-      const visualScale = inverse ? 1 / scale : scale;
       const min = progressBox.w > 0 ? progressBox.h / progressBox.w : 0.08;
-      return clamp((visualScale - min) / (1 - min));
+      return clamp((scale - min) / (1 - min));
     };
     const frameAt = (offset: number, p: number): ProgressFrame => {
       const scale = fillScale(p);
       const filled = progressBox.h + (progressBox.w - progressBox.h) * p;
       return {
         offset,
+        scale,
         fill: `scaleX(${scale})`,
         surface: `scaleX(${1 / Math.max(0.001, scale)})`,
         tip: `translateX(${filled}px)`,
@@ -676,6 +681,27 @@ export function installModeTransitionFx(
       add(ui.litViewport, "fill");
       add(ui.lit, "surface");
       add(ui.tip, "tip");
+      // The fill uses linearly interpolated scaleX keyframes. After a stall
+      // sample that exact track, not the paused scene clock or computed style
+      // (which can force layout of the whole incoming conversation).
+      sampleProgress = () => {
+        const time = progressAnimations[0]?.currentTime;
+        if (typeof time !== "number" || progressBox.w <= progressBox.h) {
+          return compositorProgress;
+        }
+        const offset = clamp(time / duration);
+        const end = frames.findIndex((frame) => frame.offset >= offset);
+        const right = frames[end];
+        const left = frames[end - 1];
+        if (!right) {
+          return compositorProgress;
+        }
+        const scale = left
+          ? lerp(left.scale, right.scale, (offset - left.offset) / (right.offset - left.offset))
+          : right.scale;
+        const min = progressBox.h / progressBox.w;
+        return clamp((scale - min) / (1 - min));
+      };
       if (waiting && frames.length > 0) {
         compositorProgress = 0.08;
       }
@@ -692,7 +718,6 @@ export function installModeTransitionFx(
       ui.tip.style.transform = frame.tip;
     };
     const startWaitingProgress = () => {
-      progressBox = { w: ui.progress.clientWidth, h: ui.progress.clientHeight };
       if (!progressBox.w || typeof ui.fill.animate !== "function") {
         lastNow = win.performance.now();
         return false;
@@ -712,7 +737,7 @@ export function installModeTransitionFx(
       if (progressAnimations.length === 0) {
         return;
       }
-      const start = valueFromTransform(ui.fill);
+      const start = valueFromTransform(ui.fill, readyProgress);
       readyProgress = start;
       for (const animation of progressAnimations) {
         animation.cancel();
@@ -869,13 +894,19 @@ export function installModeTransitionFx(
 
     const setMessage = (text: string, ready = false) => {
       ui.progress.classList.toggle("is-done", ready);
-      for (const node of ui.messages) {
+      // Fresh text spans restart the same CSS animation without forcing a
+      // synchronous layout between removing and re-adding the class.
+      ui.messages = ui.messages.map((previous) => {
+        const node = previous.classList.contains("is-swapping")
+          ? el("span", "laolao-mode-transition__msg")
+          : previous;
         node.textContent = text;
-        node.classList.remove("is-swapping");
-        // Force a reflow so the swap animation restarts.
-        void node.offsetWidth;
         node.classList.add("is-swapping");
-      }
+        if (node !== previous) {
+          previous.replaceWith(node);
+        }
+        return node;
+      });
     };
 
     const syncDom = (t: number) => {
@@ -888,12 +919,11 @@ export function installModeTransitionFx(
       const visualProgress =
         progressAnimations.length > 0
           ? lateFrame
-            ? valueFromTransform(ui.fill)
+            ? sampleProgress()
             : Math.max(compositorProgress, p)
           : p;
       compositorProgress = Math.max(compositorProgress, visualProgress);
-      const w = ui.progress.clientWidth;
-      const h = ui.progress.clientHeight;
+      const { w, h } = progressBox;
       const filled = h + (w - h) * visualProgress;
       if (progressAnimations.length > 0) {
         const scale = fillScale(visualProgress);
@@ -1086,7 +1116,6 @@ export function installModeTransitionFx(
       startWaitingProgress();
       live.imageSize = bindTransitionMode(target, tex, m);
       win.addEventListener("resize", resize);
-      setMessage(phrases[0] ?? "");
       syncDom(clock);
       render(clock);
       raf = win.requestAnimationFrame(tick);
@@ -1113,8 +1142,7 @@ export function installModeTransitionFx(
         if (!finished && !destroyed) {
           finished = true;
           const t = clock;
-          readyProgress =
-            progressAnimations.length > 0 ? valueFromTransform(ui.fill) : waitingProgress(t);
+          readyProgress = progressAnimations.length > 0 ? sampleProgress() : waitingProgress(t);
           readyAt = Math.max(t, COPY_IN);
           finishProgressTracks();
           // The animation clock stops while hidden; do not leave the overlay up.

@@ -112,7 +112,7 @@ data class ImportState(
  * user chose before.
  */
 class TimetableImport(
-  private val school: String,
+  private var school: String,
   private val store: TimetableStore,
   private val answers: MutableMap<String, String> = mutableMapOf(),
   private val model: TableModel? = null,
@@ -141,6 +141,7 @@ class TimetableImport(
   private var reads = 0
   private var reading: Pair<String, Job>? = null
   private var confirmed = false
+  private var usesModel = model != null
 
   /** The page the classes came from, as a fingerprint: the same page later needs no model. */
   var table: String? = null
@@ -153,7 +154,13 @@ class TimetableImport(
   /** How much of what the script asks reaches the user. */
   enum class Asking { Everything, OnlyNew, Nothing }
 
-  fun begin(asking: Asking = Asking.Everything) {
+  fun begin(
+    asking: Asking = Asking.Everything,
+    school: String? = null,
+    usesModel: Boolean? = null,
+  ) {
+    if (school != null) this.school = school
+    this.usesModel = (usesModel ?: (model != null)) && model != null
     who = asking
     notices = emptyList()
     courses = 0
@@ -374,7 +381,7 @@ class TimetableImport(
         _state.value.copy(running = false, question = null)
       } else {
         // A page the model reads never says when the semester starts; what the user said before still holds.
-        val startMissing = !knowsStart && (model == null || timetable.semesterStart == null)
+        val startMissing = !knowsStart && (!usesModel || timetable.semesterStart == null)
         ImportState(finished = true, needsSetup = startMissing || (!knowsSlots && timetable.needsSlots()))
       }
   }
@@ -420,7 +427,7 @@ class TimetableImport(
 
   private fun keepCourses(text: String) {
     // A page the model read is kept only after the user looked at it.
-    if (model != null && !confirmed) return
+    if (usesModel && !confirmed) return
     val kept = courses(text)
     if (kept.isEmpty()) return
     store.update { old -> merged(old, kept) ?: old }

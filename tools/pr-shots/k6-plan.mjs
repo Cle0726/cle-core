@@ -78,8 +78,16 @@ await captureShots({
   route: "chat",
   scenario: scenario(["completed", "completed", "in_progress", "pending"]),
   prepare: stubLegacyInjection,
-  setup: async ({ page }) => {
+  setup: async ({ page, gateway }) => {
     const card = await waitForNativeCard(page);
+    // The card only runs while a run does; with none it shows where work stopped.
+    await gateway.emitGatewayEvent("agent", {
+      runId: "plan-run",
+      sessionKey: "main",
+      stream: "lifecycle",
+      data: { phase: "start" },
+    });
+    await page.locator('.pk-plan[data-state="running"]').waitFor({ timeout: 30_000 });
     assert.equal(await card.getAttribute("data-state"), "running");
     assert.equal(await card.locator(".pk-plan__count").textContent(), "2 / 4");
     assert.equal(await card.locator(".pk-plan__item").count(), 4);

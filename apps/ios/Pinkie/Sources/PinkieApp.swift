@@ -14,6 +14,7 @@ struct PinkieApp: App {
         // UI tests need not wait until the last look is old.
         if ProcessInfo.processInfo.arguments.contains("--look-now") { memory.checkedAt = nil }
         #endif
+        model.timetable = timetable
         model.briefing.table = timetable
         model.briefing.schedule()
         self._model = State(initialValue: model)

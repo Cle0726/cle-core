@@ -5,6 +5,15 @@ import OpenClawKit
 import OpenClawProtocol
 import UIKit
 
+struct DispatchedComputerTask: Equatable, Identifiable, Sendable {
+    var id: UUID
+    var title: String
+    var sessionKey: String
+    var startedAt: Date
+    var baselineAssistantId: UUID?
+    var sawRunning = false
+}
+
 /// Signed in, connected to one computer, talking to Pinkie on it.
 @MainActor
 @Observable
@@ -21,6 +30,7 @@ final class PinkieModel {
     private(set) var computerId: String?
     private(set) var connection = Connection.off
     private(set) var chat: OpenClawChatViewModel?
+    private(set) var activeComputerTask: DispatchedComputerTask?
     private(set) var mainKey = "agent:main:main"
     let cards: PinkieCards
     let chats: PinkieChats
@@ -28,12 +38,14 @@ final class PinkieModel {
     let rooms: PinkieRooms
     let front = RoomFront()
     let memory: PinkieMemory
+    let plan: PinkieWorkPlanStore
     let live: PinkieLive
     let workbench: PocketWorkClient
     let directChat: PinkieDirectChat
     let todos = PhoneTodos()
     let memories = LocalMemory()
     let briefing = PhoneBriefing()
+    @ObservationIgnored weak var timetable: TimetableStore?
     @ObservationIgnored private let localRequest: PinkieRequest
     @ObservationIgnored private var localSync: Task<Void, Never>?
     @ObservationIgnored private var directory: URL?
@@ -75,6 +87,7 @@ final class PinkieModel {
         self.chats = PinkieChats(request: request)
         self.rooms = PinkieRooms(request: request)
         self.memory = PinkieMemory(request: request)
+        self.plan = PinkieWorkPlanStore(request: request)
         self.workbench = PocketWorkClient(request: request)
         self.live = PinkieLive(request: request)
         self.directChat = PinkieDirectChat()
@@ -84,6 +97,10 @@ final class PinkieModel {
             guard let self else { throw PinkieProblem.signInFirst }
             return try await self.chatStream(turns, onDelta: onDelta)
         }
+        self.directChat.setComputerBridge(
+            isOnline: { [weak self] in self?.connection == .on && self?.chat != nil },
+            onDispatch: { [weak self] task in self?.dispatchComputerTask(task) ?? false }
+        )
         self.cards.todos = self.todos
         self.directChat.todos = self.todos
         self.directChat.memories = self.memories
@@ -107,9 +124,77 @@ final class PinkieModel {
         self.memories.bind(next)
         self.briefing.bind(next)
         if old != next { TodoNotifications.schedule(self.todos.items, switched: old != nil) }
-        if let username = self.session?.username, let next {
-            self.directChat.bind(username: next.lastPathComponent == "local" ? username : username + "|" + next.lastPathComponent)
-        } else { self.directChat.clear() }
+        if let username = self.session?.username {
+            self.directChat.bind(username: username)
+        } else {
+            self.directChat.clear()
+        }
+    }
+
+    @discardableResult
+    func dispatchComputerTask(_ task: ComputerTaskRequest) -> Bool {
+        guard self.connection == .on, let chat = self.chat else { return false }
+        let baseline = chat.messages.last { $0.role.lowercased() == "assistant" }?.id
+        self.activeComputerTask = DispatchedComputerTask(
+            id: UUID(),
+            title: task.title,
+            sessionKey: chat.sessionKey,
+            startedAt: Date(),
+            baselineAssistantId: baseline
+        )
+        chat.input = task.prompt
+        chat.send()
+        return true
+    }
+
+    func stopComputerTask() {
+        self.chat?.abort()
+        if let task = self.activeComputerTask {
+            self.activeComputerTask = nil
+            self.directChat.appendComputerResult(
+                title: task.title,
+                text: "已停止电脑上的任务。",
+                runKey: "\(task.id.uuidString):stopped"
+            )
+        }
+    }
+
+    func reconcileComputerTask() {
+        guard var task = self.activeComputerTask, let chat = self.chat else { return }
+        if chat.pendingRunCount > 0 {
+            if !task.sawRunning {
+                task.sawRunning = true
+                self.activeComputerTask = task
+            }
+            return
+        }
+        let assistantRows = chat.messages.filter { $0.role.lowercased() == "assistant" && !isInternal($0) }
+        let newestAfterBaseline: OpenClawChatMessage? = {
+            if let base = task.baselineAssistantId, let idx = assistantRows.lastIndex(where: { $0.id == base }) {
+                return assistantRows.dropFirst(idx + 1).last { !words($0).isEmpty }
+            }
+            return assistantRows.last { !words($0).isEmpty }
+        }()
+        if let finished = newestAfterBaseline {
+            let reply = words(finished)
+            self.activeComputerTask = nil
+            self.directChat.appendComputerResult(
+                title: task.title,
+                text: reply,
+                runKey: "\(task.id.uuidString):\(finished.id.uuidString)"
+            )
+            return
+        }
+        if task.sawRunning {
+            self.activeComputerTask = nil
+            if let error = chat.errorText, !error.isEmpty {
+                self.directChat.appendComputerResult(
+                    title: task.title,
+                    text: "电脑执行未完成：\(error)",
+                    runKey: "\(task.id.uuidString):error"
+                )
+            }
+        }
     }
 
     private func startLocalSync() {
@@ -118,6 +203,9 @@ final class PinkieModel {
         self.localSync = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.connection == .on, self.computerId == computer else { return }
+                if let table = self.timetable?.timetable {
+                    try? await self.cards.syncTimetable(table)
+                }
                 try? await self.briefing.sync(self.localRequest)
                 await self.todos.sync(self.localRequest)
                 try? await self.memories.sync(self.localRequest)
@@ -478,8 +566,17 @@ final class PinkieModel {
         self.localSync?.cancel()
         self.briefing.connection(false)
         self.connection = next
+        if next != .on, let task = self.activeComputerTask {
+            self.activeComputerTask = nil
+            self.directChat.appendComputerResult(
+                title: task.title,
+                text: "电脑连接断开了，任务暂未拿到结果，等电脑重新连上后再试。",
+                runKey: "\(task.id.uuidString):offline"
+            )
+        }
         self.cards.clear()
         self.memory.clearComputer()
+        self.plan.clear()
         self.live.clear()
     }
 

@@ -270,8 +270,15 @@ export function createMetrePins(deps: MetrePinsDeps): MetrePins {
     }
   }
 
+  let hadPainted = false;
+
   function paint() {
-    const key = isMetre() ? sessionKey() : "";
+    const metre = isMetre();
+    if (!metre && !hadPainted) {
+      return;
+    }
+    hadPainted = metre;
+    const key = metre ? sessionKey() : "";
     const pins = key ? load(key) : [];
     paintButtons(key, new Set(pins.map((pin) => pin.id)));
     paintBar(key, pins);

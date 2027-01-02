@@ -266,6 +266,12 @@ export class SessionViewKeeper {
     if (!pending || pending.key !== state.sessionKey) {
       return;
     }
+    // A route can render an empty skeleton several times before its cached
+    // tail arrives. There is nothing to position until the first actual row.
+    if (state.chatLoading && !state.chatMessages.length && !thread.querySelector(".chat-group")) {
+      pending.sawLoading = true;
+      return;
+    }
     this.place(state, thread, pending);
     // Nothing remembered: one pass to the bottom is all, so a jump to a search hit stays put.
     if (!pending.anchor) {
@@ -395,6 +401,26 @@ export class SessionViewKeeper {
       return;
     }
     clearTimeout(this.saveTimer);
+    // The scroll handler already needs this frame's geometry. A confirmed
+    // auto-follow has no reading anchor to find 120 ms later, when fresh
+    // command output may have invalidated the whole thread's layout.
+    const current = this.state();
+    if (
+      current?.chatIsProgrammaticScroll &&
+      !current.chatFollowLocked &&
+      current.sessionKey === this.shown &&
+      (!this.pending || this.pending.taken) &&
+      target === this.thread() &&
+      (target.dataset?.pinkieProgrammaticScroll === "1" ||
+        (target.clientHeight > 0 &&
+          target.scrollHeight - target.clientHeight - target.scrollTop <= BOTTOM_SLACK))
+    ) {
+      const saved = views.get(this.viewKey(current));
+      if (saved) {
+        saved.anchor = null;
+      }
+      return;
+    }
     // Saved as the reader goes: leaving for another page detaches the DOM before we hear of it.
     this.saveTimer = setTimeout(() => {
       const state = this.state();

@@ -26,6 +26,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,7 +43,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -139,15 +142,17 @@ internal fun HomeScreen(
   val chat = app.directChat
   val directState by chat.state.collectAsState()
   val phoneDraft = rememberSaveable(chat) { mutableStateOf("") }
-  var preferPhoneChat by rememberSaveable { mutableStateOf(false) }
-  LaunchedEffect(connection.isConnected) {
-    if (connection.isConnected) preferPhoneChat = false
-  }
+  var preferPhoneChat by rememberSaveable { mutableStateOf(true) }
+  var activeComputerTask by remember { mutableStateOf<DispatchedComputerTask?>(null) }
   val live by app.liveScreen.state.collectAsState()
   val cards by app.pinkieCards.waiting.collectAsState()
   val shared by app.pinkieShare.pending.collectAsState()
   val summarize = shared?.let { it.external && it.files.isEmpty() && it.text.isNotBlank() } == true
   val directMode = !hasComputer || preferPhoneChat || summarize
+  val chatMessages by viewModel.chatMessages.collectAsState()
+  val activePlan by app.pinkiePlan.plan.collectAsState()
+  val chatSessionKey by viewModel.chatSessionKey.collectAsState()
+  val chatError by viewModel.chatError.collectAsState()
   var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
   var openCard by remember { mutableStateOf<PinkieCard?>(null) }
   // What the open card and the menu grew out of, so they can go back there.
@@ -214,6 +219,85 @@ internal fun HomeScreen(
       tab = HomeTab.CHAT
       openCard = null
       todosAt = null
+    }
+  }
+
+  LaunchedEffect(chat, connection.isConnected) {
+    chat.setComputerBridge(
+      isOnline = { viewModel.gatewayConnectionDisplay.value.isConnected },
+      onDispatch = { task ->
+        if (!viewModel.gatewayConnectionDisplay.value.isConnected) {
+          false
+        } else {
+          val baseline =
+            viewModel.chatMessages.value
+              .lastOrNull { it.role.equals("assistant", ignoreCase = true) }
+              ?.id
+          val taskId =
+            java.util.UUID
+              .randomUUID()
+              .toString()
+          activeComputerTask =
+            DispatchedComputerTask(
+              id = taskId,
+              title = task.title,
+              startedAtMs = System.currentTimeMillis(),
+              baselineAssistantId = baseline,
+            )
+          viewModel.sendChat(message = task.prompt, thinking = "", attachments = emptyList())
+          true
+        }
+      },
+    )
+  }
+  LaunchedEffect(connection.isConnected, activeComputerTask) {
+    val task = activeComputerTask ?: return@LaunchedEffect
+    if (!connection.isConnected) {
+      activeComputerTask = null
+      chat.appendComputerResult(
+        title = task.title,
+        text = "电脑连接断开了，任务暂未拿到结果，等电脑重新连上后再试。",
+        runKey = "${task.id}:offline",
+      )
+    }
+  }
+  LaunchedEffect(running, chatMessages.size, chatError, activeComputerTask) {
+    val task = activeComputerTask ?: return@LaunchedEffect
+    if (running > 0) {
+      if (!task.sawRunning) activeComputerTask = task.copy(sawRunning = true)
+      return@LaunchedEffect
+    }
+    val assistants = chatMessages.filter { it.role.equals("assistant", ignoreCase = true) && showsSomething(it) }
+    val finished =
+      if (task.baselineAssistantId != null) {
+        val idx = assistants.indexOfLast { it.id == task.baselineAssistantId }
+        if (idx >= 0) assistants.drop(idx + 1).lastOrNull() else assistants.lastOrNull()
+      } else {
+        assistants.lastOrNull()
+      }
+    val reply =
+      finished
+        ?.content
+        ?.mapNotNull { it.text }
+        ?.joinToString("\n")
+        ?.trim()
+        .orEmpty()
+    if (finished != null && reply.isNotEmpty()) {
+      activeComputerTask = null
+      chat.appendComputerResult(title = task.title, text = reply, runKey = "${task.id}:${finished.id}")
+      if (connection.isConnected) app.pinkiePlan.refresh(chatSessionKey)
+    } else if (task.sawRunning) {
+      activeComputerTask = null
+      if (!chatError.isNullOrBlank()) {
+        chat.appendComputerResult(title = task.title, text = "电脑执行未完成：$chatError", runKey = "${task.id}:error")
+      }
+    }
+  }
+  LaunchedEffect(tools, chatSessionKey, connection.isConnected, directMode) {
+    if (!directMode) return@LaunchedEffect
+    app.pinkiePlan.applyLiveToolCalls(tools, chatSessionKey)
+    if (connection.isConnected && activeComputerTask != null && tools.none { it.name == "plan_update" }) {
+      app.pinkiePlan.refresh(chatSessionKey)
     }
   }
 
@@ -290,11 +374,29 @@ internal fun HomeScreen(
             timetable = table,
             behind = behind,
             notice = { member?.let { UsageNotice(it, behind) { from -> plans = from } } },
-            onSchedule = { app.timetable.shown.value = true },
-            onComputers = {
-              preferPhoneChat = false
-              onComputers()
+            cards = cards,
+            answers = app.pinkieCards,
+            approvals = approvals,
+            activePlan = activePlan,
+            computerConnected = connection.isConnected,
+            activeTask = activeComputerTask,
+            computerStatus = if (activeComputerTask != null) toolStatusLabel(tools, if (connection.isConnected && live.control != null) liveLabel(live) else null) else null,
+            openedCard = openCard?.id,
+            onOpenCard = { card, from ->
+              cardFrom = from
+              openCard = card
             },
+            onResolveApproval = { id, decision -> viewModel.resolveExecApproval(id, decision) },
+            onOpenScreen = { fullScreen = true },
+            onStopComputerTask = {
+              viewModel.abortChat()
+              activeComputerTask?.let { task ->
+                activeComputerTask = null
+                chat.appendComputerResult(title = task.title, text = "已停止电脑上的任务。", runKey = "${task.id}:stopped")
+              }
+            },
+            onSchedule = { app.timetable.shown.value = true },
+            onComputers = { onComputers() },
             schedule = { NextClass(table) { app.timetable.shown.value = true } },
           )
         } else {
@@ -396,7 +498,7 @@ internal fun HomeScreen(
         }
         HomeBar(
           titleVisible = watching,
-          pending = running > 0,
+          pending = running > 0 || activeComputerTask != null,
           live = live,
           cards = cards,
           approval = approvals.isNotEmpty(),
@@ -406,6 +508,7 @@ internal fun HomeScreen(
           connected = connection.isConnected,
           directMode = directMode,
           directState = directState,
+          hasComputerTask = activeComputerTask != null,
           behind = behind,
           onSessions = { sheet = HomeSheet.SESSIONS },
           onScreen = { fullScreen = true },
@@ -471,7 +574,16 @@ internal fun HomeScreen(
               app = app,
               viewModel = viewModel,
               directMode = directMode,
+              connected = connection.isConnected,
               behind = behind,
+              onUsePhone = {
+                preferPhoneChat = true
+                sheet = null
+              },
+              onUseComputer = {
+                preferPhoneChat = false
+                sheet = null
+              },
               onComputers = onComputers,
               onClose = { sheet = null },
             )
@@ -612,6 +724,7 @@ private fun HomeBar(
   connected: Boolean,
   directMode: Boolean,
   directState: DirectChatState,
+  hasComputerTask: Boolean,
   behind: HazeState,
   onSessions: () -> Unit,
   onScreen: () -> Unit,
@@ -625,20 +738,53 @@ private fun HomeBar(
   val sessionKey by viewModel.chatSessionKey.collectAsState()
   val sessions by viewModel.chatSessions.collectAsState()
   val mainKey by viewModel.mainSessionKey.collectAsState()
+  val streaming by viewModel.chatStreamingAssistantText.collectAsState()
   val barCue = if (directMode) "direct-phone" else sessionKey
-  val barScope = if (directMode) "手机直连" else chatScope(sessionKey)
-  val barSemantic =
-    when {
-      connected -> "电脑在线"
-      directMode -> "手机直连"
-      else -> "正在连接电脑"
-    }
+  val barScope = if (directMode) "手机对话" else chatScope(sessionKey)
+  val barSemantic = if (connected) "电脑在线" else "手机对话"
   val clickLabel =
     if (directMode) {
-      "Pinkie 对话 · 手机直连"
+      "Pinkie 对话 · 手机对话"
     } else {
       "Pinkie 对话列表 · " + chatScope(sessionKey) + " · " + sessionTitle(sessionKey, mainKey, sessions)
     }
+  val state =
+    if (directMode) {
+      if (directState.sending) {
+        signature(
+          pending = true,
+          operating = false,
+          controlled = false,
+          connected = true,
+          replying = !directState.streamingText.isNullOrBlank(),
+        )
+      } else if (connected && (hasComputerTask || pending || approval || cards.isNotEmpty())) {
+        signature(
+          pending = hasComputerTask || pending,
+          operating = live.working != null,
+          controlled = live.control != null,
+          connected = true,
+          waiting = approval || cards.isNotEmpty(),
+          tool = tool,
+          action = action,
+          replying = false,
+        )
+      } else {
+        Signature.Name
+      }
+    } else {
+      signature(
+        pending = pending,
+        operating = live.working?.session == sessionKey,
+        controlled = live.control != null,
+        connected = connected,
+        waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
+        tool = tool,
+        action = action,
+        replying = !streaming.isNullOrBlank(),
+      )
+    }
+  val activeTool = if (directMode) tool.takeIf { hasComputerTask || pending } else tool
   Row(
     modifier =
       Modifier
@@ -663,8 +809,9 @@ private fun HomeBar(
         Box(Modifier.height(64.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
           PageTitle(if (shownTab == HomeTab.MEMORY) "记忆" else shownTab.title, if (shownTab == HomeTab.MEMORY) "Memory" else "Desk")
         }
-      } else if (room != null) {
-        RoomTitle(room.name, room.state, room.back)
+      } else if (!directMode && room != null) {
+        val liveCaption = state.caption(barScope, activeTool).takeIf { state.busy }
+        RoomTitle(room.name, room.state, busy = state.busy, liveState = liveCaption, onBack = room.back)
       } else {
         Column(
           modifier =
@@ -678,28 +825,6 @@ private fun HomeBar(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.Center,
         ) {
-          val streaming by viewModel.chatStreamingAssistantText.collectAsState()
-          val state =
-            if (directMode) {
-              signature(
-                pending = directState.sending,
-                operating = false,
-                controlled = false,
-                connected = true,
-                replying = !directState.streamingText.isNullOrBlank(),
-              )
-            } else {
-              signature(
-                pending = pending,
-                operating = live.working?.session == sessionKey,
-                controlled = live.control != null,
-                connected = connected,
-                waiting = approval || cards.any { !it.isNotice && (it.session.isBlank() || it.session == sessionKey) },
-                tool = tool,
-                action = action,
-                replying = !streaming.isNullOrBlank(),
-              )
-            }
           var ending by remember(barCue, connected, directMode) { mutableStateOf<Signature?>(null) }
           LaunchedEffect(sessionKey, connected, directMode) {
             if (connected && !directMode) {
@@ -728,19 +853,33 @@ private fun HomeBar(
               visible = titleVisible,
               state = if (state == Signature.Name) ending ?: state else state,
               scope = barScope,
-              tool = if (directMode) null else tool,
+              tool = activeTool,
             )
           }
         }
       }
     }
-    RoundButton(
-      PocketGlyph.DesktopWindows,
-      if (connected) "看电脑" else "连电脑",
-      behind,
-      enabled = true,
-      onClick = if (connected) onScreen else onComputers,
-    )
+    Box {
+      RoundButton(
+        PocketGlyph.DesktopWindows,
+        if (connected) "看电脑" else "连电脑",
+        behind,
+        enabled = true,
+        onClick = if (connected) onScreen else onComputers,
+      )
+      if (connected) {
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.TopEnd)
+              .offset(x = (-2).dp, y = 2.dp)
+              .size(9.dp)
+              .clip(CircleShape)
+              .background(LocalGlass.current.ok)
+              .border(1.5.dp, sheetPaper(), CircleShape),
+        )
+      }
+    }
   }
 }
 
@@ -794,7 +933,10 @@ private fun SessionsSheet(
   app: NodeApp,
   viewModel: MainViewModel,
   directMode: Boolean,
+  connected: Boolean,
   behind: HazeState,
+  onUsePhone: () -> Unit,
+  onUseComputer: () -> Unit,
   onComputers: () -> Unit,
   onClose: () -> Unit,
 ) {
@@ -802,18 +944,21 @@ private fun SessionsSheet(
     val directState by app.directChat.state.collectAsState()
     GlassSheet(behind = behind, onClose = onClose, title = "对话") {
       Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SheetRow("手机直连对话 · 无需电脑", selected = true) { onClose() }
+        SheetRow("手机对话 · 随时可用", selected = true) { onClose() }
         Text(
-          "连接电脑后可看电脑上的对话",
+          if (connected) "电脑已在线：日常聊天由手机快速回复，电脑任务会自动派给电脑执行。" else "日常聊天直接在手机进行，后台自动检测电脑连接状态。",
           style = MaterialTheme.typography.bodySmall,
           color = LocalGlass.current.inkSoft,
           modifier = Modifier.padding(horizontal = 4.dp),
         )
-        MainPill(text = "开始新对话", enabled = !directState.sending, modifier = Modifier.fillMaxWidth()) {
+        if (connected) {
+          QuietPill(text = "查看电脑对话记录", modifier = Modifier.fillMaxWidth(), onClick = onUseComputer)
+        }
+        MainPill(text = "开始新手机对话", enabled = !directState.sending, modifier = Modifier.fillMaxWidth()) {
           app.directChat.reset()
           onClose()
         }
-        QuietPill(text = "连接电脑", modifier = Modifier.fillMaxWidth()) {
+        QuietPill(text = if (connected) "管理电脑连接" else "连接电脑", modifier = Modifier.fillMaxWidth()) {
           onClose()
           onComputers()
         }
@@ -879,7 +1024,8 @@ private fun SessionsSheet(
       val rows = searchSessions(all, found, query, mainKey).filterNot { it.key == phone || it.key == desktop }
       val showPhone = "手机主对话 · 手机记忆".contains(query.trim())
       val showDesktop = "电脑主对话 · 电脑记忆".contains(query.trim()) || sessionTitle(desktop, mainKey, all).contains(query.trim(), ignoreCase = true)
-      GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(bottom = 10.dp))
+      SheetRow("返回手机对话", selected = false, onClick = onUsePhone)
+      GlassField(value = query, onValueChange = { query = it }, label = "搜索", modifier = Modifier.padding(top = 10.dp, bottom = 10.dp))
       if (searching) {
         Text("正在搜索对话…", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
       }

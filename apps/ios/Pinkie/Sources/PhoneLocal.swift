@@ -1,7 +1,29 @@
 import CryptoKit
 import Foundation
 
+struct ComputerTaskRequest: Codable, Equatable, Sendable {
+    var title: String
+    var prompt: String
+}
+
 enum PhoneLocal {
+    private static let computerTaskPattern = try! NSRegularExpression(
+        pattern: #"<computer_task>\s*(\{[\s\S]*?\})\s*</computer_task>"#,
+        options: [.caseInsensitive]
+    )
+
+    static func computerTask(from reply: String) -> ComputerTaskRequest? {
+        let range = NSRange(reply.startIndex..<reply.endIndex, in: reply)
+        let matches = Self.computerTaskPattern.matches(in: reply, options: [], range: range)
+        guard let last = matches.last, let jsonRange = Range(last.range(at: 1), in: reply) else { return nil }
+        guard let data = String(reply[jsonRange]).data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(ComputerTaskRequest.self, from: data) else { return nil }
+        let prompt = decoded.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return nil }
+        let title = decoded.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ComputerTaskRequest(title: title.isEmpty ? String(prompt.prefix(18)) : title, prompt: prompt)
+    }
+
     static func directory(_ username: String, _ computer: String?, defaults: UserDefaults) -> URL {
         func digest(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
         let account = digest(username)
@@ -35,7 +57,7 @@ enum PhoneLocal {
 
     static func visible(_ text: String, streaming: Bool = false) -> String {
         var body = text
-        for tag in ["<todo", "</todo", "<remember", "</remember"] {
+        for tag in ["<todo", "</todo", "<remember", "</remember", "<computer_task", "</computer_task"] {
             if let start = body.range(of: tag, options: .caseInsensitive) { body = String(body[..<start.lowerBound]) }
             for n in (1..<tag.count).reversed() where body.lowercased().hasSuffix(tag.prefix(n)) {
                 body.removeLast(n)

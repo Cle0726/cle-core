@@ -10,6 +10,7 @@ const MEASURED_ATTR = "data-cle-measured";
 const HEIGHT_VAR = "--cle-stream-height";
 
 const rootsWithMeasured = new WeakSet<HTMLElement>();
+const parkedPrefix = new WeakMap<Element, { length: number; last: HTMLElement }>();
 
 function clearBlock(block: HTMLElement): void {
   block.removeAttribute(MEASURED_ATTR);
@@ -80,6 +81,7 @@ export function measureStreamingBlocks(
     const textBox = text.getBoundingClientRect();
     // Fast path: short replies fit completely inside the buffered viewport.
     if (textBox.top >= minTop && textBox.bottom <= maxBottom) {
+      parkedPrefix.delete(text);
       if (rootsWithMeasured.has(root)) {
         for (const block of text.querySelectorAll<HTMLElement>(`:scope > [${MEASURED_ATTR}]`)) {
           wake.push(block);
@@ -87,7 +89,25 @@ export function measureStreamingBlocks(
       }
       continue;
     }
-    for (const child of text.children) {
+    // Finished Markdown blocks are in document order. If the end of the
+    // previous prefix is still above the buffer, skip its geometry reads.
+    // Never skip when focus or selection may have entered parked content.
+    const prefix = parkedPrefix.get(text);
+    let start = 0;
+    if (
+      prefix &&
+      !hasSelection &&
+      !text.contains(active) &&
+      text.children[prefix.length - 1] === prefix.last &&
+      prefix.last.hasAttribute(MEASURED_ATTR) &&
+      prefix.last.getBoundingClientRect().bottom < minTop
+    ) {
+      start = prefix.length;
+      measuredCount += start;
+    }
+    let length = start;
+    for (let i = start; i < text.children.length; i++) {
+      const child = text.children[i];
       if (!(child instanceof HTMLElement) || !child.matches(STREAMING_BLOCK_SELECTOR)) {
         continue;
       }
@@ -105,6 +125,9 @@ export function measureStreamingBlocks(
       }
       if (measured) {
         measuredCount += 1;
+        if (length === i && box.bottom < minTop) {
+          length++;
+        }
         continue;
       }
       if (box.height <= 0) {
@@ -114,7 +137,15 @@ export function measureStreamingBlocks(
       if (height > 0) {
         pending.push([child, height]);
         measuredCount += 1;
+        if (length === i && box.bottom < minTop) {
+          length++;
+        }
       }
+    }
+    if (length) {
+      parkedPrefix.set(text, { length, last: text.children[length - 1] as HTMLElement });
+    } else {
+      parkedPrefix.delete(text);
     }
   }
 

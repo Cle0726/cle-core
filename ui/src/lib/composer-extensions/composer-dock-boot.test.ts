@@ -110,6 +110,15 @@ afterEach(() => {
 });
 
 describe("installComposerDock", () => {
+  it("does not force composer layout on a session handoff with neither widget", async () => {
+    const { input } = mountComposer();
+    const measure = vi.spyOn(input, "getClientRects");
+    install();
+    window.dispatchEvent(new Event("pinkie:session-selected"));
+    await flush();
+    expect(measure).not.toHaveBeenCalled();
+  });
+
   it("returns null and preserves a pre-existing global owned by someone else", () => {
     const existing = { owner: "other" };
     globals()[GLOBAL_KEY] = existing;

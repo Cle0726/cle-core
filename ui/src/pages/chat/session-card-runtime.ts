@@ -345,17 +345,17 @@ export function startSessionCards() {
     }
   }
   function activePane() {
-    const panes = [...document.querySelectorAll<Pane>("openclaw-chat-pane")];
+    const panes = Array.from(document.getElementsByTagName("openclaw-chat-pane")) as Pane[];
     return panes.find((pane) => pane.active === true) || panes[0] || null;
   }
 
-  function currentKey() {
-    if (!activePane()) {
+  function currentKey(pane: Pane | null = activePane()) {
+    if (!pane) {
       return "";
     }
     return (
       new URL(location.href).searchParams.get("session") ||
-      activePane()?.state?.sessionKey ||
+      pane.state?.sessionKey ||
       document.querySelector<HTMLElement>(".sidebar-recent-session--active[data-session-key]")
         ?.dataset.sessionKey ||
       ""
@@ -580,39 +580,46 @@ export function startSessionCards() {
     }
   }
 
+  let hasForks = false;
   function paint() {
     if (stopped) {
       return;
     }
     window.clearTimeout(expiryTimer);
     const pane = activePane(),
-      key = currentKey();
+      key = currentKey(pane);
     // Only once the pane shows this session: the address changes before its rows do.
     if (!data && key === selected && pane?.state?.sessionKey === key) {
       data = getSessionCacheValue(snapshots, key) ?? null;
     }
     const readonly = /:subagent:/i.test(key);
-    if (pane) {
+    if (pane && pane.hasAttribute("data-pinkie-session-readonly") !== readonly) {
       pane.toggleAttribute("data-pinkie-session-readonly", readonly);
     }
     syncReadonlyComposer(pane, readonly);
     const thread = pane?.querySelector(".chat-thread-inner");
     const signature = JSON.stringify([selected, data?.parentKey, data?.parentTitle]);
     if (!pane || !thread || !data || key !== selected || /:subagent:/i.test(key)) {
-      for (const panel of panels.values()) {
-        panel.remove();
+      if (panels.size) {
+        for (const panel of panels.values()) {
+          panel.remove();
+        }
+        panels.clear();
       }
-      panels.clear();
       observeLayout(null, null);
       bridge.PinkieCrew?.clear();
       parentLink?.remove();
       decisionBar?.remove();
-      document.querySelector(".pinkie-chat-session-menu")?.remove();
-      for (const button of pane?.querySelectorAll(".pinkie-fork-action") || []) {
-        button.remove();
+      if (hasForks) {
+        hasForks = false;
+        document.querySelector(".pinkie-chat-session-menu")?.remove();
+        for (const button of Array.from(pane?.getElementsByClassName("pinkie-fork-action") || [])) {
+          button.remove();
+        }
       }
       return;
     }
+    hasForks = true;
     const host = pane.querySelector(".chat-thread, .chat-thread-scroll") || thread;
     ensureEntryPoints(pane, key);
     if (data.parentKey) {

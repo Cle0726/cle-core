@@ -28,6 +28,7 @@
  * `window.__laolaoPerf` is owned by chat-viewport-boot.ts.
  */
 import { normalizeMessageKey, OFFSCREEN_BUFFER_PX } from "../../lib/perf-keys.ts";
+import { pinkieSyncProcessVirtualWindows } from "./chat-timeline-view.ts";
 import { clearStreamingBlockHeights, measureStreamingBlocks } from "./streaming-blocks.ts";
 
 export const OFFSCREEN_ATTR = "data-pinkie-offscreen";
@@ -36,9 +37,12 @@ const READER_KEYS = /^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
 /** The scroll fields of the chat pane's state that the viewport reads/writes. */
 export type ChatViewportScrollState = {
   sessionKey?: string;
+  chatRunId?: string | null;
+  chatToolMessages?: readonly unknown[];
   currentSessionId?: string;
   chatUserNearBottom?: boolean;
   chatFollowLocked?: boolean;
+  chatWheelUpUntil?: number;
   chatLastScrollTop?: number;
   chatLastScrollHeight?: number;
   chatProgrammaticScrollTarget?: number;
@@ -67,6 +71,8 @@ type Controller = {
   parked: Set<HTMLElement>;
   rows: HTMLElement[];
   width: number;
+  clientHeight: number;
+  threadRect: { top: number; bottom: number; width: number; height: number } | null;
   lastTop: number;
   lastSnapshot: Snapshot | null;
   lastSnapshotAt: number;
@@ -216,11 +222,87 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     return controllers.get(inner) ?? null;
   }
 
-  function captureController(c: Controller | null): Snapshot | null {
+  function cachedThreadRect(c: Controller): {
+    top: number;
+    bottom: number;
+    width: number;
+    height: number;
+  } {
+    if (c.threadRect && c.threadRect.height > 0 && c.threadRect.width > 0) {
+      return c.threadRect;
+    }
+    const r = c.thread.getBoundingClientRect();
+    const box = { top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    if (box.width > 0 && box.height > 0) {
+      c.threadRect = box;
+    }
+    return box;
+  }
+
+  function cachedClientHeight(c: Controller): number {
+    if (c.clientHeight > 0) {
+      return c.clientHeight;
+    }
+    const h = c.thread.clientHeight;
+    if (h > 0) {
+      c.clientHeight = h;
+    }
+    return h;
+  }
+
+  function captureController(c: Controller | null, refreshBox = false): Snapshot | null {
     if (!c || !valid(c) || c.native) {
       return null;
     }
-    const box = c.thread.getBoundingClientRect();
+    const state = stateFor(c);
+    // Fast path: when actively following the bottom during a live run,
+    // restoreNow() snaps directly to the bottom and never reads anchors.
+    // Skip the binary-search getBoundingClientRect() loop completely.
+    if (
+      !refreshBox &&
+      state &&
+      state.chatUserNearBottom === true &&
+      !state.chatFollowLocked &&
+      (c.followRequested || state.chatIsProgrammaticScroll || Boolean(state.chatRunId))
+    ) {
+      return {
+        controller: c,
+        state,
+        session: sessionFor(c),
+        intent: c.intent,
+        anchors: [],
+        atBottom: true,
+        top: c.lastTop,
+        height: state.chatLastScrollHeight ?? 0,
+      };
+    }
+    if (refreshBox) {
+      c.threadRect = null;
+      cachedThreadRect(c);
+    }
+    const ch = cachedClientHeight(c);
+    const sh = c.thread.scrollHeight;
+    const st = c.thread.scrollTop;
+    let atBottom = c.followRequested || sh - ch - st <= 2;
+    // Explicit follow state is stronger than a stale geometric near-bottom guess.
+    if (state) {
+      atBottom = atBottom && state.chatUserNearBottom === true && !state.chatFollowLocked;
+    } else {
+      atBottom = atBottom && !c.readerLocked;
+    }
+    if (atBottom) {
+      return {
+        controller: c,
+        state,
+        session: sessionFor(c),
+        intent: c.intent,
+        anchors: [],
+        atBottom: true,
+        top: st,
+        height: sh,
+      };
+    }
+    const box = cachedThreadRect(c);
     const anchors: Anchor[] = [];
     const kids = groups(c.inner);
     let lo = 0;
@@ -243,15 +325,6 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         break;
       }
     }
-    const state = stateFor(c);
-    let atBottom =
-      c.followRequested || c.thread.scrollHeight - c.thread.clientHeight - c.thread.scrollTop <= 2;
-    // Explicit follow state is stronger than a stale geometric near-bottom guess.
-    if (state) {
-      atBottom = atBottom && state.chatUserNearBottom === true && !state.chatFollowLocked;
-    } else {
-      atBottom = atBottom && !c.readerLocked;
-    }
     return {
       controller: c,
       state,
@@ -259,8 +332,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       intent: c.intent,
       anchors,
       atBottom,
-      top: c.thread.scrollTop,
-      height: c.thread.scrollHeight,
+      top: st,
+      height: sh,
     };
   }
 
@@ -272,11 +345,15 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     if (!state) {
       return;
     }
-    const target = Math.max(0, Math.min(top, c.thread.scrollHeight - c.thread.clientHeight));
+    const ch = cachedClientHeight(c);
+    const sh = c.thread.scrollHeight;
+    const target = Math.max(0, Math.min(top, sh - ch));
+    const targetBottom = target + ch;
     state.chatLastScrollTop = target;
-    state.chatLastScrollHeight = c.thread.scrollHeight;
-    state.chatProgrammaticScrollTarget = target + c.thread.clientHeight;
+    state.chatLastScrollHeight = sh;
+    state.chatProgrammaticScrollTarget = targetBottom;
     state.chatIsProgrammaticScroll = true;
+    c.thread.dataset.pinkieProgrammaticScroll = "1";
     c.programmaticEpoch += 1;
     const token = c.programmaticEpoch;
     const session = sessionFor(c);
@@ -294,8 +371,9 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       ) {
         return;
       }
-      if (state.chatProgrammaticScrollTarget === target + c.thread.clientHeight) {
+      if (state.chatProgrammaticScrollTarget === targetBottom) {
         state.chatIsProgrammaticScroll = false;
+        delete c.thread.dataset.pinkieProgrammaticScroll;
       }
     });
   }
@@ -320,7 +398,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       if (state && (state.chatUserNearBottom !== true || state.chatFollowLocked)) {
         return false;
       }
-      next = c.thread.scrollHeight - c.thread.clientHeight;
+      next = c.thread.scrollHeight - cachedClientHeight(c);
     } else {
       const kids = groups(c.inner);
       let anchor: Anchor | null = null;
@@ -456,7 +534,7 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     el.style.removeProperty("contain-intrinsic-block-size");
   }
 
-  function park(c: Controller, el: HTMLElement): void {
+  function measureForParking(el: HTMLElement): number | undefined {
     if (
       el.hasAttribute(OFFSCREEN_ATTR) ||
       el.querySelector('.streaming, .pinkie-process[data-live="1"]')
@@ -474,38 +552,57 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       (Number.parseFloat(css.paddingBottom) || 0) -
       (Number.parseFloat(css.borderTopWidth) || 0) -
       (Number.parseFloat(css.borderBottomWidth) || 0);
-    el.style.setProperty("contain-intrinsic-block-size", `${Math.max(0, content)}px`);
-    el.setAttribute(OFFSCREEN_ATTR, "");
-    c.parked.add(el);
+    return Math.max(0, content);
   }
 
-  const STREAM_MEASURE_MS = 250;
+  const STREAM_MEASURE_MS = 2400;
   const STREAM_SNAPSHOT_MS = 500;
   const SCROLL_SNAPSHOT_MS = 250;
 
-  function wakeNearby(c: Controller, forceMeasure = false, fromScroll = false): void {
-    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
+  function streamKind(c: Controller) {
+    // A command-only turn can emit hundreds of fragments without an assistant
+    // bubble. Throttle background snapshots, but don't measure Markdown.
+    if (c.inner.querySelector(".chat-bubble.streaming")) {
+      return "reply";
+    }
+    return c.inner.querySelector('.pinkie-process[data-live="1"]') ? "tools" : "idle";
+  }
+
+  function wakeNearby(
+    c: Controller,
+    kind: ReturnType<typeof streamKind>,
+    fromScroll = false,
+  ): void {
+    const streaming = kind === "reply";
     if (!streaming) {
       clearStreamingBlockHeights(c.inner);
       c.lastMeasureAt = 0;
     }
     const now = performance.now();
-    const scrollTop = c.thread.scrollTop;
+    // Even scrollTop flushes pending styles. Scroll events already update
+    // lastTop before entering here; don't poll the DOM to decide to do nothing.
+    const state = stateFor(c);
+    const live = kind !== "idle" || Boolean(state?.chatRunId);
+    const locked = state ? Boolean(state.chatFollowLocked) : c.readerLocked;
+    const autoFollowLive = Boolean(live && !fromScroll && state?.chatUserNearBottom && !locked);
+    const streamLen = typeof state?.chatStream === "string" ? state.chatStream.length : Infinity;
     const shouldMeasure =
       streaming &&
-      (forceMeasure ||
-        now - c.lastMeasureAt >= STREAM_MEASURE_MS ||
-        Math.abs(scrollTop - c.lastMeasureTop) >= 200);
+      streamLen >= 2000 &&
+      (now - c.lastMeasureAt >= STREAM_MEASURE_MS ||
+        (!autoFollowLive && Math.abs(c.lastTop - c.lastMeasureTop) >= 200));
     const shouldWakeParked =
       c.parked.size > 0 &&
+      !autoFollowLive &&
       (fromScroll ||
-        !streaming ||
+        (!live && kind === "idle") ||
         c.rows.length !== c.lastWakeCount ||
-        Math.abs(scrollTop - c.lastWakeTop) >= 80);
+        Math.abs(c.lastTop - c.lastWakeTop) >= 80);
     if (!shouldMeasure && !shouldWakeParked) {
       return;
     }
-    const box = c.thread.getBoundingClientRect();
+    const scrollTop = shouldWakeParked ? c.thread.scrollTop : c.lastTop;
+    const box = cachedThreadRect(c);
     if (shouldMeasure) {
       c.lastMeasureAt = now;
       c.lastMeasureTop = scrollTop;
@@ -528,10 +625,14 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         hi = mid;
       }
     }
-    for (let i = lo; i < kids.length; i += 1) {
-      if (kids[i].getBoundingClientRect().top > box.bottom + OFFSCREEN_BUFFER_PX) {
-        break;
-      }
+    let end = lo;
+    while (
+      end < kids.length &&
+      kids[end].getBoundingClientRect().top <= box.bottom + OFFSCREEN_BUFFER_PX
+    ) {
+      end += 1;
+    }
+    for (let i = lo; i < end; i += 1) {
       wake(kids[i], c);
     }
   }
@@ -566,12 +667,18 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       return;
     }
     reconcileRows(c);
-    const streaming = c.inner.querySelector(".chat-bubble.streaming") !== null;
-    wakeNearby(c, !streaming);
+    const kind = streamKind(c);
+    wakeNearby(c, kind);
     if (!c.pendingSnapshot) {
       const now = performance.now();
-      if (!c.lastSnapshot || !streaming || now - c.lastSnapshotAt >= STREAM_SNAPSHOT_MS) {
-        c.lastSnapshot = captureController(c);
+      if (
+        kind === "idle" ||
+        !c.lastSnapshot ||
+        c.lastSnapshot.session !== sessionFor(c) ||
+        c.lastSnapshot.intent !== c.intent ||
+        now - c.lastSnapshotAt >= STREAM_SNAPSHOT_MS
+      ) {
+        c.lastSnapshot = captureController(c, kind === "idle");
         c.lastSnapshotAt = now;
       }
     }
@@ -583,9 +690,24 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
     }
   }
 
-  function resize(c: Controller, observedWidth?: number): void {
+  function resize(
+    c: Controller,
+    observedWidth?: number,
+    observedHeight?: number,
+    threadResized = true,
+  ): void {
     if (!valid(c) || c.native) {
       return;
+    }
+    if (threadResized && (observedWidth !== undefined || observedHeight !== undefined)) {
+      const nextHeight = observedHeight !== undefined ? Math.round(observedHeight) : c.clientHeight;
+      const nextWidth = observedWidth !== undefined ? Math.round(observedWidth) : c.width;
+      if (nextWidth !== c.width || nextHeight !== c.clientHeight) {
+        c.threadRect = null;
+      }
+      if (observedHeight !== undefined && observedHeight > 0) {
+        c.clientHeight = Math.round(observedHeight);
+      }
     }
     const width = Math.round(observedWidth ?? c.thread.getBoundingClientRect().width);
     if (!width || width === c.width) {
@@ -642,6 +764,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       parked: new Set(),
       rows: groups(inner),
       width: Math.round(thread.getBoundingClientRect().width),
+      clientHeight: thread.clientHeight,
+      threadRect: null,
       lastTop: thread.scrollTop,
       lastSnapshot: null,
       lastSnapshotAt: 0,
@@ -673,9 +797,20 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       }
       c.intent += 1;
       c.programmaticEpoch += 1;
+      delete c.thread.dataset.pinkieProgrammaticScroll;
       const state = stateFor(c);
       if (state) {
         state.chatIsProgrammaticScroll = false;
+        // The desktop capture handler locks on wheel-up before WebView
+        // delivers its scroll. A queued follow scroll may arrive first.
+        state.chatWheelUpUntil =
+          event.type === "wheel" &&
+          (event as WheelEvent).deltaY < 0 &&
+          state.chatFollowLocked &&
+          state.chatRunId &&
+          state.chatToolMessages?.length
+            ? performance.now() + 500
+            : undefined;
       }
       c.readerLocked = true;
       c.followRequested = false;
@@ -701,15 +836,51 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
           snapshot.state === state &&
           snapshot.session === sessionFor(c) &&
           snapshot.intent === c.intent;
+        const canClamp = Boolean(
+          state?.chatRunId &&
+          state.chatToolMessages?.length &&
+          state.chatUserNearBottom &&
+          !state.chatFollowLocked,
+        );
+        if (!pending && !state?.chatIsProgrammaticScroll && !canClamp) {
+          return;
+        }
+        const locked = state ? Boolean(state.chatFollowLocked) : c.readerLocked;
+        if (
+          !pending &&
+          thread.dataset.pinkieProgrammaticScroll === "1" &&
+          state?.chatIsProgrammaticScroll &&
+          !locked
+        ) {
+          c.readerLocked = false;
+          if (typeof state.chatLastScrollTop === "number") {
+            c.lastTop = state.chatLastScrollTop;
+          }
+          return;
+        }
+        const ch = cachedClientHeight(c);
+        const st = thread.scrollTop;
         const nativeTarget =
           state?.chatIsProgrammaticScroll &&
-          Math.abs(
-            thread.scrollTop -
-              Math.max(0, (state.chatProgrammaticScrollTarget ?? 0) - thread.clientHeight),
-          ) <= 2;
-        if (pending || nativeTarget) {
-          programmaticPosition(c, thread.scrollTop);
-          c.lastTop = thread.scrollTop;
+          Math.abs(st - Math.max(0, (state.chatProgrammaticScrollTarget ?? 0) - ch)) <= 2;
+        // Folding a command can clamp scrollTop upwards while the next
+        // paragraph already pushes the bottom back down. A wheel, pointer,
+        // touch or scroll key clears the programmatic flag before this event.
+        // Like captureController, use the pane's live lock when available.
+        // readerLocked is a fallback and can outlive a return to the bottom.
+        // WebView2 may deliver the fold after the one-frame guard expires.
+        // Only extend it from the previous exact follow target without input.
+        const mixedClamp =
+          canClamp &&
+          st < (state?.chatLastScrollTop ?? 0) &&
+          (state?.chatIsProgrammaticScroll ||
+            (!c.readerLocked &&
+              Math.abs(
+                (state?.chatLastScrollTop ?? 0) + ch - (state?.chatProgrammaticScrollTarget ?? 0),
+              ) < 1));
+        if (pending || nativeTarget || mixedClamp) {
+          programmaticPosition(c, st);
+          c.lastTop = st;
         }
       },
       true,
@@ -718,11 +889,29 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
       if (!valid(c)) {
         return;
       }
-      if (thread.scrollTop < c.lastTop && !c.pendingSnapshot) {
+      const state = stateFor(c);
+      const locked = state ? Boolean(state.chatFollowLocked) : c.readerLocked;
+      if (state?.chatIsProgrammaticScroll && state.chatUserNearBottom && !locked) {
+        c.readerLocked = false;
+        const estimatedTop = Math.max(
+          0,
+          (state.chatProgrammaticScrollTarget ?? 0) - cachedClientHeight(c),
+        );
+        c.lastTop = Math.max(c.lastTop, estimatedTop);
+        return;
+      }
+      const top = thread.scrollTop;
+      if (top < c.lastTop && !c.pendingSnapshot) {
         c.readerLocked = true;
       }
-      c.lastTop = thread.scrollTop;
-      wakeNearby(c, false, true);
+      c.lastTop = top;
+      wakeNearby(c, streamKind(c), true);
+      if (
+        (c.readerLocked || !state?.chatIsProgrammaticScroll) &&
+        c.inner.querySelector(".pinkie-process__rows[data-pinkie-virtual-total]")
+      ) {
+        pinkieSyncProcessVirtualWindows(thread, cachedThreadRect(c));
+      }
       if (!c.pendingSnapshot) {
         const now = performance.now();
         if (!c.lastSnapshot || now - c.lastSnapshotAt >= SCROLL_SNAPSHOT_MS) {
@@ -753,9 +942,16 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         if (!valid(c)) {
           return;
         }
-        const snapshot = captureController(c);
+        // Opening a long thread can deliver a whole screen of rows at once.
+        // Only the final state per row matters. Read *all* geometry before
+        // toggling containment so the next measurement cannot force a reflow.
+        const latest = new Map<HTMLElement, boolean>();
         for (const entry of entries) {
-          const target = entry.target as HTMLElement;
+          latest.set(entry.target as HTMLElement, entry.isIntersecting);
+        }
+        const waking: HTMLElement[] = [];
+        const parking: [HTMLElement, number][] = [];
+        for (const [target, visible] of latest) {
           if (target.parentElement !== inner || !target.classList.contains("chat-group")) {
             // The queued result predates removal/replacement. Never park this
             // stale target; release its observation on the same render frame.
@@ -763,14 +959,31 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
             continue;
           }
           deferred.delete(target);
-          if (entry.isIntersecting || target.contains(target.ownerDocument.activeElement)) {
-            if (!entry.isIntersecting) {
+          if (visible || target.contains(target.ownerDocument.activeElement)) {
+            if (!visible) {
               deferred.add(target);
             }
-            wake(target, c);
-          } else {
-            park(c, target);
+            if (target.hasAttribute(OFFSCREEN_ATTR) || c.parked.has(target)) {
+              waking.push(target);
+            }
+          } else if (!target.hasAttribute(OFFSCREEN_ATTR)) {
+            const height = measureForParking(target);
+            if (height !== undefined) {
+              parking.push([target, height]);
+            }
           }
+        }
+        if (!waking.length && !parking.length) {
+          return;
+        }
+        const snapshot = captureController(c);
+        for (const target of waking) {
+          wake(target, c);
+        }
+        for (const [target, height] of parking) {
+          target.style.setProperty("contain-intrinsic-block-size", `${height}px`);
+          target.setAttribute(OFFSCREEN_ATTR, "");
+          c.parked.add(target);
         }
         restoreNow(snapshot);
         if (!c.pendingSnapshot) {
@@ -791,7 +1004,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
         // have already written styles; retain the fallback for old runtimes.
         const box = entries.find((entry) => entry.target === thread);
         const width = box?.borderBoxSize?.[0]?.inlineSize;
-        resize(c, !box && entries.length ? c.width : width);
+        const height = box?.contentBoxSize?.[0]?.blockSize ?? box?.contentRect?.height;
+        resize(c, !box && entries.length ? c.width : width, height, Boolean(box));
       });
       c.ro.observe(thread);
       c.ro.observe(inner);
@@ -847,6 +1061,8 @@ export function createChatViewport(options: ChatViewportOptions = {}): ChatViewp
 
   const onWindowResize = (): void => {
     for (const c of controllers.values()) {
+      c.threadRect = null;
+      c.clientHeight = 0;
       resize(c);
     }
   };

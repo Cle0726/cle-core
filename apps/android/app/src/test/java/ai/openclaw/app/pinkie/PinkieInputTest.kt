@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -24,6 +25,36 @@ class PinkieInputTest {
     assertEquals(500f, zoomed.copy(panX = 9000f).clamped().panX)
     assertEquals(0f, mapper.copy(panX = 50f).clamped().panX)
   }
+
+  @Test
+  fun cursorMapsBackToViewAndMovesWithinBounds() {
+    val (vx, vy) = mapper.toView(ScreenPoint(0.5, 0.5))!!
+    assertEquals(500f, vx, 0.01f)
+    assertEquals(1000f, vy, 0.01f)
+    val moved = mapper.moveCursor(ScreenPoint(0.5, 0.5), dx = 250f, dy = -125f, sensitivity = 1f)
+    assertEquals(0.75, moved.x, 0.001)
+    assertEquals(0.3, moved.y, 0.001)
+    val clamped = mapper.moveCursor(ScreenPoint(0.9, 0.1), dx = 9999f, dy = -9999f)
+    assertEquals(ScreenPoint(1.0, 0.0), clamped)
+  }
+
+  @Test
+  fun inputQueueCoalescesMovesAndPrioritizesActions() =
+    runTest {
+      val queue = PinkieInputQueue()
+      queue.enqueueMove(ScreenPoint(0.1, 0.2))
+      queue.enqueueMove(ScreenPoint(0.6, 0.7))
+      val click = PinkieInput.click(ScreenPoint(0.6, 0.7))
+      queue.enqueue(click)
+      assertEquals(click, queue.next())
+
+      queue.enqueueMove(ScreenPoint(0.2, 0.3))
+      queue.enqueueMove(ScreenPoint(0.8, 0.9))
+      assertEquals(PinkieInput.move(ScreenPoint(0.8, 0.9)), queue.next())
+
+      queue.close()
+      assertNull(queue.next())
+    }
 
   @Test
   fun draggingUpScrollsDown() {

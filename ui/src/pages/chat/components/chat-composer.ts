@@ -329,19 +329,27 @@ function updateTextareaOverflow(el: HTMLTextAreaElement) {
   el.style.overflowY = el.scrollHeight > el.clientHeight ? "auto" : "hidden";
 }
 
-// What each textarea was last measured for. A repaint that changes none of it
-// must not measure again: measuring forces a layout of the whole page, and the
-// chat repaints many times a second while a reply streams in.
-const composerTextareaMeasured = new WeakMap<
-  HTMLTextAreaElement,
-  { key: string; height: string }
->();
+// An unchanged draft must not force a page layout on every streaming repaint.
+type TextareaMeasure = { key: string; height: string };
+const composerTextareaMeasured = new WeakMap<HTMLTextAreaElement, TextareaMeasure>();
 
 // A late web font changes line height without changing anything below.
 let composerFontEpoch = 0;
 globalThis.document?.fonts?.addEventListener?.("loadingdone", () => {
   composerFontEpoch += 1;
 });
+
+// These only animate the stage, entry, or composer glow. The applied mode,
+// home layout, theme, and the draft itself still invalidate the measurement.
+const composerPaintMarkers = new Set([
+  "data-laolao-mode-pending",
+  "data-laolao-mode-enter",
+  "data-laolao-startup-ready",
+  "data-cle-live",
+  "data-pinkie-running",
+  "data-pinkie-away",
+  "data-pinkie-rest",
+]);
 
 // Everything that can change the draft's height and is readable without layout.
 // Width is not: the ResizeObserver watches that.
@@ -353,7 +361,9 @@ function textareaMeasureKey(el: HTMLTextAreaElement) {
     el.dir,
     composerFontEpoch,
     page.body?.className ?? "",
-    ...Array.from(page.documentElement.attributes, (attr) => `${attr.name}=${attr.value}`),
+    ...Array.from(page.documentElement.attributes)
+      .filter(({ name }) => !composerPaintMarkers.has(name))
+      .map(({ name, value }) => `${name}=${value}`),
   ].join("\u0000");
 }
 

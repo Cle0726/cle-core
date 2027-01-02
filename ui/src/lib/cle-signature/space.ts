@@ -11,7 +11,9 @@ import { CleInk, type CleInkSetOptions } from "./ink.ts";
 import { buildSignature, worldX, worldY, type BuiltSignature } from "./kit.ts";
 import { CLE_SIGNATURE, type CleSignatureGeometry } from "./signature-geometry.ts";
 
-export const CLE_SPACE_FRAME_INTERVAL = 1 / 30; // 30 fps 足够小签名字形流畅，同时显著降低 WebGL 与 Windows GPU 合成负载
+// Only live, visible signatures run this clock. Cap high-refresh displays
+// without losing a whole vsync to a fractional timestamp (16.6 vs 16.67).
+export const CLE_SPACE_FRAME_INTERVAL = 1 / 60;
 
 export type CleSpacePaletteName = "cle" | "pinkie";
 
@@ -447,7 +449,14 @@ export class CleSpace implements CleSpaceInstance {
       IntersectionObserver?: new (cb: IntersectionObserverCallback) => IntersectionObserver;
     };
     if (typeof observerWin.ResizeObserver === "function") {
-      const sized = new observerWin.ResizeObserver(() => this.resize());
+      const sized = new observerWin.ResizeObserver((entries: ResizeObserverEntry[]) => {
+        const box = entries?.[0]?.contentRect;
+        this.resize(
+          box && box.width > 0 && box.height > 0
+            ? { width: box.width, height: box.height }
+            : undefined,
+        );
+      });
       this.sized = sized;
       sized.observe(host);
     }
@@ -589,12 +598,12 @@ export class CleSpace implements CleSpaceInstance {
     this.night = night;
   }
 
-  resize(): void {
+  resize(observed?: { width: number; height: number }): void {
     if (this.disposed) {
       return;
     }
-    const w = this.host.clientWidth;
-    const h = this.host.clientHeight;
+    const w = observed ? Math.round(observed.width) : this.host.clientWidth;
+    const h = observed ? Math.round(observed.height) : this.host.clientHeight;
     if (!w || !h) {
       return; // 正被重绘摘下来：保留原来的尺寸，接回去时不闪
     }
@@ -610,16 +619,16 @@ export class CleSpace implements CleSpaceInstance {
     this.camera.updateProjectionMatrix();
     this.u.uScale.value =
       this.renderer.getDrawingBufferSize(new this.three.Vector2()).y / (2 * tan);
-    this.placeSVG();
+    this.placeSVG(w, h);
     if (!this.opt.manual) {
       this.render();
     }
   }
 
   // 让矢量签名与 z=0 平面上的粒子签名逐像素重合（交接时镜头已回正）
-  placeSVG(): void {
-    const w = this.host.clientWidth;
-    const h = this.host.clientHeight;
+  placeSVG(width?: number, height?: number): void {
+    const w = width ?? this.host.clientWidth;
+    const h = height ?? this.host.clientHeight;
     this.camera.updateMatrixWorld(); // 投影前必须刷新，否则用的是单位矩阵
     const a = this.toWorld(0, 0).project(this.camera);
     const b = this.toWorld(this.signature.view.w, this.signature.view.h).project(this.camera);
@@ -685,14 +694,19 @@ export class CleSpace implements CleSpaceInstance {
       return;
     }
     let last = performance.now();
+    const period = CLE_SPACE_FRAME_INTERVAL * 1000;
+    let next = last + period;
     let drawn = false;
     const tick = (now: number) => {
       this.raf = 0;
       if (this.disposed || !this.visible || this.doc.hidden) {
         return;
       }
-      const dt = (now - last) / 1000;
-      if (dt >= CLE_SPACE_FRAME_INTERVAL) {
+      if (now + 0.25 >= next) {
+        const dt = (now - last) / 1000;
+        // Carry the fractional part on 90/144 Hz panels, but never replay
+        // missed frames or schedule a burst after a main-thread stall.
+        next = now - next >= period ? now + period : next + period;
         last = now;
         const night = this.isNightFn();
         if (this.opt.night == null && night !== this.night) {

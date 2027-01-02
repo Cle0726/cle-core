@@ -110,6 +110,7 @@ function harness(state: ChatViewportScrollState = { chatUserNearBottom: false })
     get: () => Math.max(total(), CLIENT_HEIGHT),
   });
   Object.defineProperty(thread, "scrollTop", {
+    configurable: true,
     get: () => top,
     set: (value: number) => {
       top = Math.max(0, Math.min(value, Math.max(total(), CLIENT_HEIGHT) - CLIENT_HEIGHT));
@@ -336,6 +337,65 @@ describe("createChatViewport scroll anchors", () => {
     expect(h.thread.scrollTop).toBe(450);
   });
 
+  it.each([true, false])(
+    "distinguishes a tool fold from reader input (guard active: %s)",
+    (active) => {
+      const state = {
+        chatUserNearBottom: true,
+        chatRunId: "live",
+        chatToolMessages: [{}],
+        chatIsProgrammaticScroll: active,
+        chatLastScrollTop: 300,
+        chatProgrammaticScrollTarget: 600,
+      };
+      const h = harness(state);
+      h.addRows(["a", "b", "c", "d", "e", "f", "g"]);
+      h.thread.scrollTop = 300;
+      start(h).sync(h.pane);
+      h.thread.scrollTop = 170;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(170);
+      expect(state.chatProgrammaticScrollTarget).toBe(470);
+      h.thread.dispatchEvent(new Event("wheel"));
+      h.thread.scrollTop = 120;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(170);
+      expect(state.chatIsProgrammaticScroll).toBe(false);
+      // The reader returns to the bottom and native auto-follow resumes.
+      // An earlier wheel event must not disable clamp handling for this pane.
+      h.thread.scrollTop = 400;
+      h.thread.dispatchEvent(new Event("scroll"));
+      state.chatIsProgrammaticScroll = true;
+      state.chatLastScrollTop = 400;
+      state.chatProgrammaticScrollTarget = 700;
+      h.thread.scrollTop = 250;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(250);
+      expect(state.chatProgrammaticScrollTarget).toBe(550);
+      state.chatFollowLocked = true;
+      h.thread.scrollTop = 180;
+      h.thread.dispatchEvent(new Event("scroll"));
+      expect(state.chatLastScrollTop).toBe(250);
+    },
+  );
+
+  it("protects the desktop wheel lock only until the next reader intent", () => {
+    const state: ChatViewportScrollState = {
+      chatFollowLocked: true,
+      chatRunId: "live",
+      chatToolMessages: [{}],
+    };
+    const h = harness(state);
+    start(h).sync(h.pane);
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    expect(state.chatWheelUpUntil).toBeGreaterThan(performance.now());
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: 120 }));
+    expect(state.chatWheelUpUntil).toBeUndefined();
+    state.chatFollowLocked = false;
+    h.thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    expect(state.chatWheelUpUntil).toBeUndefined();
+  });
+
   it("does not follow when the native follow lock is set", async () => {
     const h = harness({ chatUserNearBottom: true, chatFollowLocked: true });
     h.addRows(["a", "b", "c", "d", "e"]);
@@ -391,6 +451,52 @@ describe("createChatViewport scroll anchors", () => {
 });
 
 describe("createChatViewport offscreen parking", () => {
+  it("measures an intersection batch before writing any offscreen styles", async () => {
+    const h = harness();
+    const a = h.row("a");
+    const b = h.row("b");
+    h.inner.append(a, b);
+    start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const read = b.getBoundingClientRect.bind(b);
+    const measuredAfterWrite: boolean[] = [];
+    b.getBoundingClientRect = () => {
+      if (!b.hasAttribute(OFFSCREEN_ATTR)) {
+        measuredAfterWrite.push(a.hasAttribute(OFFSCREEN_ATTR));
+      }
+      return read();
+    };
+    io.callback(
+      [a, b].map(
+        (target) => ({ target, isIntersecting: false }) as unknown as IntersectionObserverEntry,
+      ),
+      io as unknown as IntersectionObserver,
+    );
+    expect(measuredAfterWrite).toContain(false);
+    expect(measuredAfterWrite).not.toContain(true);
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+    expect(b.hasAttribute(OFFSCREEN_ATTR)).toBe(true);
+  });
+
+  it("keeps only the last intersection state per row in a delivery", async () => {
+    const h = harness();
+    const a = h.row("a");
+    h.inner.append(a);
+    start(h);
+    await h.flush();
+    const io = FakeIO.last!;
+    const write = vi.spyOn(a, "setAttribute");
+    io.callback(
+      [false, true].map(
+        (isIntersecting) => ({ target: a, isIntersecting }) as unknown as IntersectionObserverEntry,
+      ),
+      io as unknown as IntersectionObserver,
+    );
+    expect(a.hasAttribute(OFFSCREEN_ATTR)).toBe(false);
+    expect(write).not.toHaveBeenCalledWith(OFFSCREEN_ATTR, "");
+  });
+
   it.each(["button", "input", "row"])(
     "defers just the row with focus on the %s and rechecks it on exit",
     async (kind) => {
@@ -661,6 +767,30 @@ describe("createChatViewport offscreen parking", () => {
     expect(vp.inspect()).toEqual([]);
   });
 
+  it("avoids forced layouts between live tool snapshots and refreshes on completion", async () => {
+    const h = harness({ chatUserNearBottom: true });
+    h.addRows(["a", "b", "c"]);
+    const process = document.createElement("details");
+    process.className = "pinkie-process";
+    process.dataset.live = "1";
+    h.inner.lastElementChild!.append(process);
+    const vp = start(h);
+    await h.flush();
+    const top = vi.spyOn(h.thread, "scrollTop", "get");
+    const box = vi.spyOn(h.thread, "getBoundingClientRect");
+    for (let i = 0; i < 5; i++) {
+      process.textContent = `step ${i}`;
+      vp.sync(h.pane);
+      await h.flush();
+    }
+    expect(top).not.toHaveBeenCalled();
+    expect(box).not.toHaveBeenCalled();
+    process.dataset.live = "0";
+    vp.sync(h.pane);
+    await h.flush();
+    expect(box).toHaveBeenCalled();
+  });
+
   it("skips per-row getBoundingClientRect reflows during repeated streaming syncs when nothing is parked", async () => {
     const h = harness({ chatUserNearBottom: true });
     h.addRows(["a", "b", "c", "d", "e"]);
@@ -682,6 +812,7 @@ describe("createChatViewport offscreen parking", () => {
     }
 
     // Repeated syncs within the streaming throttle window must not re-measure every row.
+    const top = vi.spyOn(h.thread, "scrollTop", "get");
     vp.sync(h.pane);
     await h.flush();
     vp.sync(h.pane);
@@ -689,6 +820,7 @@ describe("createChatViewport offscreen parking", () => {
     vp.sync(h.pane);
     await h.flush();
     expect(rectReads).toBe(0);
+    expect(top).not.toHaveBeenCalled();
   });
 });
 
@@ -754,5 +886,27 @@ describe("installChatViewport", () => {
     expect(installChatViewport(target, harness().options)).toBeNull();
     expect(target[BRIDGE]).toBe(legacy);
     expect(target["__laolaoPerf"]).toBe(false);
+  });
+
+  it("takes the fast capture path during unlocked live auto-follow without forcing thread rect reflow", async () => {
+    const h = harness({
+      sessionKey: "live-fast",
+      chatUserNearBottom: true,
+      chatFollowLocked: false,
+      chatStream: "streaming",
+    });
+    h.addRows(["a", "b", "c", "d", "e"]);
+    h.thread.scrollTop = 200;
+    const vp = start(h);
+    await h.flush();
+    let rectReads = 0;
+    const origRect = h.thread.getBoundingClientRect.bind(h.thread);
+    h.thread.getBoundingClientRect = () => {
+      rectReads += 1;
+      return origRect();
+    };
+    const token = vp.capture(h.pane);
+    expect(token).toEqual(expect.objectContaining({ atBottom: true }));
+    expect(rectReads).toBe(0);
   });
 });

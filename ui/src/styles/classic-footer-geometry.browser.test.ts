@@ -32,7 +32,10 @@ it.each([false, true])("keeps footer sizing with legacy classic owner present=%s
       <aside class="sidebar"><div class="sidebar-shell__footer"><div class="sidebar-footer-bar">
         <button class="pinkie-connection-status"></button>
         <a class="sidebar-footer-icon"></a>
-        <button class="sidebar-brand__icon sidebar-footer-icon laolao-footer-more"></button>
+        <button class="sidebar-brand__icon sidebar-footer-icon laolao-footer-more"><svg></svg></button>
+        <openclaw-tooltip style="display:contents" data-laolao-footer-secondary="1">
+          <button class="secondary"></button>
+        </openclaw-tooltip>
       </div></div></aside>
       <div class="laolao-footer-overflow">
         <button class="laolao-footer-overflow__item laolao-footer-overflow__page"><svg></svg></button>
@@ -40,6 +43,10 @@ it.each([false, true])("keeps footer sizing with legacy classic owner present=%s
     const css = (selector: string) => view.getComputedStyle(doc.querySelector(selector)!);
     const more = css(".laolao-footer-more");
     const pageIcon = css(".laolao-footer-overflow__page svg");
+    expect(css(".secondary").display === "none").toBe(!legacy);
+    if (!legacy) {
+      expect(css(".laolao-footer-more svg").width).toBe("17px");
+    }
     expect({
       moreWidth: more.width,
       moreMin: more.minWidth,

@@ -52,8 +52,9 @@ final class TimetableFlowTests: XCTestCase {
 
     /// Letters typed before the field has the cursor fail the test.
     private func focus(_ field: XCUIElement) {
-        for _ in 0..<3 {
+        for _ in 0..<5 {
             field.tap()
+            self.dismissKeyboardTip()
             let cursor = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
             if XCTWaiter.wait(for: [cursor], timeout: 10) == .completed { return }
         }
@@ -168,14 +169,64 @@ final class TimetableFlowTests: XCTestCase {
         return Int(answer.components(separatedBy: "asked=").last?.components(separatedBy: ";").first ?? "") ?? -1
     }
 
+    /// Polls a targeted element gently so waiting across WKWebView navigation or sheet presentation
+    /// does not starve the simulator's main run loop.
+    private func waitFor(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+        return element.exists
+    }
+
+    private func waitForGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if !element.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+        return !element.exists
+    }
+
+    /// Reads the browser status bar by accessibility identifier so waiting across WKWebView navigation
+    /// does not repeatedly snapshot the entire cross-process web DOM accessibility tree.
+    private func seeStatus(_ text: String, _ seconds: TimeInterval = 120, line: UInt = #line) {
+        let status = self.app.staticTexts["school-import-status"]
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if status.exists, status.label.contains(text) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+        self.shot("failed")
+        XCTFail("没等到：\(text)", line: line)
+    }
+
+    /// Checks a review sheet row by identifier without walking the WKWebView DOM behind the sheet.
+    private func seeReview(_ text: String, _ seconds: TimeInterval = 60, line: UInt = #line) {
+        let row = self.app.staticTexts.matching(identifier: "question-review-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if self.waitFor(row, timeout: seconds) { return }
+        self.shot("failed")
+        XCTFail("没等到：\(text)", line: line)
+    }
+
     private func signInAtOtherSchool() {
-        _ = self.see("教务系统登录")
-        self.fill("学号", "20230001")
-        self.fill("密码", "pinkie-test")
-        self.dismissKeyboardTip()
-        let submit = self.app.webViews.buttons["登 录"]
-        XCTAssertTrue(submit.waitForExistence(timeout: 30), "没等到：登 录")
-        self.tap(submit) { self.app.webViews.textFields["学号"].waitForNonExistence(timeout: 20) }
+        for attempt in 0..<3 {
+            let userField = self.app.webViews.textFields["学号"]
+            if attempt > 0, !userField.exists { return }
+            if attempt == 0 { XCTAssertTrue(userField.waitForExistence(timeout: 120), "没等到：学号") }
+            let needsFill = attempt == 0 || (userField.value as? String ?? "") != "20230001"
+            if needsFill {
+                self.fill("学号", "20230001")
+                self.fill("密码", "pinkie-test")
+            }
+            self.dismissKeyboardTip()
+            let submit = self.app.webViews.buttons["登 录"]
+            XCTAssertTrue(submit.waitForExistence(timeout: 30), "没等到：登 录")
+            submit.tap()
+            if userField.waitForNonExistence(timeout: 20) { return }
+        }
     }
 
     /// A school with no script of its own: found and read on its own, checked by the user, and watched.
@@ -185,27 +236,31 @@ final class TimetableFlowTests: XCTestCase {
         XCTAssertTrue(self.app.buttons["从学校导入"].waitForExistence(timeout: 60))
         let search = self.app.textFields["搜学校"]
         self.tap(self.app.buttons["从学校导入"]) { search.waitForExistence(timeout: 20) }
+        XCTAssertTrue(search.waitForExistence(timeout: 120))
         self.focus(search)
         search.typeText("nosuchschool")
         let address = self.app.textFields["教务网址"]
         self.tap(self.see("其他学校")) { address.waitForExistence(timeout: 20) }
+        XCTAssertTrue(address.waitForExistence(timeout: 120))
         self.focus(address)
         self.school("/model/slow")
         self.school("/model/refuse")
         address.typeText("http://127.0.0.1:28765/other/\n")
         self.signInAtOtherSchool()
-        _ = self.see("找到课表")
+        self.seeStatus("找到课表")
         self.shot("a1-reading")
-        _ = self.see("本周额度已用完")
+        self.seeStatus("本周额度已用完")
         self.shot("a2-refused")
-        self.tap(self.app.buttons["重试"]) { self.element("核对一下").waitForExistence(timeout: 40) }
-        _ = self.see("核对一下")
+        let keepButton = self.app.buttons["存下来"]
+        self.tap(self.app.buttons["重试"]) { self.waitFor(keepButton, timeout: 40) }
+        XCTAssertTrue(self.waitFor(keepButton, timeout: 120), "没等到：核对一下")
         self.shot("a3-review")
-        self.tap(self.app.buttons["存下来"]) { self.element("时间和提醒").waitForExistence(timeout: 20) }
-        _ = self.see("时间和提醒")
+        let saveButton = self.app.buttons["保存"]
+        self.tap(keepButton) { self.waitFor(saveButton, timeout: 20) }
+        XCTAssertTrue(self.waitFor(saveButton, timeout: 120), "没等到：时间和提醒")
         self.allowReminders()
         self.shot("a4-setup")
-        self.tap(self.app.buttons["保存"]) { self.element("高等数学").waitForExistence(timeout: 20) }
+        self.tap(saveButton) { self.element("高等数学").waitForExistence(timeout: 20) }
         _ = self.see("教三-201")
         self.allowReminders()
         self.shot("a5-week")
@@ -224,10 +279,11 @@ final class TimetableFlowTests: XCTestCase {
         self.banner("课表有变动", "a6-changed")
         _ = self.see("点这里核对")
         self.shot("a7-changed-header")
-        self.tap(self.app.buttons["课表有变动，点这里核对"]) { self.element("核对一下").waitForExistence(timeout: 60) }
-        _ = self.see("实验楼105")
+        self.tap(self.app.buttons["课表有变动，点这里核对"]) { self.waitFor(keepButton, timeout: 60) }
+        XCTAssertTrue(self.waitFor(keepButton, timeout: 120), "没等到：核对一下")
+        self.seeReview("实验楼105")
         self.shot("a8-review-dark")
-        self.tap(self.app.buttons["存下来"]) { self.element("核对一下").waitForNonExistence(timeout: 20) }
+        self.tap(keepButton) { self.waitForGone(keepButton, timeout: 20) }
         let thisWeek = self.app.buttons.matching(NSPredicate(format: "label CONTAINS '本周'")).firstMatch
         self.tap(self.app.buttons["下一周"]) { thisWeek.waitForNonExistence(timeout: 20) }
         _ = self.see("实验楼105")

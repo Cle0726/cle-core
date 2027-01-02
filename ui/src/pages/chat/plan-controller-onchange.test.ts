@@ -1,6 +1,10 @@
 // K6 plan controller: the onChange hook the native plan card repaints from.
 import { describe, expect, it, vi } from "vitest";
-import { createPlanController, type PlanControllerOptions } from "./plan-controller.ts";
+import {
+  createPlanController,
+  PLAN_GRACE_MS,
+  type PlanControllerOptions,
+} from "./plan-controller.ts";
 
 const PLAN = { title: "工作计划", items: [{ id: "a", text: "读取订单", status: "pending" }] };
 
@@ -96,5 +100,47 @@ describe("plan controller onChange", () => {
     await controller.refresh();
 
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan controller run activity", () => {
+  const delta = { event: "chat", state: "delta", runId: "r1", sessionKey: "s1" };
+  const tool = { event: "agent", stream: "tool", runId: "r1", sessionKey: "s1" };
+
+  it("counts a run it only hears about, until it is stopped", () => {
+    const onRunStopped = vi.fn();
+    const { controller, onChange } = setup({ onRunStopped });
+    expect(controller.runActive()).toBe(false);
+    controller.handleGatewayEvent({ ...delta, sessionKey: "someone-else" });
+    expect(controller.runActive()).toBe(false);
+
+    controller.handleGatewayEvent(delta);
+    expect(controller.runActive()).toBe(true);
+    expect(onChange).toHaveBeenCalled();
+
+    controller.handleGatewayEvent({ ...delta, state: "aborted" });
+    expect(onRunStopped).toHaveBeenCalledTimes(1);
+    expect(controller.runActive()).toBe(false);
+
+    // A straggling tool event must not bring the stopped run back.
+    controller.handleGatewayEvent(tool);
+    expect(controller.runActive()).toBe(false);
+  });
+
+  it("waits a moment after a finished turn for the continuation", () => {
+    vi.useFakeTimers();
+    try {
+      const { controller, onChange } = setup();
+      controller.handleGatewayEvent(delta);
+      controller.handleGatewayEvent({ ...delta, state: "final" });
+      expect(controller.runActive()).toBe(true);
+      onChange.mockClear();
+      vi.advanceTimersByTime(PLAN_GRACE_MS + 100);
+      expect(controller.runActive()).toBe(false);
+      expect(onChange).toHaveBeenCalled();
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

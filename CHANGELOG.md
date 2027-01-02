@@ -2,6 +2,15 @@
 
 Docs: https://docs.openclaw.ai
 
+## 2027.1.18
+
+### Changes
+
+- **Chat & Streaming performance (#1854):** add style isolation, tool-list virtualization, decoupled frame updates, and cached layout/skin scoping while preserving all visual baselines and output speed.
+- **Work plan card (#1858):** polish live and stopped work-plan state presentation inside assistant turns.
+- **Mobile (Android + iOS) (#1859, #1857, #1855):** separate phone-first chat with brisk PC task dispatch and progress reporting, virtual mouse cursor and trackpad takeover controls, one-tap login with background model-powered timetable discovery and SSO portal matching, iOS edge-tuck and profile freedom fixes, and official iOS download page support.
+- **Release identity (#1856):** advance C.le. Core version, vendored AI lock entries, and CI/package identity to 2027.1.18.
+
 ## 2027.1.17
 
 ### Changes

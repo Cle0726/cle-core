@@ -768,8 +768,13 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
     place(p, btn);
     detail.focus();
   }
+  let hasChips = false;
   function paint() {
     if (disposed) {
+      return;
+    }
+    const metre = isMetre();
+    if (!metre && !hasChips && !anchor) {
       return;
     }
     const controls = doc.querySelector(CONTROL_SELECTOR);
@@ -777,14 +782,18 @@ export function installMetrePerm(target: Target = globalThis as unknown as Targe
       closeMenu();
     }
     const old = controls?.querySelector<HTMLElement>(":scope > .pk-perm-chips");
-    if (!controls || !isMetre()) {
-      doc.querySelectorAll(".pk-perm-chips[data-native-metre-perm]").forEach((n) => n.remove());
+    if (!controls || !metre) {
+      if (hasChips) {
+        hasChips = false;
+        doc.querySelectorAll(".pk-perm-chips[data-native-metre-perm]").forEach((n) => n.remove());
+      }
       closeMenu();
       return;
     }
     if (old && !old.hasAttribute("data-native-metre-perm")) {
       return;
     }
+    hasChips = true;
     const model = controls.querySelector<HTMLElement>(":scope > .chat-composer-model-control");
     const name =
       model

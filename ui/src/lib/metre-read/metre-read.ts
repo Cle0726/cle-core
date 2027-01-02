@@ -312,7 +312,11 @@ export function createMetreRead(deps: MetreReadDeps): MetreRead {
 
   function cleanup(): void {
     stop();
-    for (const button of deps.doc.querySelectorAll(".pk-mread")) {
+    const list =
+      typeof deps.doc.getElementsByClassName === "function"
+        ? Array.from(deps.doc.getElementsByClassName("pk-mread"))
+        : Array.from(deps.doc.querySelectorAll(".pk-mread"));
+    for (const button of list) {
       button.remove();
     }
   }

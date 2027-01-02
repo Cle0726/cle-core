@@ -208,6 +208,11 @@ export function attachToolResults(
       ...(typeof output.isError === "boolean" ? { isError: output.isError } : {}),
     });
   }
+  // Live snapshots already contain their result. Preserve identity unless
+  // this pass actually paired a separate history result with the call.
+  if (Array.isArray(message.content) && content.length === message.content.length) {
+    return entry;
+  }
   return { ...entry, message: { ...message, content } };
 }
 
@@ -314,9 +319,12 @@ export function pinkieRunIsActive(paneSessionKey?: string): boolean {
   if (sessionKey && activeRuns?.has(sessionKey)) {
     return activeRuns.get(sessionKey) === true;
   }
-  const panes = Array.from(globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || []).map(
-    (pane) => asLoose(asLoose(pane).state),
-  );
+  const doc = globalThis.document;
+  const panes = Array.from(
+    (typeof doc?.getElementsByTagName === "function"
+      ? doc.getElementsByTagName("openclaw-chat-pane")
+      : doc?.querySelectorAll?.("openclaw-chat-pane")) || [],
+  ).map((pane) => asLoose(asLoose(pane).state));
   const state =
     panes.find((item) => !sessionKey || item.sessionKey === sessionKey) ||
     (!paneSessionKey ? panes[0] : undefined);
@@ -338,7 +346,12 @@ export function pinkieRunIsActive(paneSessionKey?: string): boolean {
  * even though the turn that started it has answered. */
 export function pinkieChildRunIsActive(paneSessionKey: string): boolean {
   const wanted = normalizeProcessSessionKey(paneSessionKey);
-  const panes = Array.from(globalThis.document?.querySelectorAll?.("openclaw-chat-pane") || []);
+  const doc = globalThis.document;
+  const panes = Array.from(
+    (typeof doc?.getElementsByTagName === "function"
+      ? doc.getElementsByTagName("openclaw-chat-pane")
+      : doc?.querySelectorAll?.("openclaw-chat-pane")) || [],
+  );
   return panes.some((pane) => {
     const sessions = asLoose(asLoose(asLoose(pane).state).sessionsResult).sessions;
     return (

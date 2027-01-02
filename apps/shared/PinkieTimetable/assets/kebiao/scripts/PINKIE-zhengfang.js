@@ -2,9 +2,109 @@
 async function importTimetable() {
   const bridge = window.shiguangBridge;
   const ask = window.shiguangBridgePromise;
+  const isSSOPage = /(?:^|\.)(?:authserver|ids|cas|sso|pass|login|iam|oauth|unified)\./i.test(location.hostname)
+    || /\/(?:personalInfo|personCenter|authserver)(?:\/|$)/i.test(location.pathname);
   // The system may sit at the root, under /jwglxt, or behind a school's web VPN.
-  const inside = /^(.*?)\/(xtgl|kbcx|xsxk|cjcx|xsxxxggl|xkgl|design)\//.exec(location.pathname) || /^(.*\/jwglxt|)\/?$/.exec(location.pathname);
-  if (!inside) return bridge.showToast('请打开教务系统');
+  const inside = isSSOPage
+    ? null
+    : (/^(.*?)\/(xtgl|kbcx|xsxk|cjcx|xsxxxggl|xkgl|design)\//.exec(location.pathname) || /^(.*\/jwglxt|)\/?$/.exec(location.pathname));
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const bare = (text) => String(text || '').replace(/[\s★☆●○◇◆■□▲△*]/g, '');
+  const visible = (node) => node.getClientRects().length > 0 && node.ownerDocument.defaultView.getComputedStyle(node).visibility !== 'hidden';
+
+  function docs(from = document, found = []) {
+    found.push(from);
+    for (const frame of from.querySelectorAll('iframe, frame')) {
+      try {
+        if (frame.contentDocument && frame.contentDocument.body) docs(frame.contentDocument, found);
+      } catch (err) {
+        // Cross-origin frame.
+      }
+    }
+    return found;
+  }
+
+  function clickTarget(node) {
+    if (node.tagName === 'A' && node.getAttribute('target') === '_blank') node.removeAttribute('target');
+    node.click();
+  }
+
+  function findAcademicDoor() {
+    const tried = JSON.parse(sessionStorage.getItem('pinkieZfDoors') || '[]');
+    if (tried.length >= 6) return false;
+    const doors = [];
+    for (const page of docs()) {
+      for (const node of page.querySelectorAll('a, button, li, span, div, [role=menuitem], [role=tab], [role=link]')) {
+        const name = bare(node.textContent);
+        const href = String((node.getAttribute && node.getAttribute('href')) || '');
+        const onclick = String((node.getAttribute && node.getAttribute('onclick')) || '');
+        const urlHint = `${href} ${onclick}`;
+        if (name.length > 22) continue;
+        if (/退出|注销|修改密码|忘记密码|绑定|换绑|账号管理|个人资料|安全设置|班级课表|教室课表|教师课表|成绩/.test(name)) continue;
+        const isZfUrl = /(?:\/jwglxt|\/xtgl\/|zfjw|jwxt|jwgl|xskbcx)/i.test(urlHint);
+        const isAcademicName = /教务系统|教务管理|教学管理|综合教务|本科教务|研究生教务|教务平台|教务处|我的课表|学生课表|个人课表|课程表/.test(name);
+        const isPortalName = /信息门户|融合门户|网上办事大厅|办事大厅|服务大厅|一站式|智慧校园|应用中心|我的应用|全部应用|学生服务/.test(name);
+        if (!isZfUrl && !isAcademicName && !isPortalName) continue;
+        if (name && [...node.children].some((child) => bare(child.textContent) === name)) continue;
+        const key = `${location.pathname}|${name || href}`;
+        if (tried.includes(key)) continue;
+        const rank = (isZfUrl ? 0 : isAcademicName ? 2 : 4) + (visible(node) ? 0 : 1);
+        doors.push({ node, name: name || '教务系统', key, rank });
+      }
+    }
+    doors.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
+    if (!doors.length) return false;
+    sessionStorage.setItem('pinkieZfDoors', JSON.stringify([...tried, doors[0].key]));
+    bridge.showToast(`正在进入「${doors[0].name}」…`);
+    clickTarget(doors[0].node);
+    return true;
+  }
+
+  function findMenuToggle() {
+    const menus = JSON.parse(sessionStorage.getItem('pinkieZfMenus') || '[]');
+    if (menus.includes(location.href)) return null;
+    const candidates = [];
+    for (const node of document.querySelectorAll('button, a, [role=button], i, span, div')) {
+      if (!visible(node)) continue;
+      const box = node.getBoundingClientRect();
+      if (box.width < 16 || box.width > 72 || box.height < 16 || box.height > 72 || box.top < 0 || box.top > 160) continue;
+      const text = bare(node.textContent);
+      if (text.length > 4) continue;
+      const hint = [node.id, node.getAttribute('class'), node.getAttribute('aria-label'), node.getAttribute('title'), text].join(' ');
+      if (/close|关闭|back|返回|logout|退出|user|avatar|头像|search|搜索|lang|语言|help|帮助/i.test(hint)) continue;
+      const explicit = /^(?:☰|≡|菜单|导航|应用)$/.test(text)
+        || /菜单|导航|展开|侧栏/i.test(hint)
+        || /(?:^|[\s_-])(?:hamburger|menu[-_]?btn|menu[-_]?toggle|nav[-_]?toggle|navbar[-_]?toggle|sidebar[-_]?toggle|drawer[-_]?toggle|icon[-_]?menu|el-icon-s-unfold|icon-caidan|toggle-menu|s-unfold|menu-icon|nav-menu-btn)(?:$|[\s_-])/i.test(hint);
+      if (!explicit) continue;
+      if ([...node.children].some((child) => visible(child) && /(?:hamburger|menu|unfold|caidan)/i.test([child.id, child.getAttribute('class')].join(' ')))) continue;
+      candidates.push({ node, left: box.left });
+    }
+    candidates.sort((a, b) => a.left - b.left);
+    if (!candidates.length) return null;
+    sessionStorage.setItem('pinkieZfMenus', JSON.stringify([...menus, location.href]));
+    return candidates[0].node;
+  }
+
+  if (!inside) {
+    if (findAcademicDoor()) return;
+    const toggle = findMenuToggle();
+    if (toggle) {
+      toggle.click();
+      await wait(450);
+      if (findAcademicDoor()) return;
+    }
+    if (isSSOPage && bridge.needPortal) {
+      const portals = JSON.parse(sessionStorage.getItem('pinkieZfPortals') || '[]');
+      if (!portals.includes(location.origin)) {
+        sessionStorage.setItem('pinkieZfPortals', JSON.stringify([...portals, location.origin]));
+        bridge.showToast('已登录，正在查找教务系统…');
+        bridge.needPortal(location.href);
+        return;
+      }
+    }
+    return bridge.showToast('请打开教务系统');
+  }
   const base = inside[1];
 
   const link = /clickMenu\('(N\w+)'\s*,\s*'[^']*xskbcx_cxXskbcxIndex/.exec(document.documentElement.innerHTML);

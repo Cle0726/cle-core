@@ -970,6 +970,14 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   font-style: normal;
   color: var(--metre-text, #1f1e1d);
 }
+.pk-eng-chip--return .pk-eng-chip__name {
+  font: 500 12px/1 var(--metre-sans, system-ui, sans-serif);
+  font-style: normal;
+  color: var(--metre-muted, #73726c);
+}
+.pk-eng-chip--return:hover .pk-eng-chip__name {
+  color: var(--metre-text, #1f1e1d);
+}
 .pk-eng-chip--ctx {
   gap: 5px;
 }

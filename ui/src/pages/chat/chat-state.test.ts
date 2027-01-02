@@ -4,7 +4,12 @@ import {
   applyRemoteSlashCommandsResult,
   resetChatSlashCommandMetadataForTest,
 } from "./chat-commands.ts";
-import { refreshChatMetadata, resolveChatAvatarUrl, type ChatPageHost } from "./chat-state.ts";
+import {
+  handlePageGatewayEvent,
+  refreshChatMetadata,
+  resolveChatAvatarUrl,
+  type ChatPageHost,
+} from "./chat-state.ts";
 
 vi.mock("../../app/assistant-identity.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/assistant-identity.ts")>()),
@@ -13,6 +18,151 @@ vi.mock("../../app/assistant-identity.ts", async (importOriginal) => ({
 
 afterEach(() => {
   resetChatSlashCommandMetadataForTest();
+});
+
+describe("gateway tool output batching", () => {
+  it("merges mixed bubble paints but keeps all deltas and never paints a departed session", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "current",
+      chatRunId: "run",
+      chatStream: "A",
+      chatToolMessages: [{ role: "toolResult" }],
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    const frames: FrameRequestCallback[] = [];
+    const delta = (deltaText: string) =>
+      handlePageGatewayEvent(state, {
+        type: "event",
+        event: "chat",
+        payload: { sessionKey: "current", runId: "run", state: "delta", deltaText },
+      });
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    try {
+      for (const part of ["B", "C", "D"]) {
+        delta(part);
+      }
+      expect(state.chatStream).toBe("ABCD");
+      expect(requestUpdate).not.toHaveBeenCalled();
+      expect(frames).toHaveLength(1);
+      frames.shift()!(1);
+      expect(requestUpdate).toHaveBeenCalledOnce();
+      delta("E");
+      state.sessionKey = "next";
+      frames.shift()!(2);
+      expect(requestUpdate).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not repaint twice for the raw assistant notification and the actual chat delta", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "current",
+      chatRunId: "run",
+      chatStream: "A",
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    handlePageGatewayEvent(state, {
+      type: "event",
+      event: "agent",
+      payload: { sessionKey: "current", runId: "run", stream: "assistant", data: { text: "AB" } },
+    });
+    expect(requestUpdate).not.toHaveBeenCalled();
+    handlePageGatewayEvent(state, {
+      type: "event",
+      event: "chat",
+      payload: { sessionKey: "current", runId: "run", state: "delta", deltaText: "B" },
+    });
+    expect(state.chatStream).toBe("AB");
+    expect(requestUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("does not repaint the foreground for another session's deltas or repeated snapshots", () => {
+    const requestUpdate = vi.fn();
+    const state = {
+      sessionKey: "agent:main:current",
+      chatRunId: "run",
+      chatStream: "already visible",
+      requestUpdate,
+    } as unknown as ChatPageHost;
+    const delta = (sessionKey: string, runId: string, content: string) =>
+      handlePageGatewayEvent(state, {
+        type: "event",
+        event: "chat",
+        payload: { sessionKey, runId, state: "delta", message: { role: "assistant", content } },
+      });
+    delta("agent:main:background", "other", "a different conversation");
+    delta(state.sessionKey, "run", "already visible");
+    expect(state.chatStream).toBe("already visible");
+    expect(requestUpdate).not.toHaveBeenCalled();
+    delta(state.sessionKey, "run", "already visible and more");
+    expect(state.chatStream).toBe("already visible and more");
+    expect(requestUpdate).toHaveBeenCalledOnce();
+  });
+
+  it.each(["agent", "session.tool"])(
+    "publishes only flushed %s snapshots and never loses a final result",
+    (event) => {
+      vi.useFakeTimers();
+      try {
+        const requestUpdate = vi.fn();
+        const state = {
+          sessionKey: "agent:main:current",
+          chatRunId: "run",
+          chatStream: "before command",
+          chatStreamSegments: [],
+          toolStreamById: new Map(),
+          toolStreamOrder: [],
+          toolStreamSyncTimer: null,
+          chatToolMessages: [],
+          requestUpdate,
+        } as unknown as ChatPageHost;
+        const emit = (phase: string, text: string, sessionKey = state.sessionKey) =>
+          handlePageGatewayEvent(state, {
+            type: "event",
+            event,
+            payload: {
+              stream: "tool",
+              runId: "run",
+              sessionKey,
+              ts: 10,
+              seq: 1,
+              data: {
+                toolCallId: "one",
+                name: "exec",
+                phase,
+                ...(phase === "result" ? { result: text } : { partialResult: text }),
+              },
+            },
+          });
+        emit("start", "");
+        for (let i = 0; i < 50; i++) {
+          emit("update", "line " + i);
+        }
+        expect(requestUpdate).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(80);
+        expect(requestUpdate).toHaveBeenCalledTimes(1);
+        expect(state.chatStreamSegments).toMatchObject([
+          { text: "before command", toolCallId: "one" },
+        ]);
+        expect(state.chatToolMessages[0]?.content).toMatchObject([{}, { text: "line 49" }]);
+        emit("update", "line 49");
+        emit("update", "other tab", "agent:main:other");
+        vi.advanceTimersByTime(100);
+        expect(requestUpdate).toHaveBeenCalledTimes(1);
+        emit("update", "one more");
+        emit("result", "finished");
+        expect(state.chatToolMessages[0]?.content).toMatchObject([{}, { text: "finished" }]);
+        expect(requestUpdate).toHaveBeenCalledTimes(2);
+        vi.advanceTimersByTime(100);
+        expect(requestUpdate).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("resolveChatAvatarUrl", () => {

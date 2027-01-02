@@ -669,21 +669,42 @@ html:is(
    owned by the legacy run-status sheet. Preserve its direct palette after
    retirement instead of substituting a mode-specific --accent. */
 :where(
-    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(
+        :has(
+          > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+            [data-pinkie-parked]
+          )
+        )
+      )
+      ~ body
   )
   .sidebar-recent-session[data-pinkie-run="running"]
   .sidebar-recent-session__name::before {
   box-shadow: inset 0 0 0 1.6px #e94f91;
 }
 :where(
-    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(
+        :has(
+          > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+            [data-pinkie-parked]
+          )
+        )
+      )
+      ~ body
   )
   .sidebar-recent-session[data-pinkie-run="unread"]
   .sidebar-recent-session__name::before {
   background: #e94f91;
 }
 :where(
-    html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+    head:not(
+        :has(
+          > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+            [data-pinkie-parked]
+          )
+        )
+      )
+      ~ body
   )
   .sidebar-recent-session[data-pinkie-run="attention"]
   .sidebar-recent-session__name::before {
@@ -694,7 +715,17 @@ html:is(
     [data-pinkie-night],
     [data-theme-mode="dark"],
     :where(:not([data-theme-mode]))[data-theme="dark"]
-  ):where(:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked]))))
+  )
+  :where(
+    head:not(
+        :has(
+          > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+            [data-pinkie-parked]
+          )
+        )
+      )
+      ~ body
+  )
   .sidebar-recent-session[data-pinkie-run="running"]
   .sidebar-recent-session__name::before {
   box-shadow: inset 0 0 0 1.6px #f3a6c7;
@@ -703,14 +734,31 @@ html:is(
     [data-pinkie-night],
     [data-theme-mode="dark"],
     :where(:not([data-theme-mode]))[data-theme="dark"]
-  ):where(:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked]))))
+  )
+  :where(
+    head:not(
+        :has(
+          > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+            [data-pinkie-parked]
+          )
+        )
+      )
+      ~ body
+  )
   .sidebar-recent-session[data-pinkie-run="unread"]
   .sidebar-recent-session__name::before {
   background: #f3a6c7;
 }
 @media (prefers-reduced-motion: reduce) {
   :where(
-      html:not(:has(link[href*="laolao-run-status.css"]:not([disabled]):not([data-pinkie-parked])))
+      head:not(
+          :has(
+            > link[rel~="stylesheet"][href*="laolao-run-status.css"]:not([disabled]):not(
+              [data-pinkie-parked]
+            )
+          )
+        )
+        ~ body
     )
     .sidebar-recent-session[data-pinkie-run]
     .sidebar-recent-session__name::before {

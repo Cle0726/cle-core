@@ -1,11 +1,20 @@
 import SwiftUI
 
-/// Standalone phone conversation that works with zero computer paired or online.
+/// Primary phone conversation: instant local chat & history, plus live computer-task progress,
+/// Work Plan Card, and approval cards whenever a task is dispatched to the connected computer.
 struct DirectChatPane: View {
     @Bindable var direct: PinkieDirectChat
     let timetable: Timetable
     var member: PinkieMembership?
+    var cards: PinkieCards? = nil
+    var plan: PinkieWorkPlanStore? = nil
+    var computerConnected = false
+    var activeTask: DispatchedComputerTask? = nil
+    var computerStatus: String? = nil
     var onPlans: (GrowFrom) -> Void = { _ in }
+    var onOpenCard: (PinkieCard) -> Void = { _ in }
+    var onOpenScreen: () -> Void = {}
+    var onStopComputerTask: () -> Void = {}
     let onSchedule: () -> Void
     let onComputers: () -> Void
 
@@ -27,7 +36,16 @@ struct DirectChatPane: View {
 
     private static var end: String { "direct-end" }
     private var busy: Bool { self.direct.sending }
-    private var isEmpty: Bool { self.direct.messages.isEmpty && !self.busy && self.direct.streamingText?.isEmpty != false }
+    private var hasPendingCard: Bool {
+        guard let cards = self.cards, self.computerConnected else { return false }
+        return !cards.commands.isEmpty || !cards.waiting.isEmpty
+    }
+    private var isEmpty: Bool {
+        self.direct.messages.isEmpty
+            && !self.busy
+            && self.direct.streamingText?.isEmpty != false
+            && self.activeTask == nil
+    }
 
     private func dismissInput() {
         self.composing = false
@@ -81,10 +99,25 @@ struct DirectChatPane: View {
                         .arrives(still: self.still)
                         .onPage(.chat)
                 }
+                if self.computerConnected, let cards = self.cards {
+                    let more = cards.commands.count + cards.waiting.count - 1
+                    if more > 0 {
+                        Text("还有 \(more) 件等你")
+                            .font(.caption)
+                            .foregroundStyle(Glass.inkSoft)
+                            .arrives(still: self.still)
+                            .onPage(.chat)
+                    }
+                    if let command = cards.commands.first {
+                        CommandCard(cards: cards, command: command).id(command.id).arrives(still: self.still).onPage(.chat)
+                    } else if let card = cards.waiting.first {
+                        CardPreview(cards: cards, card: card) { self.onOpenCard(card) }.id(card.id).arrives(still: self.still).onPage(.chat)
+                    }
+                }
                 RibbonDock(
                     folded: self.$folded,
                     touch: self.touch,
-                    ongoing: self.busy,
+                    ongoing: self.busy || self.activeTask != nil || self.hasPendingCard,
                     keyboardUp: self.composing,
                     onSchedule: self.onSchedule) {
                     self.composer
@@ -99,16 +132,6 @@ struct DirectChatPane: View {
                 if !self.scrolling, abs(self.covering - next) >= 2 { self.covering = next }
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button { self.dismissInput() } label: {
-                    Label("收起键盘", systemImage: "keyboard.chevron.compact.down")
-                        .labelStyle(.titleAndIcon)
-                        .font(.subheadline.weight(.medium))
-                }
-            }
-        }
         .flightOverlay(self.flights)
         .onChange(of: self.direct.messages.count) {
             self.flights.claim(self.direct.messages.last { $0.role.lowercased() == "user" }?.id)
@@ -118,7 +141,7 @@ struct DirectChatPane: View {
     private var emptyStage: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Text("不用连电脑，现在就能直接和碧琪聊天")
+                Text(self.computerConnected ? "直接和碧琪聊，需要电脑时会自动派给电脑做" : "直接在这里和碧琪聊天，无需等待连接电脑")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Glass.ink)
                     .multilineTextAlignment(.center)
@@ -129,7 +152,7 @@ struct DirectChatPane: View {
                         self.chip("今天有什么课？") { self.send("今天和明天有什么课？") }
                     }
                     self.chip("理一下今天待办") { self.send("帮我理一下今天的待办计划吧") }
-                    self.chip("连接电脑", action: self.onComputers)
+                    self.chip(self.computerConnected ? "看电脑屏幕" : "连接电脑", action: self.computerConnected ? self.onOpenScreen : self.onComputers)
                 }
             }
             .padding(.horizontal, 24)
@@ -156,40 +179,101 @@ struct DirectChatPane: View {
         .buttonStyle(Jelly())
     }
 
-    private var thread: some View {
-        ScrollViewReader { page in
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(self.direct.messages) { message in
-                        self.row(message)
-                    }
-                    if let live = self.direct.streamingText, !live.isEmpty {
-                        Said(text: live, done: false)
-                    } else if self.direct.sending {
-                        ReplyPaper {
-                            HStack(spacing: 8) {
-                                Circle().fill(Glass.good).frame(width: 7, height: 7)
-                                Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
-                            }
-                        }
-                        .bubbleRow(mine: false)
+    private var activeDirectPlan: PinkieWorkPlan? {
+        guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
+        if self.activeTask != nil || self.direct.messages.last?.fromComputer == true { return p }
+        return nil
+    }
+
+    private func directPlanSlot(messages: [DirectChatMessage], activePlan: PinkieWorkPlan?) -> Int? {
+        guard activePlan != nil else { return nil }
+        let hasLiveTail = self.activeTask != nil || self.direct.sending || self.direct.streamingText?.isEmpty == false
+        if hasLiveTail { return messages.count }
+        if messages.last?.fromComputer == true { return messages.count - 1 }
+        return messages.count
+    }
+
+    @ViewBuilder
+    private var directThreadRows: some View {
+        let messages = self.direct.messages
+        let activePlan = self.activeDirectPlan
+        let planSlot = self.directPlanSlot(messages: messages, activePlan: activePlan)
+        LazyVStack(spacing: 10) {
+            ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                if planSlot == index, let activePlan {
+                    MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+                }
+                self.row(message)
+            }
+            if planSlot == messages.count, let activePlan {
+                MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+            }
+            if let live = self.direct.streamingText, !live.isEmpty {
+                Said(text: live, done: false)
+            } else if self.direct.sending {
+                ReplyPaper {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.mini).tint(Glass.accent)
+                        Text("正在落笔构思…").foregroundStyle(Glass.inkSoft)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                Color.clear.frame(height: 1).id(Self.end)
+                .bubbleRow(mine: false)
             }
-            .defaultScrollAnchor(.bottom)
-            .fadeEdges(clear: self.underBar > 0 ? 4 : 0, covering: self.covering)
-            .contentMargins(.top, self.underBar, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollBounceBehavior(.always)
-            .simultaneousGesture(TapGesture().onEnded {
-                if self.composing { self.dismissInput() }
-            })
+            if let task = self.activeTask {
+                self.computerTaskCard(task)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 22)
+        Color.clear.frame(height: 1).id(Self.end)
+    }
+
+    private var directScrollCanvas: some View {
+        ScrollView {
+            self.directThreadRows
+        }
+        .defaultScrollAnchor(.bottom)
+        .fadeEdges(clear: self.underBar > 0 ? max(0, self.underBar - 4) : 0, covering: self.covering)
+        .contentMargins(.top, self.underBar, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always)
+        .simultaneousGesture(TapGesture().onEnded {
+            if self.composing { self.dismissInput() }
+        })
+    }
+
+    private func directScrollFollow(_ page: ScrollViewProxy) -> some View {
+        self.directScrollCanvas
+            .onChange(of: self.composing) { _, up in
+                guard up, !self.reading else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    if !self.reading { page.scrollTo(Self.end, anchor: .bottom) }
+                }
+            }
+            .onChange(of: self.covering) {
+                if !self.reading && !self.scrolling {
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
             .onChange(of: self.direct.messages.count) {
                 if !self.reading && !self.scrolling {
                     self.lastStreamScroll = Date()
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: self.activeTask?.id) {
+                if !self.reading && !self.scrolling {
+                    page.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+    }
+
+    private func directScrollTrack(_ page: ScrollViewProxy) -> some View {
+        self.directScrollFollow(page)
+            .onChange(of: self.plan?.plan) {
+                if !self.reading && !self.scrolling {
                     page.scrollTo(Self.end, anchor: .bottom)
                 }
             }
@@ -219,7 +303,63 @@ struct DirectChatPane: View {
                     if self.folded != nextFolded { self.folded = nextFolded }
                 }
             }
+    }
+
+    private var thread: some View {
+        ScrollViewReader { page in
+            self.directScrollTrack(page)
         }
+    }
+
+    private func computerTaskCard(_ task: DispatchedComputerTask) -> some View {
+        ReplyPaper {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini).tint(Glass.accent)
+                    Text("电脑正在执行：\(task.title)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Glass.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    TimelineView(.periodic(from: task.startedAt, by: 1)) { tick in
+                        let seconds = max(0, Int(tick.date.timeIntervalSince(task.startedAt)))
+                        if seconds >= 2 {
+                            Text(seconds < 60 ? "\(seconds)秒" : "\(seconds / 60)分\(seconds % 60)秒")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Glass.inkSoft)
+                        }
+                    }
+                }
+                if let status = self.computerStatus, !status.isEmpty {
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundStyle(Glass.inkSoft)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 8) {
+                    Button(action: self.onOpenScreen) {
+                        Text("看电脑")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Glass.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Glass.accent.opacity(0.12), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    Button(action: self.onStopComputerTask) {
+                        Text("停止")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Glass.inkSoft)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Glass.fill, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .bubbleRow(mine: false)
     }
 
     @ViewBuilder
@@ -253,6 +393,18 @@ struct DirectChatPane: View {
                 .onChange(of: self.direct.draft) {
                     if self.attachNote != nil { self.attachNote = nil }
                 }
+            if self.composing {
+                Button { self.dismissInput() } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Glass.inkSoft)
+                        .frame(width: 36, height: 46)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(Jelly(down: 0.88))
+                .accessibilityLabel("收起键盘")
+                .transition(.opacity)
+            }
             SendButton(stopping: stopping, ready: !self.busy && !trimmed.isEmpty) {
                 if stopping {
                     self.direct.stop()

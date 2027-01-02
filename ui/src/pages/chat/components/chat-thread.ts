@@ -10,6 +10,7 @@ import {
   handleMarkdownCodeBlockCopy,
   markdownFileLinkFromEvent,
 } from "../../../components/markdown.ts";
+import { i18n } from "../../../i18n/index.ts";
 import "../../../components/tooltip.ts";
 import { CHAT_HISTORY_RENDER_LIMIT } from "../../../lib/chat/chat-types.ts";
 import type {
@@ -31,6 +32,7 @@ import {
 } from "../chat-thread.ts";
 import {
   pinkieEarlierHistory,
+  pinkieHistoryPane,
   pinkieLegacyHistoryView,
   pinkieTimelineViewVersion,
 } from "../chat-timeline-view.ts";
@@ -65,6 +67,7 @@ import type { SideBySidePanelHandlers, SideBySidePanelView } from "./side-by-sid
 const pinnedMessagesMap = new Map<string, PinnedMessages>();
 const deletedMessagesMap = new Map<string, DeletedMessages>();
 const INITIAL_CHAT_HISTORY_RENDER_WINDOW = 30;
+const MODE_RETURN_REPLY_CHARS = 4000;
 const CHAT_HISTORY_RENDER_WINDOW_BATCH = 30;
 const CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX = 48;
 
@@ -84,6 +87,7 @@ type ChatThreadState = {
   historyRenderLimit: number;
   historyRenderLastScrollTop: number | null;
   historyRenderExpansionFrame: number | null;
+  coveredStreamFrame: number | null;
   historyRenderAnchorAdjustment: {
     scrollHeight: number;
     scrollTop: number;
@@ -166,6 +170,7 @@ function createChatThreadState(): ChatThreadState {
     historyRenderLimit: 0,
     historyRenderLastScrollTop: null,
     historyRenderExpansionFrame: null,
+    coveredStreamFrame: null,
     historyRenderAnchorAdjustment: null,
     historyRenderAnchorFrame: null,
   };
@@ -209,6 +214,9 @@ export function resetChatThreadPresentationState(paneId?: string) {
     ? ([threadStates.get(paneId)].filter(Boolean) as ChatThreadState[])
     : [...threadStates.values()];
   for (const state of states) {
+    if (state.coveredStreamFrame != null) {
+      cancelAnimationFrame(state.coveredStreamFrame);
+    }
     if (state.historyRenderExpansionFrame != null) {
       cancelAnimationFrame(state.historyRenderExpansionFrame);
     }
@@ -235,13 +243,52 @@ function shouldRenderFullChatHistoryWindow(state: ChatThreadState, messageCount:
   );
 }
 
-function resolveChatHistoryRenderWindow(
-  props: Pick<ChatThreadProps, "paneId" | "sessionKey" | "messages">,
-) {
+// A single long reply can fill many screens. During a covered mode return,
+// avoid laying out older turns twice (under the outgoing and incoming themes).
+// Only narrow the initial, bottom-following window, never a reader's anchor.
+function initialHistoryWindow(props: ChatThreadProps): number {
+  const root = globalThis.document?.documentElement;
+  if (
+    root?.dataset.pinkiePlatform !== "windows" ||
+    root.dataset.laolaoModePending !== "chat" ||
+    props.sideBySidePanel ||
+    pinkieLegacyHistoryView(props).browsing
+  ) {
+    return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+  }
+  const pane = pinkieHistoryPane(props);
+  if (!pane?.state || pane.state.chatFollowLocked) {
+    return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+  }
+  // The cached tail may still end with the prompt: the live reply and its
+  // tools are replayed separately, after the route change. Start with a few
+  // turns of context and let the normal underfill/scroll logic fetch more.
+  const tail = props.messages.at(-1) as { role?: string } | undefined;
+  const unfinished = props.isPaneBusy || props.stream != null || tail?.role === "user";
+  let chars = 0;
+  for (let n = 1; n < INITIAL_CHAT_HISTORY_RENDER_WINDOW; n++) {
+    const row = props.messages.at(-n) as { role?: string } | undefined;
+    if (row?.role === "assistant") {
+      chars += extractTextCached(row)?.length ?? 0;
+    } else if (
+      row?.role === "user" &&
+      (chars >= MODE_RETURN_REPLY_CHARS || (unfinished && n >= 5))
+    ) {
+      return n;
+    }
+  }
+  return INITIAL_CHAT_HISTORY_RENDER_WINDOW;
+}
+
+function resolveChatHistoryRenderWindow(props: ChatThreadProps) {
   const state = getChatThreadState(props.paneId);
   const messages = Array.isArray(props.messages) ? props.messages : [];
   const cap = resolveChatHistoryRenderCap(messages.length);
   const sessionChanged = state.historyRenderSessionKey !== props.sessionKey;
+  if (sessionChanged && state.coveredStreamFrame !== null) {
+    cancelAnimationFrame(state.coveredStreamFrame);
+    state.coveredStreamFrame = null;
+  }
   const refChanged = state.historyRenderMessagesRef !== messages;
   const previousCount = state.historyRenderMessageCount;
   if (sessionChanged || (refChanged && previousCount === 0)) {
@@ -266,19 +313,19 @@ function resolveChatHistoryRenderWindow(
   }
 
   if (sessionChanged || (refChanged && previousCount === 0)) {
-    state.historyRenderLimit = Math.min(INITIAL_CHAT_HISTORY_RENDER_WINDOW, cap);
+    const initial = state.searchOpen
+      ? INITIAL_CHAT_HISTORY_RENDER_WINDOW
+      : initialHistoryWindow(props);
+    state.historyRenderLimit = Math.min(initial, cap);
   } else if (refChanged) {
     const grewBy = messages.length - previousCount;
     if (state.historyRenderLimit >= previousCount) {
       state.historyRenderLimit = cap;
     } else if (grewBy > 0 && grewBy <= CHAT_HISTORY_RENDER_WINDOW_BATCH) {
       state.historyRenderLimit = Math.min(cap, state.historyRenderLimit + grewBy);
-    } else {
-      state.historyRenderLimit = Math.min(
-        Math.max(state.historyRenderLimit, INITIAL_CHAT_HISTORY_RENDER_WINDOW),
-        cap,
-      );
     }
+    // A history backfill replacing the cached tail must not widen the window.
+    // Scroll-up and underfill expand it through the existing paths below.
   }
 
   state.historyRenderSessionKey = props.sessionKey;
@@ -297,22 +344,23 @@ function maybeExpandChatHistoryRenderWindow(
   if (!(target instanceof HTMLElement)) {
     return;
   }
+  const cap = resolveChatHistoryRenderCap(state.historyRenderMessageCount);
+  if (state.historyRenderLimit >= cap || target.dataset.pinkieProgrammaticScroll === "1") {
+    return;
+  }
   const scrollTop = Math.max(0, target.scrollTop);
   const previousScrollTop = state.historyRenderLastScrollTop;
   state.historyRenderLastScrollTop = scrollTop;
+  if (scrollTop > CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX) {
+    return;
+  }
   const distanceFromBottom = Math.max(0, target.scrollHeight - scrollTop - target.clientHeight);
-  const isTop = scrollTop <= CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX;
   const isBottomAutoScroll =
     scrollTop > 0 && distanceFromBottom <= CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX;
   const isTopScrollUp =
-    isTop &&
-    (scrollTop === 0 ||
-      (!isBottomAutoScroll && (previousScrollTop == null || scrollTop < previousScrollTop)));
+    scrollTop === 0 ||
+    (!isBottomAutoScroll && (previousScrollTop == null || scrollTop < previousScrollTop));
   if (!isTopScrollUp) {
-    return;
-  }
-  const cap = resolveChatHistoryRenderCap(state.historyRenderMessageCount);
-  if (state.historyRenderLimit >= cap) {
     return;
   }
   state.historyRenderAnchorAdjustment = {
@@ -708,13 +756,88 @@ export function findNativeComparisonAnchorGroup(
   return matches.length === 1 ? matches[0].key : undefined;
 }
 
+// The router installs a returning conversation before the new theme. Do not
+// lay out thousands of live Markdown nodes under both themes. Only the DOM
+// waits; the gateway, process card and stream keep updating as usual.
+function deferCoveredStream(state: ChatThreadState, props: ChatThreadProps): boolean {
+  const root = globalThis.document?.documentElement;
+  const update = props.onRequestUpdate;
+  if (
+    !update ||
+    !props.stream ||
+    props.stream.length < MODE_RETURN_REPLY_CHARS ||
+    root?.dataset.pinkiePlatform !== "windows" ||
+    (root.dataset.laolaoModePending !== "chat" && state.coveredStreamFrame === null) ||
+    !props.messages.length ||
+    state.searchOpen ||
+    props.sideBySidePanel ||
+    pinkieLegacyHistoryView(props).browsing ||
+    pinkieHistoryPane(props)?.state?.chatFollowLocked !== false
+  ) {
+    return false;
+  }
+  const cover = root.querySelector(
+    ".laolao-mode-transition--fx.laolao-mode-transition--chat[data-navigation]:not(.is-leaving)",
+  );
+  if (!cover) {
+    return false;
+  }
+  if (state.coveredStreamFrame === null) {
+    const key = props.sessionKey;
+    let themeReady = false;
+    const next = () => {
+      state.coveredStreamFrame = null;
+      if (state.historyRenderSessionKey !== key) {
+        return;
+      }
+      if (!themeReady && cover.isConnected && !cover.classList.contains("is-leaving")) {
+        // Give the theme its own frame before mounting the accumulated reply.
+        themeReady = root.dataset.laolaoModePending !== "chat";
+        state.coveredStreamFrame = requestAnimationFrame(next);
+      } else {
+        update();
+      }
+    };
+    state.coveredStreamFrame = requestAnimationFrame(next);
+  }
+  return true;
+}
+
+// Lit owns the cache per keyed DOM part. Stream-run text is rendered
+// separately; neither a new delta nor a ticking process invalidates history.
+function messageRowInputs(
+  group: TimelineItem,
+  context: unknown[],
+  latest: string,
+  preceding: Map<unknown, string>,
+) {
+  const entries = group.messages ?? [];
+  const inputs = [
+    ...context,
+    group.key,
+    group.role,
+    group.senderLabel,
+    group.timestamp,
+    group.isTimelineStep,
+    group.isStreaming,
+    group.turnSucceeded,
+    group.key === latest,
+    preceding.get(entries[0]?.message),
+  ];
+  for (const entry of entries) {
+    inputs.push(entry.key, entry.duplicateCount, group.narrationText ?? entry.message);
+  }
+  return inputs;
+}
+
 export function renderChatThread(input: ChatThreadProps) {
   // Native boxed reasoning stays off (the process card streams thinking), and
   // new tool bodies start folded; later manual clicks still toggle them.
   const props: ChatThreadProps = { ...input, showThinking: false, autoExpandToolCalls: false };
   const state = getChatThreadState(props.paneId);
   const requestUpdate = props.onRequestUpdate ?? (() => {});
-  const displayStream = props.stream ?? null;
+  const historyRenderLimit = resolveChatHistoryRenderWindow(props);
+  const displayStream = deferCoveredStream(state, props) ? "" : (props.stream ?? null);
   const activeSession = props.sessions?.sessions?.find((row) => row.key === props.sessionKey);
   const reasoningLevel = activeSession?.reasoningLevel ?? "off";
   const showReasoning = props.showThinking && reasoningLevel !== "off";
@@ -722,7 +845,6 @@ export function renderChatThread(input: ChatThreadProps) {
     name: props.assistantName,
     avatar: resolveAssistantDisplayAvatar(props),
   };
-  const historyRenderLimit = resolveChatHistoryRenderWindow(props);
   const deleted = getDeletedMessages(props.sessionKey);
   const chatItems = buildCachedChatItems({
     paneId: props.paneId,
@@ -784,6 +906,38 @@ export function renderChatThread(input: ChatThreadProps) {
     activeSession?.contextTokens ?? props.sessions?.defaults?.contextTokens ?? null;
   // K6-7c: derive the deep-think tier badge straight from the live session row.
   const threadDeepThinkTier = sessionDeepThinkTier(activeSession);
+  // The process shell and its clock change independently from its rows.
+  // Use the same presentation inputs for both the outer and row guards.
+  const rowContext = [
+    i18n.getLocale(),
+    props.onOpenSidebar,
+    props.onRequestUpdate,
+    stableBooleanMapSignature(expandedToolCards),
+    getAssistantAttachmentAvailabilityRenderVersion(),
+    props.sessionKey,
+    props.isPaneBusy,
+    props.messageActionsVersion,
+    ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
+    props.checkpointVersion,
+    props.messageActionModels,
+    editingMessageSignature(props.sessionKey),
+    props.fullMessageAgentId,
+    showReasoning,
+    props.showToolCalls,
+    Boolean(props.autoExpandToolCalls),
+    props.assistantName,
+    assistantIdentity.avatar,
+    props.userName,
+    props.userAvatar,
+    props.basePath,
+    (props.localMediaPreviewRoots ?? []).join("\u0000"),
+    props.assistantAttachmentAuthToken,
+    props.canvasPluginSurfaceUrl,
+    props.embedSandboxMode ?? "scripts",
+    props.allowExternalEmbedUrls ?? false,
+    threadContextWindow,
+    threadDeepThinkTier,
+  ];
   const handleChatThreadScroll = (event: Event) => {
     maybeExpandChatHistoryRenderWindow(state, event, requestUpdate);
     props.onChatScroll?.(event);
@@ -799,10 +953,15 @@ export function renderChatThread(input: ChatThreadProps) {
         // On Windows a ref runs on every delta. Read geometry once the stream
         // settles; appending text cannot require more history to fill the view.
         if (
-          displayStream &&
+          (props.stream || (props.toolMessages.length && props.streamSegments.length)) &&
           (threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows" ||
             threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "macos")
         ) {
+          // A cached prompt can schedule this just before its live text returns.
+          if (state.historyRenderExpansionFrame !== null) {
+            cancelAnimationFrame(state.historyRenderExpansionFrame);
+            state.historyRenderExpansionFrame = null;
+          }
           return;
         }
         scheduleChatHistoryRenderWindowFill(
@@ -832,33 +991,9 @@ export function renderChatThread(input: ChatThreadProps) {
           [
             chatItems,
             deletedChatItemsSignature(deleted, chatItems),
-            stableBooleanMapSignature(expandedToolCards),
-            getAssistantAttachmentAvailabilityRenderVersion(),
-            props.sessionKey,
-            props.isPaneBusy,
-            props.messageActionsVersion,
-            ...(props.messageActions ? messageActionsSideBySideRenderKey() : []),
+            ...rowContext,
             props.processCardRenderVersion,
             pinkieTimelineViewVersion(),
-            props.checkpointVersion,
-            props.messageActionModels,
-            editingMessageSignature(props.sessionKey),
-            props.fullMessageAgentId,
-            showReasoning,
-            props.showToolCalls,
-            Boolean(props.autoExpandToolCalls),
-            props.assistantName,
-            assistantIdentity.avatar,
-            props.userName,
-            props.userAvatar,
-            props.basePath,
-            (props.localMediaPreviewRoots ?? []).join("\u0000"),
-            props.assistantAttachmentAuthToken,
-            props.canvasPluginSurfaceUrl,
-            props.embedSandboxMode ?? "scripts",
-            props.allowExternalEmbedUrls ?? false,
-            threadContextWindow,
-            threadDeepThinkTier,
             anchorKey,
             anchorKey ? panel : null,
             anchorKey ? props.sideBySidePanelHandlers : null,
@@ -866,6 +1001,7 @@ export function renderChatThread(input: ChatThreadProps) {
           () =>
             repeat(
               coalesceStreamRuns(chatItems),
+              // Prepending earlier turns must not remount the long reply at the tail.
               timelineDomKey(props.sessionKey),
               (item) => {
                 if (item.kind === "divider") {
@@ -903,12 +1039,35 @@ export function renderChatThread(input: ChatThreadProps) {
                   `;
                 }
                 if (item.kind === "stream-run") {
-                  return renderStreamGroup(item.parts, {
-                    onOpenSidebar: props.onOpenSidebar,
-                    assistant: assistantIdentity,
-                    basePath: props.basePath,
-                    authToken: props.assistantAttachmentAuthToken ?? null,
-                  });
+                  const renderReply = () =>
+                    renderStreamGroup(item.parts, {
+                      onOpenSidebar: props.onOpenSidebar,
+                      assistant: assistantIdentity,
+                      basePath: props.basePath,
+                      authToken: props.assistantAttachmentAuthToken ?? null,
+                    });
+                  // A tool-only update must not reparse the live answer.
+                  // As in renderStreamingText, allow async math to finish.
+                  const inputs: unknown[] = [
+                    props.sessionKey,
+                    i18n.getLocale(),
+                    props.onOpenSidebar,
+                    assistantIdentity.name,
+                    assistantIdentity.avatar,
+                    props.basePath,
+                    props.assistantAttachmentAuthToken,
+                    getAssistantAttachmentAvailabilityRenderVersion(),
+                  ];
+                  for (const part of item.parts) {
+                    inputs.push(part.kind, part.key);
+                    if (part.kind === "stream") {
+                      if (/\$|\\[([]/.test(part.text)) {
+                        return renderReply();
+                      }
+                      inputs.push(part.text, part.startedAt, part.isStreaming);
+                    }
+                  }
+                  return guard(inputs, renderReply);
                 }
                 if (item.kind === "group") {
                   if (deleted.has(item.key)) {
@@ -918,54 +1077,62 @@ export function renderChatThread(input: ChatThreadProps) {
                     item as unknown as TimelineItem,
                     props.sessionKey,
                     (group) =>
-                      renderTimelineMessageGroup(group as unknown as MessageGroup, {
-                        onOpenSidebar: props.onOpenSidebar,
-                        sessionKey: props.sessionKey,
-                        agentId: props.fullMessageAgentId,
-                        showReasoning,
-                        showToolCalls: props.showToolCalls,
-                        autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
-                        latestToolActivityKey,
-                        isToolMessageExpanded: (messageId: string) =>
-                          expandedToolCards.get(messageId),
-                        onToggleToolMessageExpanded: (messageId: string, expanded?: boolean) => {
-                          expandedToolCards.set(
-                            messageId,
-                            !(expanded ?? expandedToolCards.get(messageId) ?? false),
-                          );
-                          requestUpdate();
-                        },
-                        isToolExpanded: (toolCardId: string) =>
-                          expandedToolCards.get(toolCardId) ?? false,
-                        onToggleToolExpanded: toggleToolCardExpanded,
-                        onRequestUpdate: requestUpdate,
-                        onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
-                        assistantName: props.assistantName,
-                        assistantAvatar: assistantIdentity.avatar,
-                        userName: props.userName ?? null,
-                        userAvatar: props.userAvatar ?? null,
-                        basePath: props.basePath,
-                        localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
-                        assistantAttachmentAuthToken: props.assistantAttachmentAuthToken ?? null,
-                        canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
-                        embedSandboxMode: props.embedSandboxMode ?? "scripts",
-                        allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
-                        contextWindow: threadContextWindow,
-                        deepThinkTier: threadDeepThinkTier,
-                        onDelete: () => {
-                          deleted.delete(item.key);
-                          requestUpdate();
-                        },
-                        isPaneBusy: props.isPaneBusy,
-                        onEditMessage: props.onEditMessage,
-                        messageActions: props.messageActions,
-                        messageActionModels: props.messageActionModels,
-                        checkpoint: props.checkpoint,
-                        precedingUserEntryId:
-                          precedingUsers.get(
-                            (group as unknown as MessageGroup).messages[0]?.message,
-                          ) ?? "",
-                      }),
+                      guard(
+                        messageRowInputs(group, rowContext, latestToolActivityKey, precedingUsers),
+                        () =>
+                          renderTimelineMessageGroup(group as unknown as MessageGroup, {
+                            onOpenSidebar: props.onOpenSidebar,
+                            sessionKey: props.sessionKey,
+                            agentId: props.fullMessageAgentId,
+                            showReasoning,
+                            showToolCalls: props.showToolCalls,
+                            autoExpandToolCalls: Boolean(props.autoExpandToolCalls),
+                            latestToolActivityKey,
+                            isToolMessageExpanded: (messageId: string) =>
+                              expandedToolCards.get(messageId),
+                            onToggleToolMessageExpanded: (
+                              messageId: string,
+                              expanded?: boolean,
+                            ) => {
+                              expandedToolCards.set(
+                                messageId,
+                                !(expanded ?? expandedToolCards.get(messageId) ?? false),
+                              );
+                              requestUpdate();
+                            },
+                            isToolExpanded: (toolCardId: string) =>
+                              expandedToolCards.get(toolCardId) ?? false,
+                            onToggleToolExpanded: toggleToolCardExpanded,
+                            onRequestUpdate: requestUpdate,
+                            onAssistantAttachmentLoaded: props.onAssistantAttachmentLoaded,
+                            assistantName: props.assistantName,
+                            assistantAvatar: assistantIdentity.avatar,
+                            userName: props.userName ?? null,
+                            userAvatar: props.userAvatar ?? null,
+                            basePath: props.basePath,
+                            localMediaPreviewRoots: props.localMediaPreviewRoots ?? [],
+                            assistantAttachmentAuthToken:
+                              props.assistantAttachmentAuthToken ?? null,
+                            canvasPluginSurfaceUrl: props.canvasPluginSurfaceUrl,
+                            embedSandboxMode: props.embedSandboxMode ?? "scripts",
+                            allowExternalEmbedUrls: props.allowExternalEmbedUrls ?? false,
+                            contextWindow: threadContextWindow,
+                            deepThinkTier: threadDeepThinkTier,
+                            onDelete: () => {
+                              deleted.delete(item.key);
+                              requestUpdate();
+                            },
+                            isPaneBusy: props.isPaneBusy,
+                            onEditMessage: props.onEditMessage,
+                            messageActions: props.messageActions,
+                            messageActionModels: props.messageActionModels,
+                            checkpoint: props.checkpoint,
+                            precedingUserEntryId:
+                              precedingUsers.get(
+                                (group as unknown as MessageGroup).messages[0]?.message,
+                              ) ?? "",
+                          }),
+                      ),
                     props.getProcessSnapshot,
                   );
                   // Keep the row's Lit part stable as an anchor appears or disappears.

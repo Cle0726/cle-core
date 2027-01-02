@@ -146,6 +146,34 @@ describe("installFirstPerson", () => {
     expect(app.querySelector("#a")?.textContent).toBe("碧琪觉得可以");
   });
 
+  it("only resolves candidate text on mode refresh and still restores every Metre round trip", () => {
+    const app = mount(
+      '<div class="chat-group user">我要看</div><div class="chat-group assistant">' +
+        "<p>旧段落</p>".repeat(160) +
+        "<p>我先读。<code>我</code></p></div>",
+    );
+    const { target, listeners } = makeTarget();
+    boot = installFirstPerson(target);
+    const mode = (value: string) => {
+      document.documentElement.setAttribute("data-laolao-mode", value);
+      listeners.get("laolao:modechange")!.forEach((fn) => fn());
+    };
+    const last = app.querySelector("p:last-child")!;
+    const stable = vi.spyOn(app.querySelector("p")!, "closest");
+    try {
+      for (const next of ["project", "thinking", "chat"]) {
+        mode("metre");
+        expect(last.textContent).toBe("我先读。我");
+        mode(next);
+        expect(last.textContent).toBe("碧琪先读。我");
+      }
+      expect(app.querySelector(".user")!.textContent).toBe("我要看");
+      expect(stable).not.toHaveBeenCalled();
+    } finally {
+      stable.mockRestore();
+    }
+  });
+
   it("polls until openclaw-app exists, then watches once and stops polling", () => {
     const { target, observers } = makeTarget();
     boot = installFirstPerson(target as never);
@@ -206,6 +234,74 @@ describe("first-person reads a whole message block", () => {
       "改好了我想辞职碧琪写得直接了点",
       "碧琪先备份碧琪再升级",
     ]);
+  });
+
+  it("does not recheck stable paragraphs when the streamed tail changes", () => {
+    const app = mount(speech("<p>已完成的一段。</p>".repeat(100) + "<p>继续</p>"));
+    const tail = app.querySelector("p:last-child")!.firstChild as Text;
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target);
+    const push = (value: string) => {
+      tail.data = value;
+      observers[0]!.callback(
+        [{ type: "characterData", target: tail }] as unknown as MutationRecord[],
+        {} as MutationObserver,
+      );
+    };
+    const stable = app.querySelector("p")!;
+    const read = vi.spyOn(stable, "childNodes", "get");
+    const closest = vi.spyOn(stable, "closest");
+    try {
+      push("继续写");
+      push("继续写下去");
+      expect(read).not.toHaveBeenCalled();
+      push("我来收尾");
+      expect(tail.data).toBe("碧琪来收尾");
+      expect(closest).not.toHaveBeenCalled();
+    } finally {
+      closest.mockRestore();
+      read.mockRestore();
+    }
+  });
+
+  it("rechecks a rewritten prefix when the next text completes 我们", () => {
+    const app = mount(speech("<p><b>我</b><span>在</span>这里</p>"));
+    const tail = app.querySelector("span")!.firstChild as Text;
+    const { target, observers } = makeTarget();
+    boot = installFirstPerson(target);
+    expect(app.textContent).toBe("碧琪在这里");
+    tail.data = "们在";
+    observers[0]!.callback(
+      [{ type: "characterData", target: tail }] as unknown as MutationRecord[],
+      {} as MutationObserver,
+    );
+    expect(app.textContent).toBe("我们在这里");
+  });
+
+  it("indexes long sibling lists once and forgets the HR boundaries on the next update", () => {
+    const app = mount(
+      speech("<p>我先说</p><hr>" + "<p>我写信</p>".repeat(36) + "<hr><p>我回来</p>"),
+    );
+    const block = app.querySelector(".chat-text")!;
+    const { target, observers } = makeTarget();
+    const query = vi.spyOn(block, "querySelectorAll");
+    try {
+      boot = installFirstPerson(target);
+      expect(query.mock.calls.filter(([s]) => s === ":scope > hr")).toHaveLength(1);
+    } finally {
+      query.mockRestore();
+    }
+    expect(block.querySelector("p")!.textContent).toBe("碧琪先说");
+    expect(block.querySelector("hr + p")!.textContent).toBe("我写信");
+    expect(block.lastElementChild!.textContent).toBe("碧琪回来");
+    block.querySelector("hr")!.remove();
+    const text = block.lastElementChild!.firstChild as Text;
+    text.data = "我已经回来";
+    observers[0]!.callback(
+      [{ type: "characterData", target: text }] as unknown as MutationRecord[],
+      {} as MutationObserver,
+    );
+    expect(block.querySelectorAll("p")[1]!.textContent).toBe("碧琪写信");
   });
 
   it("decides again when a streamed node grows", () => {

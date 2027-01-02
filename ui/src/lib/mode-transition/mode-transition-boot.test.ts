@@ -542,6 +542,82 @@ describe("native shared warm queue", () => {
 });
 
 describe("legacy switcher playback contract", () => {
+  it("keeps both captions animated and samples the compositor track without layout on late frames", async () => {
+    const { play, frame, completeImages } = nativePlayback();
+    const bar = play.overlay.querySelector<HTMLElement>(".laolao-mode-transition__progress")!;
+    const fill = bar.querySelector<HTMLElement>(".laolao-mode-transition__fill-viewport")!;
+    vi.spyOn(bar, "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(bar, "clientHeight", "get").mockReturnValue(30);
+    const flush = vi.spyOn(bar, "offsetWidth", "get");
+    let elapsed = 0;
+    const tracks: Keyframe[][] = [];
+    for (const node of bar.querySelectorAll("span")) {
+      Object.defineProperty(node, "animate", {
+        value: (frames: Keyframe[]) => {
+          tracks.push(frames);
+          return {
+            get currentTime() {
+              return elapsed;
+            },
+            cancel: vi.fn(),
+          };
+        },
+      });
+    }
+    completeImages();
+    await play.ready;
+    const computed = vi.spyOn(window, "getComputedStyle");
+    try {
+      elapsed = 1200;
+      frame(1200);
+      const expected = Number(bar.getAttribute("aria-valuenow"));
+      expect(expected).toBeGreaterThan(30);
+      expect(expected).toBeLessThanOrEqual(72);
+      expect(computed.mock.calls.some(([el]) => el === fill)).toBe(false);
+      void play.finish();
+      expect(tracks).toHaveLength(10);
+      const scale = Number(String(tracks[5]![0]!.transform).slice(7, -1));
+      expect(Math.round(((scale - 0.1) / 0.9) * 100)).toBe(expected);
+      elapsed = 380;
+      for (let i = 0; i < 40; i++) {
+        frame(32);
+      }
+      const messages = [...bar.querySelectorAll(".laolao-mode-transition__msg.is-swapping")];
+      expect(messages.map((node) => node.textContent)).toEqual(["来聊聊吧", "来聊聊吧"]);
+      expect(bar.getAttribute("aria-valuenow")).toBe("100");
+      expect(flush).not.toHaveBeenCalled();
+    } finally {
+      play.abort();
+    }
+  });
+
+  it("measures the progress track on mount and resize, not on every painted frame", async () => {
+    const { play, frame, completeImages } = nativePlayback();
+    const bar = play.overlay.querySelector<HTMLElement>(".laolao-mode-transition__progress")!;
+    const width = vi.spyOn(bar, "clientWidth", "get").mockReturnValue(260);
+    const height = vi.spyOn(bar, "clientHeight", "get").mockReturnValue(30);
+    const messages = [...bar.querySelectorAll<HTMLElement>(".laolao-mode-transition__msg")];
+    const flushes = messages.map((node) => vi.spyOn(node, "offsetWidth", "get"));
+    completeImages();
+    await play.ready;
+    try {
+      for (let i = 0; i < 80; i++) {
+        frame(16);
+      }
+      expect(width).toHaveBeenCalledTimes(1);
+      expect(height).toHaveBeenCalledTimes(1);
+      expect(flushes.every((spy) => spy.mock.calls.length === 0)).toBe(true);
+      expect(messages.map((node) => node.textContent)).toEqual(["准备中", "准备中"]);
+      width.mockReturnValue(310);
+      window.dispatchEvent(new Event("resize"));
+      frame(16);
+      expect(width).toHaveBeenCalledTimes(2);
+      expect(height).toHaveBeenCalledTimes(2);
+    } finally {
+      play.abort();
+    }
+  });
+
   it("waits for a mounted, drawn overlay and a later full-coverage frame before navigation", async () => {
     const onExit = vi.fn();
     const { doc, gl, play, frame, completeImages } = nativePlayback({ onExit });

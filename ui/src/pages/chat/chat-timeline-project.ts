@@ -1,3 +1,4 @@
+import { extractToolCardsCached } from "../../lib/chat/tool-cards.ts";
 import {
   attachToolResults,
   collapseFailedAssistantEntries,
@@ -44,6 +45,29 @@ import {
 } from "./chat-timeline.ts";
 
 export const FAILED_REASONS = ["error", "aborted", "timeout"];
+// Reuse the immutable native snapshot, not a tool id: each stdout change
+// replaces the message, even if the call id and timeline key are unchanged.
+const projectedTools = new WeakMap<
+  object,
+  {
+    key: string;
+    rows: ReturnType<typeof pinkieSplitTimelineMessage>;
+  }
+>();
+
+function projectEntry(entry: TimelineEntry, parser: TimelineToolParser, tool: boolean) {
+  const source = entry.message;
+  if (!tool || parser !== extractToolCardsCached || !source || typeof source !== "object") {
+    return pinkieSplitTimelineMessage(entry, parser);
+  }
+  const cached = projectedTools.get(source);
+  if (cached?.key === entry.key) {
+    return cached.rows;
+  }
+  const rows = pinkieSplitTimelineMessage(entry, parser);
+  projectedTools.set(source, { key: entry.key, rows });
+  return rows;
+}
 const ANSWER_END_REASONS = new Set(["stop", "end_turn", "endturn", "stop_sequence"]);
 
 function isFailedReason(value: unknown): boolean {
@@ -225,6 +249,7 @@ export function projectTimelineTurn(
             ],
             timestamp: item.startedAt,
             isTimelineStep: true,
+            narrationText: String(item.text),
           });
           continue;
         }
@@ -255,7 +280,7 @@ export function projectTimelineTurn(
       captureHistoryThinking(entry);
       const augmented =
         role === "tool" ? attachToolResults(entry, results, pairedResultKeys, getToolCalls) : entry;
-      for (const part of pinkieSplitTimelineMessage(augmented, getToolCalls)) {
+      for (const part of projectEntry(augmented, getToolCalls, role === "tool")) {
         if (part.role === "assistant") {
           const partText = userText(part.message);
           if (partText.trim()) {

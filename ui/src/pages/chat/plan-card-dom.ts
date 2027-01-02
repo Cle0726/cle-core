@@ -17,27 +17,34 @@
  * window global here. Styling stays in the `.pk-plan` rules shipped by
  * `laolao-rich.css`.
  */
-import { planCardView, planSignature, type PlanData, type PlanStatus } from "./plan-helpers.ts";
+import { planCardView, planSignature, type PlanData, type PlanRowStatus } from "./plan-helpers.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 /** The injection only falls back to the latest group for a plan this fresh. */
 const RECENT_PLAN_MS = 300_000;
-const SAY: Record<PlanStatus, string> = {
+const SAY: Record<PlanRowStatus, string> = {
   completed: "已完成",
   in_progress: "进行中",
   pending: "未开始",
+  paused: "停在这一步",
 };
 
 export interface PlanCardDom {
-  /** Paints `plan` into `host` (the chat thread); a plan with no items removes the card. */
-  paint(host: ParentNode, plan: PlanData | null | undefined, now?: number): void;
+  /**
+   * Paints `plan` into `host` (the chat thread); a plan with no items removes the
+   * card. `busy` is false when no run is working in this conversation: nothing
+   * spins then, and the unfinished step shows where the work stopped.
+   */
+  paint(host: ParentNode, plan: PlanData | null | undefined, now?: number, busy?: boolean): void;
+  /** The run was stopped: this list stays stopped until plan_update writes it again. */
+  halt(): void;
   /** Drops the card and its fold state (session switch, legacy injection present). */
   reset(): void;
   /** The card element while one exists (tests, diagnostics). */
   card(): HTMLElement | null;
 }
 
-function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
+function svgMark(doc: Document, status: PlanRowStatus): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
   svg.setAttribute("aria-hidden", "true");
@@ -56,7 +63,7 @@ function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
     const path = doc.createElementNS(SVG_NS, "path");
     path.setAttribute("d", "M4.9 8.3 7 10.3l4.2-4.5");
     svg.append(path);
-  } else if (status === "in_progress") {
+  } else if (status === "in_progress" || status === "paused") {
     circle("6.2");
     circle("6.2", "pk-plan__arc");
   } else {
@@ -65,15 +72,22 @@ function svgMark(doc: Document, status: PlanStatus): SVGSVGElement {
   return svg;
 }
 
-function normalize(status: string | undefined): PlanStatus {
-  return status === "completed" || status === "in_progress" ? status : "pending";
-}
-
 function userSpokeBetween(host: ParentNode, card: Element, target: Element): boolean {
   return [...host.querySelectorAll(".chat-group.user")].some(
     (group) =>
       Boolean(card.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) &&
       Boolean(group.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+}
+
+const messageIds = (node: Element): string[] =>
+  [...node.querySelectorAll<HTMLElement>("[data-message-id]")]
+    .map((child) => child.dataset.messageId ?? "")
+    .filter(Boolean);
+
+function userSpokeAfter(host: ParentNode, node: Element): boolean {
+  return [...host.querySelectorAll(".chat-group.user")].some((group) =>
+    Boolean(node.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING),
   );
 }
 
@@ -98,34 +112,23 @@ function outerAssistantGroup(node: Element | null | undefined): Element | null {
 }
 
 function outerTimelineGroups(host: ParentNode): Element[] {
-  const out: Element[] = [];
-  for (const group of host.querySelectorAll(".chat-group.assistant, .chat-group.user")) {
-    if (
-      !group.classList.contains("chat-group--timeline-step") &&
-      !group.closest(".pinkie-process")
-    ) {
-      out.push(group);
-    }
-  }
-  return out;
+  return [...host.querySelectorAll(".chat-group.assistant, .chat-group.user")].filter(
+    (group) =>
+      !group.classList.contains("chat-group--timeline-step") && !group.closest(".pinkie-process"),
+  );
 }
 
 function latestOuterAssistantGroup(host: ParentNode): Element | undefined {
-  const groups = outerTimelineGroups(host);
-  for (let i = groups.length - 1; i >= 0; i--) {
-    const group = groups[i];
-    // No output yet for the newest prompt: never borrow the previous reply.
-    return group.classList.contains("user") ? undefined : group;
-  }
-  return undefined;
+  const group = outerTimelineGroups(host).at(-1);
+  // No output yet for the newest prompt: never borrow the previous reply.
+  return group && !group.classList.contains("user") ? group : undefined;
 }
 
 /**
- * Advances a plan anchor forward across:
- * 1) multi-segment process cards within the same assistant turn, and
- * 2) user follow-up / append (`追加` / `data-superseded="1"`, "已接上") continuations
- *    where the next assistant turn carries on the interrupted work.
- * Stops before any user message that follows a non-superseded (completed) turn.
+ * Moves a plan anchor forward across the rest of the same piece of work:
+ * later process cards of the same turn, and the turns that carry on a run the
+ * user interrupted with a follow-up (`data-superseded="1"`, "已接上"). It stops
+ * at the first user message that follows a turn which finished on its own.
  */
 function advancePlanAnchor(host: ParentNode, anchor: Element): Element {
   const groups = outerTimelineGroups(host);
@@ -134,33 +137,31 @@ function advancePlanAnchor(host: ParentNode, anchor: Element): Element {
     return anchor;
   }
   let best = anchor;
-  let prevWasSuperseded = anchor.getAttribute("data-superseded") === "1";
-  let sawProcessInSpan = anchor.classList.contains("chat-group--process");
-  let crossedSuperseded = false;
-
-  for (let i = start + 1; i < groups.length; i++) {
-    const group = groups[i];
+  let prevSuperseded = anchor.getAttribute("data-superseded") === "1";
+  let sawProcessAfterFollowUp = anchor.classList.contains("chat-group--process");
+  let crossed = false;
+  for (const group of groups.slice(start + 1)) {
     if (group.classList.contains("user")) {
-      if (!prevWasSuperseded) {
+      if (!prevSuperseded) {
         break;
       }
-      crossedSuperseded = true;
-      prevWasSuperseded = false;
-      sawProcessInSpan = false;
+      crossed = true;
+      prevSuperseded = false;
+      sawProcessAfterFollowUp = false;
       continue;
     }
-    const isProcess = group.classList.contains("chat-group--process");
-    const isSuperseded = group.getAttribute("data-superseded") === "1";
-    if (isProcess) {
+    const process = group.classList.contains("chat-group--process");
+    const superseded = group.getAttribute("data-superseded") === "1";
+    if (process) {
       best = group;
-      sawProcessInSpan = true;
-      prevWasSuperseded = isSuperseded;
-    } else if (crossedSuperseded && !sawProcessInSpan) {
+      sawProcessAfterFollowUp = true;
+      prevSuperseded = superseded;
+    } else if (crossed && !sawProcessAfterFollowUp) {
       best = group;
-      prevWasSuperseded = isSuperseded;
-    } else if (isSuperseded) {
+      prevSuperseded = superseded;
+    } else if (superseded) {
       best = group;
-      prevWasSuperseded = true;
+      prevSuperseded = true;
     }
   }
   return best;
@@ -194,7 +195,11 @@ function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
 export function createPlanCardDom(doc: Document = document): PlanCardDom {
   let card: HTMLElement | null = null;
   let sig = "";
-  let planStamp = "";
+  let shownLive = true;
+  /** Signature of a list seen with nobody working on it. */
+  let idleSig = "";
+  /** Message ids of the turn the card sits in: how to find it again after a re-render. */
+  let home: string[] = [];
   let folded = false;
   let userFolded = false;
   let painted = false;
@@ -292,8 +297,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     return section;
   };
 
-  const update = (section: HTMLElement, plan: PlanData): void => {
-    const view = planCardView(plan, { folded, userFolded, painted });
+  const update = (section: HTMLElement, plan: PlanData, live: boolean): void => {
+    const view = planCardView(plan, { folded, userFolded, painted, live });
     if (!view) {
       return;
     }
@@ -325,9 +330,9 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       rows.set(id, bucket);
     }
     let prev: HTMLElement | null = null;
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const id = String(item.id ?? "");
-      const status = normalize(item.status);
+      const status = view.statuses[index]!;
       const text = String(item.text ?? "");
       let li = rows.get(id)?.pop();
       if (!li) {
@@ -377,7 +382,9 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     userFolded = false;
     painted = false;
     sig = "";
-    planStamp = "";
+    shownLive = true;
+    idleSig = "";
+    home = [];
   };
 
   const isPlacedIn = (messages: Element, elCard: HTMLElement): boolean => {
@@ -415,8 +422,42 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
     messages.append(elCard);
   };
 
+  // The list is being worked on only while a run is busy. A card the user has
+  // since spoken past stays stopped unless plan_update writes the list again
+  // (a follow-up steered into the same run never goes idle, so it stays live).
+  const liveness = (host: ParentNode, at: Element, nextSig: string, busy: boolean): boolean => {
+    const spokeAfter = userSpokeAfter(host, at);
+    if (!busy || (spokeAfter && !card)) {
+      idleSig = nextSig;
+    }
+    return busy && !(spokeAfter && idleSig === nextSig);
+  };
+
+  const repaint = (section: HTMLElement, plan: PlanData, nextSig: string, live: boolean) => {
+    if (sig !== nextSig || shownLive !== live) {
+      update(section, plan, live);
+    }
+    sig = nextSig;
+    shownLive = live;
+  };
+
+  const remember = (section: HTMLElement) => {
+    const turn = section.closest(".chat-group.assistant");
+    const ids = turn ? messageIds(turn) : [];
+    if (ids.length) {
+      home = ids;
+    }
+  };
+
+  const homeGroup = (host: ParentNode): Element | undefined => {
+    const node = [...host.querySelectorAll<HTMLElement>("[data-message-id]")].find((child) =>
+      home.includes(child.dataset.messageId ?? ""),
+    );
+    return outerAssistantGroup(node) ?? undefined;
+  };
+
   return {
-    paint(host, plan, now = Date.now()) {
+    paint(host, plan, now = Date.now(), busy = true) {
       if (!plan || !plan.items?.length) {
         removeCard();
         return;
@@ -425,14 +466,22 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       const matched = anchor ? advancePlanAnchor(host, anchor) : undefined;
       const browsing =
         host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
+      // The same list written again counts as new: it belongs to the turn that wrote it.
+      const nextSig = `${planSignature(plan)}|${plan.updatedAt ?? ""}`;
+      // An unchanged list goes back to the turn it was in: a re-render that drops
+      // the card must not carry it down to a newer reply.
       const target =
         matched ??
+        (!browsing && sig === nextSig ? homeGroup(host) : undefined) ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
           ? latestOuterAssistantGroup(host)
           : undefined);
       if (!target) {
         if (browsing) {
           card?.remove();
+        } else if (card?.isConnected && sig === nextSig) {
+          // A long run outlives the fallback window; the card must still stop.
+          repaint(card, plan, nextSig, liveness(host, card, nextSig, busy));
         }
         return;
       }
@@ -440,29 +489,22 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       if (!messages) {
         return;
       }
-      const nextSig = planSignature(plan);
-      const nextStamp = `${plan.toolCallId ?? ""}|${plan.runId ?? ""}|${plan.updatedAt ?? ""}`;
-      const currentGroupSuperseded =
-        card?.isConnected && outerAssistantGroup(card)?.getAttribute("data-superseded") === "1";
-      // An unchanged fallback card stays with its own turn once the user starts
-      // a new prompt — unless that turn was superseded (mid-run 追加 / 已接上)
-      // or an explicit anchor / newer plan_update resolved to `target`.
-      if (
-        card?.isConnected &&
-        sig === nextSig &&
-        (isPlacedIn(messages, card) ||
-          (!matched &&
-            !currentGroupSuperseded &&
-            planStamp === nextStamp &&
-            userSpokeBetween(host, card, target)))
-      ) {
+      // An unchanged card stays with its own turn: once the user has spoken
+      // again, the newest reply is about something else.
+      const stays = Boolean(card?.isConnected) && sig === nextSig;
+      // A turn the user's follow-up picked up (已接上) is not finished business:
+      // its card follows the run into the continuation instead of being left behind.
+      const carriedOn =
+        stays && outerAssistantGroup(card)?.getAttribute("data-superseded") === "1";
+      const movedOn = Boolean(stays && !carriedOn && userSpokeBetween(host, card!, target));
+      const live = liveness(host, stays ? card! : target, nextSig, busy);
+      if (stays && shownLive === live && (movedOn || isPlacedIn(messages, card!))) {
+        remember(card!);
         return;
       }
       card ??= build();
-      if (sig !== nextSig) {
-        update(card, plan);
-      }
-      if (!isPlacedIn(messages, card)) {
+      repaint(card, plan, nextSig, live);
+      if (!movedOn && !isPlacedIn(messages, card)) {
         const head = card.querySelector<HTMLButtonElement>(".pk-plan__head")!;
         const focused = doc.activeElement === head;
         attachInOrder(messages, card);
@@ -476,8 +518,10 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
           focusHead(head);
         }
       }
-      sig = nextSig;
-      planStamp = nextStamp;
+      remember(card);
+    },
+    halt() {
+      idleSig = sig;
     },
     reset() {
       removeCard();
