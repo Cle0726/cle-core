@@ -313,6 +313,7 @@ class PinkieDirectChatTest {
           listOf(
             Course(id = "c1", name = "高等数学", teacher = "王老师", room = "一教101", day = 1, from = 1, to = 2, weeks = listOf(1)),
             Course(id = "c2", name = "大学英语", teacher = "李老师", room = "外语楼203", day = 2, from = 3, to = 3, weeks = listOf(1)),
+            Course(id = "c3", name = "概率论", teacher = "周老师", room = "教二-305", day = 3, from = 1, to = 2, weeks = listOf(2)),
           ),
         remindBefore = 15,
       )
@@ -321,6 +322,14 @@ class PinkieDirectChatTest {
     assertTrue(prompt.contains("课前 15 分钟本地提醒"))
     assertTrue(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
     assertTrue(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
+    assertTrue(prompt.contains("本周课表（第1周，9月7日-9月13日）："))
+    assertTrue(prompt.contains("下周课表（第2周，9月14日-9月20日）："))
+    assertTrue(prompt.contains("9月16日 周三：08:00-09:40 概率论 · 教二-305（周老师）"))
+    assertTrue(prompt.contains("全部排课"))
+    assertTrue(prompt.contains("不要让用户截图课表"))
+    // When next week has no scheduled classes (e.g. Week 2 -> Week 3), explicitly say 无课 instead of leaving Pinkie blind.
+    val emptyNextPrompt = buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 19, 10, 0))
+    assertTrue(emptyNextPrompt.contains("下周课表（第3周，9月21日-9月27日）：无课（当前课表未排课）"))
     assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computer = DirectComputer.READY).contains("<computer_task>"))
     assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computer = DirectComputer.OFFLINE).contains("当前未连接"))
   }

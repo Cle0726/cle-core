@@ -1,7 +1,10 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.pinkie.timetable.Course
 import ai.openclaw.app.pinkie.timetable.Lesson
 import ai.openclaw.app.pinkie.timetable.Timetable
+import ai.openclaw.app.pinkie.timetable.parseTime
+import ai.openclaw.app.pinkie.timetable.weeksText
 import ai.openclaw.app.pinkie.todo.PhoneTodos
 import ai.openclaw.app.pinkie.todo.streamingReply
 import ai.openclaw.app.pinkie.todo.visibleReply
@@ -476,8 +479,27 @@ internal fun buildDirectSystemPrompt(
       appendLine("手机课表：已导入 ${timetable.courses.size} 门课程，$remind。")
       appendDayLessons("今天", today, todayLessons)
       appendDayLessons("明天", tomorrow, tomorrowLessons)
+      if (week != null) {
+        appendWeekLessons("本周课表", week, timetable.datesOf(week).orEmpty(), timetable)
+        appendWeekLessons("下周课表", week + 1, timetable.datesOf(week + 1).orEmpty(), timetable)
+      }
+      appendTermTimetableOverview(timetable)
+      appendLine("以上为手机已同步的完整课表。回答今天、明天、本周、下周或任意周次课程时请直接据此回答；若某天或某周写明「无课」，就直接明确告知用户当前课表显示无课（并说明碧琪每天会自动检查教务更新，有新排课或调课会第一时间同步提醒），绝不要说没法确认，也不要让用户截图课表。")
     }
   }.trim()
+}
+
+private fun formatLessonInline(lesson: Lesson): String {
+  val time =
+    when {
+      lesson.start != null && lesson.end != null -> "${lesson.start.format(TIME_FORMAT)}-${lesson.end.format(TIME_FORMAT)}"
+      lesson.start != null -> lesson.start.format(TIME_FORMAT)
+      lesson.from != null && lesson.to != null -> "第${lesson.from}-${lesson.to}节"
+      else -> "时间未定"
+    }
+  val room = if (lesson.room.isNotBlank()) " · ${lesson.room}" else ""
+  val teacher = if (lesson.course.teacher.isNotBlank()) "（${lesson.course.teacher}）" else ""
+  return "$time ${lesson.course.name}$room$teacher"
 }
 
 private fun StringBuilder.appendDayLessons(
@@ -491,16 +513,72 @@ private fun StringBuilder.appendDayLessons(
     return
   }
   appendLine("$label（${date.monthValue}月${date.dayOfMonth}日 $day）：")
-  lessons.forEach { lesson ->
+  lessons.forEach { lesson -> appendLine("- ${formatLessonInline(lesson)}") }
+}
+
+private fun StringBuilder.appendWeekLessons(
+  label: String,
+  weekNumber: Int,
+  dates: List<LocalDate>,
+  timetable: Timetable,
+) {
+  if (dates.isEmpty()) return
+  val first = dates.first()
+  val last = dates.last()
+  val range = "${first.monthValue}月${first.dayOfMonth}日-${last.monthValue}月${last.dayOfMonth}日"
+  val scheduledDays =
+    dates.mapNotNull { date ->
+      val lessons = timetable.lessonsOn(date)
+      val off = timetable.cancelledOn(date)
+      if (lessons.isEmpty() && off.isEmpty()) null else Triple(date, lessons, off)
+    }
+  if (scheduledDays.isEmpty()) {
+    val reason = if (weekNumber > timetable.totalWeeks) "超出本学期第${timetable.totalWeeks}周范围" else "当前课表未排课"
+    appendLine("$label（第${weekNumber}周，$range）：无课（$reason）")
+    return
+  }
+  appendLine("$label（第${weekNumber}周，$range）：")
+  scheduledDays.forEach { (date, lessons, off) ->
+    val day = DAY_LABELS[date.dayOfWeek.value - 1]
+    if (lessons.isNotEmpty()) {
+      appendLine("- ${date.monthValue}月${date.dayOfMonth}日 $day：${lessons.joinToString("；", transform = ::formatLessonInline)}")
+    }
+    if (off.isNotEmpty()) {
+      appendLine("- ${date.monthValue}月${date.dayOfMonth}日 $day 停课：${off.joinToString("、") { it.course.name }}")
+    }
+  }
+}
+
+private fun StringBuilder.appendTermTimetableOverview(timetable: Timetable) {
+  val scheduledWeeks =
+    timetable.courses
+      .flatMap { it.weeks }
+      .distinct()
+      .sorted()
+  val startPart = timetable.semesterStart?.let { "，开学参考日 $it" } ?: "，未设开学日期"
+  val weekPart = if (scheduledWeeks.isNotEmpty()) "，有课周次：第${weeksText(scheduledWeeks)}周" else "，全部课程按每周排课"
+  appendLine("学期排课范围：共 ${timetable.totalWeeks} 周$startPart$weekPart。")
+  val slotsByNumber = timetable.slots.associateBy { it.number }
+  val ordered =
+    timetable.courses.sortedWith(
+      compareBy<Course>({ it.day }, { it.from ?: Int.MAX_VALUE }, { it.start.orEmpty() }, { it.name }),
+    )
+  val shown = ordered.take(80)
+  appendLine("全部排课（共 ${ordered.size} 条${if (ordered.size > shown.size) "，展示前 ${shown.size} 条" else ""}）：")
+  shown.forEach { course ->
+    val day = DAY_LABELS[(course.day - 1).coerceIn(0, 6)]
+    val startClock = parseTime(course.start ?: slotsByNumber[course.from]?.start)?.format(TIME_FORMAT)
+    val endClock = parseTime(course.end ?: slotsByNumber[course.to ?: course.from]?.end)?.format(TIME_FORMAT)
     val time =
       when {
-        lesson.start != null && lesson.end != null -> "${lesson.start.format(TIME_FORMAT)}-${lesson.end.format(TIME_FORMAT)}"
-        lesson.start != null -> lesson.start.format(TIME_FORMAT)
-        lesson.from != null && lesson.to != null -> "第${lesson.from}-${lesson.to}节"
+        startClock != null && endClock != null -> "$startClock-$endClock"
+        startClock != null -> startClock
+        course.from != null && course.to != null -> "第${course.from}-${course.to}节"
+        course.from != null -> "第${course.from}节"
         else -> "时间未定"
       }
-    val room = if (lesson.room.isNotBlank()) " · ${lesson.room}" else ""
-    val teacher = if (lesson.course.teacher.isNotBlank()) "（${lesson.course.teacher}）" else ""
-    appendLine("- $time ${lesson.course.name}$room$teacher")
+    val room = if (course.room.isNotBlank()) " · ${course.room}" else ""
+    val weeks = if (course.weeks.isEmpty()) "每周" else "第${weeksText(course.weeks)}周"
+    appendLine("- $day $time ${course.name}$room（$weeks）")
   }
 }
