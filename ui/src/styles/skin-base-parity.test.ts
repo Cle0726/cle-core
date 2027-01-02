@@ -334,18 +334,21 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-laolao-startup-home
     );
   });
 
-  it("keeps composer status-stack off row 2 during compaction and stops header usage hover overflow", () => {
+  it("keeps composer status-stack off row 2 during compaction and hides top-bar usage capsules from overflowing tabs", () => {
     const theme = read("theme");
     expect(theme).toContain(
       ":not(.agent-chat__composer-footer):not(\n    .agent-chat__composer-status-stack\n  ),",
     );
     expect(theme).not.toContain(".laolao-usage:hover > .laolao-usage__chip");
+    expect(theme).toContain(
+      "html:not([data-laolao-plain-composer]) .dashboard-header > .laolao-usage,",
+    );
     const compactCss = readFileSync(join(here, "boot/855-context-compact.css"), "utf8");
     expect(compactCss).toContain(".agent-chat__composer-status-stack:not(");
     expect(compactCss).toContain('content: "\\00b7";');
     const tabsCss = readFileSync(join(here, "chat/open-tabs.css"), "utf8");
     expect(tabsCss).toContain(
-      ".dashboard-header:has(> .pinkie-tabs)\n  > .laolao-usage\n  > .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {\n  display: none;\n}",
+      ".dashboard-header:has(> .pinkie-tabs) > .laolao-usage,\n.chat-pane__header:has(> .pinkie-tabs) > .laolao-usage {\n  display: none;\n}",
     );
   });
 
