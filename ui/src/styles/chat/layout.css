@@ -742,6 +742,10 @@ openclaw-chat-page {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 6px 12px;
   margin-bottom: 4px;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
@@ -770,7 +774,8 @@ openclaw-chat-page {
 }
 
 .chat-reply-preview__text {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -847,6 +852,7 @@ openclaw-chat-page {
   grid-template-columns: minmax(0, 1fr);
   align-items: end;
   gap: 6px;
+  min-width: 0;
   width: calc(100% - 36px);
   max-width: 48rem;
   margin: 8px auto 14px;

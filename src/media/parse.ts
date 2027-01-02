@@ -604,16 +604,24 @@ export function splitMediaFromOutput(
       const trimmedPayload = payloadValue.trim();
       const looksLikeLocalPath =
         looksLikeLocalFilePath(trimmedPayload) || trimmedPayload.startsWith("file://");
+      const hasExtensionlessPart = media
+        .slice(mediaStartIndex, mediaStartIndex + validCount)
+        .some((candidate) => !HAS_FILE_EXT.test(candidate));
       if (
         !unwrapped &&
-        validCount === 1 &&
-        invalidParts.length > 0 &&
+        parts.length > 1 &&
         /\s/.test(payloadValue) &&
-        looksLikeLocalPath
+        looksLikeLocalPath &&
+        (invalidParts.length > 0 || hasExtensionlessPart)
       ) {
-        // A single valid split plus invalid leftovers can be one local path containing spaces.
+        // Multi-token unquoted local paths (e.g. `/Volumes/w w w/report.md`) can split
+        // into partial path tokens; coalesce back into a single path when the full
+        // payload is a valid local media path with a file extension.
         const fallback = normalizeMediaSource(cleanCandidate(payloadValue));
-        if (isValidMedia(fallback, { allowSpaces: true })) {
+        if (
+          (validCount === 1 || HAS_FILE_EXT.test(fallback)) &&
+          isValidMedia(fallback, { allowSpaces: true })
+        ) {
           media.splice(mediaStartIndex, media.length - mediaStartIndex, fallback);
           hasValidMedia = true;
           foundMediaToken = true;
