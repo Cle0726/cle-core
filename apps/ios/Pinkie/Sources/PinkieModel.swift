@@ -144,13 +144,18 @@ final class PinkieModel {
     func dispatchComputerTask(_ task: ComputerTaskRequest) -> Bool {
         guard self.directComputer == .ready, let chat = self.chat else { return false }
         let baseline = chat.messages.last { $0.role.lowercased() == "assistant" }?.id
-        self.activeComputerTask = DispatchedComputerTask(
+        let dispatched = DispatchedComputerTask(
             id: UUID(),
             title: task.title,
             sessionKey: chat.sessionKey,
             startedAt: Date(),
             baselineAssistantId: baseline
         )
+        self.plan.beginDirectTask(
+            sessionKey: dispatched.sessionKey, id: dispatched.id.uuidString,
+            startedAt: Int64(dispatched.startedAt.timeIntervalSince1970 * 1000)
+        )
+        self.activeComputerTask = dispatched
         chat.input = task.prompt
         chat.send()
         if let current = self.activeComputerTask { self.checkReceiptLater(current) }

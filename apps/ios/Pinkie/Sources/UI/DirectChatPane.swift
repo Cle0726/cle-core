@@ -188,9 +188,9 @@ struct DirectChatPane: View {
     }
 
     private var activeDirectPlan: PinkieWorkPlan? {
-        guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
-        if self.activeTask != nil || self.direct.messages.last?.fromComputer == true { return p }
-        return nil
+        if let task = self.activeTask { return self.plan?.directPlan(taskKey: task.id.uuidString) }
+        guard let last = self.direct.messages.last, last.fromComputer == true else { return nil }
+        return self.plan?.directPlan(taskKey: last.runKey, settledAt: last.timestampMs)
     }
 
     private func directPlanSlot(messages: [DirectChatMessage], activePlan: PinkieWorkPlan?) -> Int? {

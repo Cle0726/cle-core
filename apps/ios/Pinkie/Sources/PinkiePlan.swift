@@ -144,6 +144,32 @@ final class PinkieWorkPlanStore {
     @ObservationIgnored private let request: PinkieRequest
     @ObservationIgnored private var epoch = 0
 
+    // The gateway persists one plan per room, not per request. A new task can have no plan.
+    private struct Dispatch {
+        let id: String
+        let startedAt: Int64
+        let previous: PinkieWorkPlan?
+    }
+
+    private var dispatch: Dispatch?
+
+    func beginDirectTask(sessionKey: String, id: String, startedAt: Int64) {
+        self.select(sessionKey: sessionKey)
+        self.epoch += 1
+        self.dispatch = Dispatch(id: id, startedAt: startedAt, previous: self.plan)
+    }
+
+    func directPlan(taskKey: String?, settledAt: Int64? = nil) -> PinkieWorkPlan? {
+        guard let task = self.dispatch, let taskKey,
+              taskKey == task.id || taskKey.hasPrefix(task.id + ":"),
+              let plan = self.plan, plan != task.previous else { return nil }
+        if let room = plan.sessionKey, Self.canonicalSessionKey(room) != self.sessionKey { return nil }
+        if plan.runId == task.id { return plan }
+        guard let stamp = plan.updatedAt, stamp >= task.startedAt else { return nil }
+        if let settledAt, stamp > settledAt { return nil }
+        return plan
+    }
+
     init(request: @escaping PinkieRequest) { self.request = request }
 
     static func canonicalSessionKey(_ key: String) -> String {
@@ -156,12 +182,14 @@ final class PinkieWorkPlanStore {
         guard canonical != self.sessionKey else { return }
         self.epoch += 1
         self.sessionKey = canonical
+        self.dispatch = nil
         self.plan = nil
     }
 
     func clear() {
         self.epoch += 1
         self.sessionKey = ""
+        self.dispatch = nil
         self.plan = nil
         self.supported = true
     }
@@ -172,8 +200,10 @@ final class PinkieWorkPlanStore {
         guard !canonical.isEmpty else { return }
         if canonical != self.sessionKey { self.select(sessionKey: canonical) }
         guard let latest = calls.last(where: { $0.name == "plan_update" }),
-              let parsed = PinkieWorkPlan.fromToolArgs(latest.args?.value, sessionKey: canonical)
+              var parsed = PinkieWorkPlan.fromToolArgs(latest.args?.value, sessionKey: canonical)
         else { return }
+        if let stamp = latest.startedAt { parsed.updatedAt = Int64(exactly: stamp.rounded(.down)) }
+        self.epoch += 1 // An older in-flight snapshot must not rewind this live update.
         if parsed != self.plan {
             self.plan = parsed
         }
@@ -184,12 +214,15 @@ final class PinkieWorkPlanStore {
         guard !canonical.isEmpty else { return }
         if canonical != self.sessionKey { self.select(sessionKey: canonical) }
         guard self.supported else { return }
+        self.epoch += 1
         let askedEpoch = self.epoch
         do {
             struct Reply: Decodable { var plan: PinkieWorkPlan? }
             let data = try await self.request("pinkie.plan.get", jsonText(["sessionKey": canonical]), 12)
             guard self.epoch == askedEpoch, self.sessionKey == canonical else { return }
             let decoded = try JSONDecoder().decode(Reply.self, from: data).plan
+            if let room = decoded?.sessionKey, Self.canonicalSessionKey(room) != canonical { return }
+            if let stamp = decoded?.updatedAt, let current = self.plan?.updatedAt, stamp < current { return }
             let valid = decoded?.items.isEmpty == false ? decoded : nil
             if valid != self.plan {
                 self.plan = valid
