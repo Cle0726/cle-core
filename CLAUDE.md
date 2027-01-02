@@ -52,3 +52,18 @@
 - **接管计划与验收标准**：`docs/cle-core-1120/PLAN.md`、`docs/cle-core-1120/ACCEPTANCE.md`（本仓库 `docs/cle-core-1120/` 为副本，以超级碧琪仓库 `briefs/cle-core-1120/` 为准）。
 - **上游同步表**：根目录 `UPSTREAM.md`。
 - **碧琪补丁同步待办表**：根目录 `SYNC.md`。
+
+## 6. 不许变卡（动界面之前先看）
+
+碧琪卡过一次，修了十几轮。卡主要不是因为效果多，是电脑反复干没用的活。写之前对照这八条，原因和改法见碧琪仓库的 [`docs/NO-LAG.md`](https://github.com/Cle0726/super-pinkie/blob/main/docs/NO-LAG.md)：
+
+1. 出字、多一步命令时，只动正在变的那一块；写完的内容不再重读、重画。列表用 `repeat` 加工具调用编号认行，不用第几个。
+2. 样式只圈自己那一块：不写 `html:has()`、不带范围的 `:has()` 和 `::highlight`；常变的状态不往 `html` / `body` 上写。
+3. 出字、滚动、逐帧里不读页面尺寸；用 `ResizeObserver` 给的，存起来。
+4. 监听只用共用的 `window.Pinkie.domWatch.watch`，范围写最窄；值没变就不写。
+5. 动画看不见就停、做完就停；装饰动画每秒 12 到 20 次，CSS 无限动画用 `steps()`。
+6. 用到才加载，同一份数据只要一次，有事件就不轮询。
+7. 后台进程用到才启动，没活了自己退；启动时先让窗口出来。
+8. 长对话先画看得见的，往上翻再补。
+
+做完自测：推送前先 `pnpm ui:build`，再到碧琪仓库的最新主线里跑 `node tools/perf/lag-check.mjs --core <本仓库目录>`，结果贴进 PR。没过就改代码，不放宽上限；要放宽或要砍效果，先问用户。
