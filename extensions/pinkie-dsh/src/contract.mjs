@@ -28,12 +28,17 @@ export function parseOutline(input) {
   return { excerpt };
 }
 
+// Permit punctuation inside individual amounts, not in arbitrary filenames, domains,
+// addresses or encoded paths. Only the validation copy is normalized.
+const amount = /(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[%％]?(?![\w.,])/gu;
+
 // A missing footer means a truncated chat reply, not a downloadable document.
 // Restrict both the title and body, including any user-supplied material, before entering chat.
 export function paper(kind, document) {
   if (!["本页提纲", "活动通知", "修订稿", "文稿"].includes(kind) || document.length > 1400 ||
       !document.endsWith("\n") || !document.trim() ||
-      !/^[\p{L}\p{M}\p{N} \n，。！？、；：“”‘’（）《》…—·:()\-•]+$/u.test(document.replace(/^\d{1,2}\. /gm, "")) ||
+      !/^[\p{L}\p{M}\p{N} \n，。！？、；：“”‘’（）《》…—·:()\-•]+$/u.test(
+        document.replace(/^\d{1,2}\. /gm, "").replace(amount, "0")) ||
       document.includes("— 全文结束 —") || /(?:^|\n)\s*MEDIA\s*:/i.test(document)) return "";
   return kind + " · TXT\n\n" + document + "\n— 全文结束 —";
 }

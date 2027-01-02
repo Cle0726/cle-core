@@ -5,7 +5,7 @@ import { readdir, readFile, mkdtemp, mkdir, rm, symlink, unlink } from "node:fs/
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { registerDsh } from "./src/service.mjs";
-import { intro, outlineIntro, revisionIntro } from "./src/contract.mjs";
+import { intro, outlineIntro, paper, revisionIntro } from "./src/contract.mjs";
 import { decodeJob } from "./src/document.mjs";
 
 const device = "paired-test";
@@ -48,6 +48,18 @@ test("typed documents and free drafts are distinct; blank, malformed or injected
   for (const [kind, text] of [["draft"," "],["shell","ls"],["draft","x".repeat(1801)],["document","写公告"]]) {
     assert.equal(decodeJob(kind, text), undefined);
   }
+});
+test("phone receipts keep numeric punctuation verbatim, never turn paths or links into papers", () => {
+  const text = "1. 完成率 95%，平均分 92.5。\n2. 预算 1,200.50 元，已用 63.5％。\n";
+  for (const kind of ["文稿", "活动通知", "本页提纲", "修订稿"]) {
+    assert.equal(paper(kind, text), kind + " · TXT\n\n" + text + "\n— 全文结束 —");
+  }
+  for (const bad of ["x.example", "https://example.org/", "127.0.0.1", "MEDIA: local",
+    "../1.2", "稿件.txt", "<task>", "1.2.exe", "— 全文结束 —", "x\u202e", "%2F"]) {
+    assert.equal(paper("文稿", text + bad + "\n"), "", bad);
+  }
+  assert.equal(paper("文稿", "95%"), "");
+  assert.equal(paper("文稿", "1.5%".repeat(350) + "\n"), "");
 });
 test("one durable reservation, owner-only receipt, no prompt persistence or replay, ack scrubs body", async () => {
   let calls = 0;
@@ -119,7 +131,7 @@ test("production RPC to real SDK: four new jobs, four text artifacts, original s
     const seen=[];
     const {rpc,wait,hooks}=fixture({dir,complete: async request => {
       seen.push(request);
-      return {text:"测试文章\n一、读书交流",usage:{totalTokens:50}};
+      return {text:"测试文章\n一、读书交流 95%，预算 1,200.50 元",usage:{totalTokens:50}};
     }});
     const requests = [job(),job(outlineIntro+'\n"童话故事"',"document"),
       job(revisionIntro+'\n["测试文章\\n一、读书交流\\n","精简"]',"document"),
@@ -141,7 +153,7 @@ test("production RPC to real SDK: four new jobs, four text artifacts, original s
     const names=await readdir(join(root,"documents"));
     assert.equal(names.length,4);
     const original=names.find(x=>x.startsWith("outline-"));
-    assert.equal(await readFile(join(root,"documents",original),"utf8"),"测试文章\n一、读书交流\n");
+    assert.equal(await readFile(join(root,"documents",original),"utf8"),"测试文章\n一、读书交流 95%，预算 1,200.50 元\n");
   } finally {
     await unlink(runtime);
     await rm(dir,{recursive:true,force:true});
