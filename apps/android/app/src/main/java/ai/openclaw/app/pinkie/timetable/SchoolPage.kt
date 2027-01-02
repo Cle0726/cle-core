@@ -168,18 +168,29 @@ class SchoolPage(
           error: SslError,
         ) {
           untrusted?.cancel()
+          if (browserMode) {
+            handler.cancel()
+            if (hostOfUrl(error.url) == hostOfUrl(view.url.orEmpty())) {
+              failing = true
+              unreachable = true
+            }
+            return
+          }
           untrusted = handler
         }
       }
   }
 
-  @SuppressLint("RequiresFeature")
   private var afterLoad: String? = null
+  private var browserMode = false
 
+  @SuppressLint("RequiresFeature")
   fun listen(
     everyPage: String,
+    browser: Boolean = false,
     onMessage: (origin: String, message: String) -> Unit,
   ) {
+    browserMode = browser
     if (listens) WebViewCompat.addWebMessageListener(view, "pinkieTimetable", setOf("*")) { _, message, origin, isMainFrame, _ -> if (isMainFrame) onMessage(origin.toString(), message.data.orEmpty()) }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       WebViewCompat.addDocumentStartJavaScript(view, everyPage, setOf("*"))

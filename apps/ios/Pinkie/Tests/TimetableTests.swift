@@ -205,11 +205,12 @@ struct TimetableImportTests {
         let watch = SchoolWatch(store: store, memory: memory, reader: NoticeReader { _, _ in "[]" })
         let site = LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://jwxt.demo.edu.cn/login", page: "https://jwxt.demo.edu.cn/home")
         watch.rememberSignedInSite(site)
-        #expect(memory.last == site)
+        #expect(memory.last == site.forRefresh)
+        #expect(memory.last?.address == "https://jwxt.demo.edu.cn/")
 
         // Search engine pages must never overwrite the remembered school login site.
         watch.rememberSignedInSite(LastSchool(id: "any_jiaowu", script: "PINKIE-any.js", address: "https://cn.bing.com/search?q=school", page: "https://cn.bing.com/search?q=school"))
-        #expect(memory.last == site)
+        #expect(memory.last == site.forRefresh)
 
         let proposed = Timetable(courses: [Course(id: "c1", name: "高等数学", day: 1, from: 1, to: 2, weeks: [1, 2])])
         await watch.consider(store.timetable, "fp-initial", proposed)

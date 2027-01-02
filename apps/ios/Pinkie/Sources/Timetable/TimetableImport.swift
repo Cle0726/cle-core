@@ -98,7 +98,7 @@ enum SchoolScripts {
     static func tableRules() throws -> String { try self.read("read-table.txt") }
 
     /// Runs in every page of a school's site.
-    static func signIn() throws -> String { try self.read("signin.js") }
+    static func signIn(browser: Bool = false) throws -> String { try self.read(browser ? "portal-session.js" : "signin.js") }
 
     /// Schools whose name or id contains what was typed; for a school that is not there, the general systems.
     static func matching(_ schools: [School], _ typed: String) -> [School] {
@@ -196,6 +196,9 @@ final class TimetableImport {
     @ObservationIgnored private let watch: TableWatch?
     @ObservationIgnored private var pending: (id: String, work: Task<Void, Never>)?
     @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var menus = 0
+    @ObservationIgnored private var proposedStart: String?
+    @ObservationIgnored private var proposedSlots: [TimeSlot] = []
     @ObservationIgnored private var confirmed = false
     @ObservationIgnored private let readLimit: Duration
     /// A week of classes is a few thousand characters; more is not a timetable.
@@ -233,6 +236,9 @@ final class TimetableImport {
         self.trouble = nil
         self.confirmed = false
         self.asking = asking
+        self.table = nil
+        self.proposedStart = nil
+        self.proposedSlots = []
         self.notices = []
         self.running = true
         self.question = nil
@@ -248,6 +254,7 @@ final class TimetableImport {
         guard self.running, let message = Self.parse(text) as? [String: Any], let action = message["action"] as? String, let data = message["data"] as? [String: Any] else { return }
         let id = message["id"] as? String
         let title = Self.text(data["title"]), said = Self.text(data["text"])
+        if self.usesModel, !["toast", "done", "menu", "read", "check", "courses", "slots"].contains(action) { return }
         switch (action, id) {
         case ("toast", _): self.tell(said)
         case ("done", _): self.finish()
@@ -270,6 +277,7 @@ final class TimetableImport {
             if self.asking != .everything, let known = self.answers[title], let index = names.firstIndex(of: known) { return self.resolve(id, true, "\(index)") }
             if self.asking == .nothing { return self.resolve(id, true, "null") }
             self.question = ImportQuestion(id: id, title: title, text: "", kind: .pick(items: names, selected: Self.int(data["selected"]) ?? -1))
+        case let ("menu", id?): self.menu(id, said)
         case let ("read", id?): self.read(id, said)
         case let ("check", id?): self.check(id, data)
         case ("notices", _): self.notices = (Self.parse(Self.text(data["json"])) as? [[String: Any]] ?? []).map { Self.text($0["text"]) }.filter { !$0.isEmpty }
@@ -320,10 +328,20 @@ final class TimetableImport {
     }
 
     /// The rules the model follows are the app's own; all the page gives is the text to read.
-    private func read(_ id: String, _ text: String) {
+    private func menu(_ id: String, _ labels: String) {
+        let choices = labels.components(separatedBy: "|")
+        guard self.usesModel, (2...8).contains(choices.count), choices.allSatisfy(LastSchool.menuNames.contains) else { return self.resolve(id, true, "null") }
+        let key = "菜单：" + labels
+        if let known = self.answers[key], choices.contains(known) { return self.resolve(id, true, Self.quoted(known)) }
+        guard self.menus < 2, self.pending == nil else { return self.resolve(id, true, "null") }
+        self.menus += 1
+        self.read(id, key, choices: choices)
+    }
+
+    private func read(_ id: String, _ text: String, choices: [String]? = nil) {
         guard let model else { return self.resolve(id, true, "null") }
         let print = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-        if self.watch?.skip(print) == true { return self.resolve(id, true, "null") }
+        if choices == nil, self.watch?.skip(print) == true { return self.resolve(id, true, "null") }
         let refused: String? = self.pending != nil ? "正在读上一页"
             : text.utf16.count > Self.mostText ? "这一页内容太多，打开只有课表的那一页"
             : self.reads >= Self.mostReads ? "读了太多次，退出后再试" : nil
@@ -333,11 +351,11 @@ final class TimetableImport {
         }
         self.reads += 1
         self.confirmed = false
-        self.table = print
+        self.table = choices == nil ? print : nil
         self.trouble = nil
-        self.message = "找到课表，正在读…"
+        self.message = choices == nil ? "找到课表，正在读…" : "正在找课表…"
         self.reading = true
-        let limit = self.readLimit
+        let limit = choices == nil ? self.readLimit : .seconds(8)
         let work = Task { [weak self] in
             let result: Result<String, Error>
             do {
@@ -356,6 +374,12 @@ final class TimetableImport {
             guard !Task.isCancelled, let self else { return }
             self.pending = nil
             self.reading = false
+            if let choices {
+                guard case let .success(answer) = result, let object = Self.parse(answer) as? [String: Any],
+                      let choice = object["menu"] as? String, choices.contains(choice) else { return self.resolve(id, true, "null") }
+                self.answers[text] = choice
+                return self.resolve(id, true, Self.quoted(choice))
+            }
             switch result {
             case let .success(said): self.resolve(id, true, Self.quoted(said))
             case let .failure(error):
@@ -372,6 +396,12 @@ final class TimetableImport {
 
     private func check(_ id: String, _ data: [String: Any]) {
         guard self.model != nil else { return self.resolve(id, true, "false") }
+        self.proposedStart = Day(data["semesterStart"] as? String)?.text
+        let slots = Self.slots(Self.parse(Self.text(data["slots"])) as? [[String: Any]] ?? [])
+        let valid = slots.count <= 20 && slots.enumerated().allSatisfy { index, slot in
+            slot.number == index + 1 && slot.start < slot.end && (index == 0 || slots[index - 1].end <= slot.start)
+        }
+        self.proposedSlots = valid ? slots : []
         // By itself Pinkie never says yes.
         if self.asking == .nothing {
             if let print = self.table, let found = Self.parse(Self.text(data["courses"])) as? [[String: Any]] {
@@ -414,7 +444,6 @@ final class TimetableImport {
     private func finish() {
         self.running = false
         self.question = nil
-        // A page the model reads never says when the semester starts; what the user said before still holds.
         let startMissing = !self.knowsStart && (!self.usesModel || self.store.timetable.semesterStart == nil)
         if self.courses > 0 { self.needsSetup = startMissing || (!self.knowsSlots && self.store.timetable.needsSlots) }
     }
@@ -435,6 +464,10 @@ final class TimetableImport {
         guard !kept.isEmpty else { return false }
         let all = kept + table.courses.filter(\.mine)
         table.school = self.school
+        if table.semesterStart == nil { table.semesterStart = self.proposedStart }
+        if table.slots.isEmpty, table.seasons.isEmpty, self.proposedSlots.count >= (kept.compactMap(\.to).max() ?? 0) {
+            table.slots = self.proposedSlots
+        }
         table.courses = all
         table.changes.removeAll { change in !all.contains { $0.id == change.course } }
         table.totalWeeks = max(table.totalWeeks, all.flatMap(\.weeks).max() ?? 0)
@@ -452,6 +485,7 @@ final class TimetableImport {
     }
 
     private func keepSlots(_ text: String) throws {
+        if self.usesModel { return } // Saved together with the reviewed courses.
         guard let found = Self.parse(text) as? [[String: Any]] else { throw Unreadable() }
         let slots = Self.slots(found)
         guard !slots.isEmpty else { return }

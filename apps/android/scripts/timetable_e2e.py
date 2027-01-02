@@ -147,7 +147,7 @@ def as_root():
 def import_from(site, go=None):
     press('^从学校导入$')
     # Not on the list: the general systems are.
-    type_in('^搜学校$', 'nosuchschool')
+    type_in('^学校或网址$', 'nosuchschool')
     press('^正方教务')
     (go or go_to)(site)
 
@@ -382,7 +382,7 @@ def another_school():
     open_timetable()
     fake_school.sessions.clear()
     press('^从学校导入$', seconds=60)
-    type_in('^搜学校$', 'nosuchschool')
+    type_in('^学校或网址$', 'nosuchschool')
     press('^其他学校$')
     go_to(f'{SITE}/other/')
     wait('教务系统登录')
@@ -479,7 +479,7 @@ def another_school():
     set_clock('030809002027.00')
     look()
     expect_reminder('教务系统要重新登录')
-    assert len(fake_school.wrong) == looked_from + 1, fake_school.wrong
+    assert len(fake_school.wrong) == looked_from, 'browser mode must not submit a password'
     sh('cmd', 'statusbar', 'expand-notifications')
     time.sleep(2)
     shot('30-signed-out')
@@ -491,11 +491,12 @@ def another_school():
 
     # The same waiting and failing, at night.
     press('^教务系统要重新登录$')
-    type_in('^搜学校$', 'nosuchschool')
+    type_in('^学校或网址$', 'nosuchschool')
     press('^其他学校$')
     wait('教务系统登录')
-    # The saved sign-in was refused once, so the form is filled in again but the press is left to the user.
-    wait(f'^{fake_school.NAME}$')
+    # Browser mode leaves re-authentication to the student, even if the site once accepted a password.
+    type_in('^学号$', fake_school.NAME)
+    type_in('^密码$', fake_school.SECRET)
     fake_school.slow.append(1)
     fake_school.refuse.append(1)
     press('^登 ?录$')

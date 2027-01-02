@@ -297,7 +297,7 @@ class TimetableImport(
     reads++
     confirmed = false
     table = print.takeIf { choices == null }
-    _state.value = _state.value.copy(reading = true, trouble = null, message = if (choices == null) "正在读课表…" else "正在找课表…")
+    _state.value = _state.value.copy(reading = true, trouble = null, message = if (choices == null) "找到课表，正在读…" else "正在找课表…")
     val job =
       model.scope.launch(start = CoroutineStart.LAZY) {
         var why = "等了太久，没有读出来"

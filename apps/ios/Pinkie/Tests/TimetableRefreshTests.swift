@@ -76,6 +76,33 @@ struct TimetableRefreshTests {
 
     // MARK: Reading with the model
 
+    @Test func browserRefreshUsesStableRoutesOnly() {
+        let migrated = LastSchool(id: "LZZY", script: "PINKIE-zhengfang.js", address: "http://old.invalid", page: "http://old.invalid/login").forRefresh
+        #expect(migrated == LastSchool(id: "LZZY", script: "PINKIE-any.js", address: "https://lzpu.edu.cn/"))
+        #expect(LastSchool.route("https://teach.school.test/index.html?ticket=example#/kb") == "https://teach.school.test/index.html#/kb")
+        #expect(LastSchool.route("https://user:pass@school.test/").isEmpty)
+        #expect(LastSchool.route("https://cn.bing.com/search?q=school").isEmpty)
+    }
+
+    @Test func proposalCarriesReminderAndNextWeekBeforeSaving() async throws {
+        let store = self.store()
+        var proposed: Timetable?
+        let watch = TableWatch(skip: { _ in false }, failed: {}, proposed: { _, next in proposed = next })
+        let importing = TimetableImport(school: "测试大学", store: store, model: { _ in "{}" }, watch: watch)
+        importing.begin(.nothing)
+        self.send(importing, "read", ["text": "高数"])
+        await self.wait { !importing.reading }
+        self.send(importing, "check", [
+            "courses": #"[{"name":"高数","day":1,"startSection":1,"endSection":1,"weeks":[1,2]}]"#,
+            "slots": #"[{"number":1,"startTime":"08:00","endTime":"08:45"}]"#,
+            "semesterStart": "2027-03-01",
+        ])
+        let table = try #require(proposed)
+        #expect(store.timetable.courses.isEmpty)
+        #expect(table.reminders(after: Moment(self.monday, 420), limit: 1).first?.at == Moment(self.monday, 460))
+        #expect(table.weekAhead(self.monday + 5)?.week == "2027-03-08")
+    }
+
     private let found = #"[{"name":"大学英语","position":"外语楼302","day":2,"startSection":3,"endSection":4,"weeks":[1,2]}]"#
 
     private func store() -> TimetableStore { TimetableStore(file: .temporaryDirectory.appending(path: "\(UUID()).json")) { _ in } }

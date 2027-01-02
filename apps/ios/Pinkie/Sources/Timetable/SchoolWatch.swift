@@ -179,18 +179,28 @@ final class SchoolWatch {
 
     /// The model read a page that changed; when the user has not imported any classes yet, save them
     /// automatically so signing in alone is enough; otherwise keep old classes until the user checks.
-    func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async {
+    @discardableResult
+    func consider(_ old: Timetable, _ table: String, _ proposed: Timetable) async -> Bool {
         func classes(_ timetable: Timetable) -> Set<String> {
             Set(timetable.courses.filter { !$0.mine }.map { "\($0.name)|\($0.day)|\($0.from ?? 0)|\($0.to ?? 0)|\($0.start ?? "")|\($0.weeks)|\($0.room)" })
         }
-        if classes(old) == classes(proposed) { return self.memory.read(table) }
-        if old.courses.isEmpty, !proposed.courses.isEmpty {
-            try? self.store.update { $0 = proposed }
+        if classes(old) == classes(proposed) {
+            do {
+                try self.store.update {
+                    $0.semesterStart = proposed.semesterStart
+                    $0.slots = proposed.slots
+                }
+            } catch { return false }
+            self.memory.read(table)
+            return true
+        }
+        if classes(old).isEmpty, !classes(proposed).isEmpty {
+            do { try self.store.update { $0 = proposed } } catch { return false }
             self.memory.read(table)
             self.settle(read: true)
             await self.planWeek()
             await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会定时自动更新")
-            return
+            return true
         }
         let found = changes(from: old, to: proposed, today: Day(Date()))
         self.remember(found)
@@ -200,6 +210,7 @@ final class SchoolWatch {
             let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
             await self.show("changed", "课表有变动，打开核对", what.isEmpty ? "学校的课表和手机里的不一样了" : what)
         }
+        return true
     }
 
     private func settle(read: Bool) {
@@ -213,15 +224,19 @@ final class SchoolWatch {
     }
 
     private func visit(_ last: LastSchool, school: String, within seconds: Double) async -> (Visit, [String]) {
-        guard let adapter = (try? SchoolScripts.schools())?.lazy.flatMap(\.adapters).first(where: { $0.script == last.script }),
+        guard let source = (try? SchoolScripts.schools())?.first(where: { $0.id == last.id }),
+              let adapter = source.adapters.first(where: { $0.script == last.script }),
               let script = try? SchoolScripts.runnable(adapter) else { return (.nothing, []) }
+        let browser = adapter.readsByModel
+        if browser, !self.memory.keep || last.address.isEmpty { return (.nothing, []) }
+        let start = browser && !last.page.isEmpty ? last.page : last.address
         let site = SchoolSite(), signIn = SchoolVisit(self.memory)
         let (ends, end) = AsyncStream.makeStream(of: Visit.self)
         let old = self.store.timetable
         var proposed: (table: String, timetable: Timetable)?
         let watch = TableWatch(
             skip: { [memory] table in
-                if memory.knows(table) {
+                if old.courses.contains(where: { !$0.mine }), memory.knows(table) {
                     end.yield(.same)
                     return true
                 }
@@ -239,7 +254,7 @@ final class SchoolWatch {
                 proposed = (table, timetable)
                 end.yield(.same)
             })
-        let importing = TimetableImport(school: school, store: self.store, answers: last.answers, model: adapter.readsByModel ? self.tableModel : nil, watch: watch)
+        let importing = TimetableImport(school: school.isEmpty ? source.name : school, store: self.store, answers: last.answers, model: browser ? self.tableModel : nil, watch: watch)
         // The script for any page of the system need not be at the page the user was on; a page read by the model does.
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         var redirectedSSO = false
@@ -247,6 +262,23 @@ final class SchoolWatch {
         site.hide()
         importing.answer = { [weak site] in site?.run($0) }
         site.onMessage = { [weak site] origin, message in
+            if browser {
+                guard self.memory.keep, self.memory.last == last else { return }
+                if last.id == "LZZY", !origin.hasPrefix("https://") { return }
+                let action = pageSays(message)
+                if action == "form" || action == "qr" {
+                    end.yield(.signIn)
+                    return
+                }
+                guard let host = URL(string: origin)?.host, host == site?.view.url?.host, host == URL(string: start)?.host else { return }
+                if action == "clear" || action == "portal" {
+                    importing.begin(.nothing)
+                    site?.run(script)
+                } else {
+                    importing.receive(message)
+                }
+                return
+            }
             importing.receive(message)
             if importing.needsSetup != nil { end.yield(.read) }
             if let fill = signIn.receive(origin, message) { site?.run(fill) }
@@ -287,9 +319,9 @@ final class SchoolWatch {
             default: break
             }
         }
-        site.listen()
+        site.listen(browser: browser)
         if last.desktop { site.switchPages() }
-        site.go(last.address)
+        site.go(start)
         let clock = Task {
             try await Task.sleep(for: .seconds(seconds))
             end.yield(.nothing)
@@ -301,8 +333,18 @@ final class SchoolWatch {
         }
         clock.cancel()
         importing.cancel()
+        let target = LastSchool.route(site.view.url?.absoluteString ?? "")
         site.close()
-        if let proposed { await self.consider(old, proposed.table, proposed.timetable) }
+        if let proposed {
+            guard self.memory.keep, self.memory.last == last, self.store.timetable == old,
+                  await self.consider(old, proposed.table, proposed.timetable) else { return (.nothing, []) }
+            if !target.isEmpty, self.memory.last == last {
+                var verified = last
+                verified.page = target
+                verified.answers = importing.answers
+                self.memory.last = verified
+            }
+        }
         return (visit, importing.notices)
     }
 

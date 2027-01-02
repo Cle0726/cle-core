@@ -267,9 +267,10 @@ class SchoolWatch(
       page.view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY))
       page.view.layout(0, 0, 1080, 2000)
       page.view.onResume()
-      page.listen(scripts.signIn(browser)) { origin, message ->
+      page.listen(scripts.signIn(browser), browser = browser) { origin, message ->
         if (browser) {
           if (ended.isCompleted || page.failing || !memory.keep || memory.last != last) return@listen
+          if (last.id == "LZZY" && !origin.startsWith("https://")) return@listen
           val action = pageSays(message)
           if (action == "form" || action == "qr") {
             ended.complete(Visit.SignIn)

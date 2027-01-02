@@ -297,10 +297,11 @@ private fun SchoolBrowser(
 
   LaunchedEffect(Unit) {
     allSchools = withContext(Dispatchers.IO) { runCatching { SchoolScripts(app.assets).schools() }.getOrDefault(emptyList()) }
-    page.listen(SchoolScripts(app.assets).signIn(browser = adapter.readsByModel)) { origin, message ->
+    page.listen(SchoolScripts(app.assets).signIn(browser = adapter.readsByModel), browser = adapter.readsByModel) { origin, message ->
       if (page.failing) return@listen
       if (adapter.readsByModel) {
         val current = page.view.url ?: return@listen
+        if (school.id == "LZZY" && !current.startsWith("https://")) return@listen
         if (isSearchEngineUrl(current) || hostOfUrl(origin) != hostOfUrl(current)) return@listen
         when (pageSays(message)) {
           "form", "qr" -> {
@@ -433,6 +434,7 @@ private fun SchoolBrowser(
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
             page.unreachable -> "网页打不开"
+            adapter.readsByModel && page.address.startsWith("http://") && school.id == "LZZY" -> "当前连接未加密，请勿登录"
             state.reading -> state.message ?: "正在读课表…"
             state.trouble != null -> state.trouble.orEmpty()
             // Saved, and about to leave this page: nothing left to read or to press.
@@ -441,7 +443,7 @@ private fun SchoolBrowser(
             statusNote != null -> statusNote.orEmpty()
             signedIn -> state.message ?: "正在找课表…"
             trouble != null -> trouble.orEmpty()
-            scanning -> "等待扫码"
+            scanning -> if (adapter.readsByModel) "等待扫码" else "微信扫码登录后自动导入"
             else -> "在学校页面登录"
           }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = if (state.trouble != null || page.unreachable) MaterialTheme.colorScheme.error else LocalGlass.current.inkSoft, maxLines = 2)
@@ -451,6 +453,9 @@ private fun SchoolBrowser(
         }
         if (state.trouble != null || page.unreachable) {
           MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
+          if (page.unreachable && school.id == "LZZY" && page.address == adapter.url) {
+            QuietPill("仅浏览官网首页（HTTP）", modifier = Modifier.fillMaxWidth()) { page.go("http://www.lzpu.edu.cn/") }
+          }
         }
         Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
           SwitchRow(if (adapter.readsByModel) "自动更新" else "保持登录", on = keep, enabled = true) {
@@ -475,7 +480,8 @@ private fun SchoolBrowser(
             }
           }
         }
-        if ((!adapter.readsByModel || !signedIn) && page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
+        val publicOnly = school.id == "LZZY" && page.address.startsWith("http://")
+        if (!publicOnly && (!adapter.readsByModel || !signedIn) && page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
           MainPill(text = if (adapter.readsByModel) "找课表" else "登录完成，后台找课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { finishLoginInBackground() }
         }
       }

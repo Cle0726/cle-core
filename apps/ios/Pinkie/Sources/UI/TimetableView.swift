@@ -54,6 +54,8 @@ struct TimetableView: View {
                         Button("教务系统要重新登录") { self.importing = true }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
                     } else if self.watch.changed {
                         Button("课表有变动，点这里核对") { self.review() }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
+                    } else if !self.store.timetable.courses.isEmpty, self.store.timetable.semesterStart == nil || self.store.timetable.needsSlots {
+                        Button("补全上课时间") { self.panel = .setup }.font(.caption).buttonStyle(.plain).foregroundStyle(Glass.accent)
                     } else if let line = self.updated {
                         Text(line).font(.caption).foregroundStyle(Glass.inkSoft)
                     }
