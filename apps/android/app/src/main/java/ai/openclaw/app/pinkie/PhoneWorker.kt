@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestRejected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -78,6 +79,25 @@ internal class PhoneWorker(
         else -> null
       }
     return reply?.trim()?.takeIf { it.isNotEmpty() && it != "NO_REPLY" }
+  }
+
+  // agent.wait can finish just before the gateway clears its active-run guard.
+  // Retry only that explicit refusal; never replay the execution or a lost acknowledgement.
+  private suspend fun archive(): Boolean {
+    val params =
+      buildJsonObject {
+        put("key", key)
+        put("archived", true)
+      }
+    for (attempt in 0..2) {
+      try {
+        return call("sessions.patch", params, 5_000L)["ok"] == JsonPrimitive(true)
+      } catch (error: GatewayRequestRejected) {
+        if (error.gatewayError.message != "Cannot archive a session with an active run." || attempt == 2) return false
+        delay(350L * (attempt + 1))
+      }
+    }
+    return false
   }
 
   suspend fun run(
@@ -159,15 +179,7 @@ internal class PhoneWorker(
     // Only the internally generated key can reach this call. Preserve the archived transcript.
     return try {
       progress("正在归档")
-      val archived =
-        call(
-          "sessions.patch",
-          buildJsonObject {
-            put("key", key)
-            put("archived", true)
-          },
-        )
-      receipt.copy(archived = archived["ok"] == JsonPrimitive(true))
+      receipt.copy(archived = archive())
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (_: Exception) {

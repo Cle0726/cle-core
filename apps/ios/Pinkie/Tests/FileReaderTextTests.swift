@@ -97,6 +97,32 @@ struct FileReaderTextTests {
         #expect(pc.asked.count == 1)
     }
 
+    @MainActor @Test func onlyTheTerminalWorkersArchiveCanRetryAnActiveRunRefusal() async throws {
+        for busy in [true, false] {
+            let pc = FakeComputer()
+            let child = PhoneWorker(parent: "agent:main:pinkie-phone") { method, params, timeout in
+                let data = try await pc.request(method, params, timeout)
+                if method == "sessions.patch", pc.asked.filter({ $0.hasPrefix("sessions.patch ") }).count == 1 {
+                    let reason = busy ? "Cannot archive a session with an active run." : "Not authorized."
+                    throw PinkieProblem(text: reason, code: "INVALID_REQUEST")
+                }
+                return data
+            }
+            let id = child.id.uuidString.lowercased()
+            pc.answers["chat.send"] = "{\"runId\":\"\(id)\",\"status\":\"started\"}"
+            pc.answers["agent.wait"] = "{\"runId\":\"\(id)\",\"status\":\"ok\"}"
+            pc.answers["chat.history"] = #"{"messages":[{"role":"assistant","content":"完成"}]}"#
+            pc.answers["sessions.patch"] = #"{"ok":true}"#
+            let receipt = try await child.run("任务") { _ in }
+            #expect(receipt.text == "完成")
+            #expect(receipt.archived == busy)
+            #expect(pc.asked.filter { $0.hasPrefix("chat.send ") }.count == 1)
+            let patches = pc.asked.filter { $0.hasPrefix("sessions.patch ") }
+            #expect(patches.count == (busy ? 2 : 1))
+            #expect(patches.allSatisfy { $0.contains(child.key) })
+        }
+    }
+
     @Test func pagesPreserveChineseAndEmoji() {
         let text = String(repeating: "文", count: 899) + "📖\n" + String(repeating: "课表,星期三,第一节\n", count: 280)
         let pages = FileReaderText.pages(text)

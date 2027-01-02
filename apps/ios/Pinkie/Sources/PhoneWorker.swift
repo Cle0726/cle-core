@@ -52,6 +52,25 @@ final class PhoneWorker {
         return clean.isEmpty || clean == "NO_REPLY" ? nil : clean
     }
 
+    // A terminal snapshot can arrive just before the active-run guard is released.
+    // Only an explicit refusal is retryable, never a lost acknowledgement.
+    private func archive() async throws -> Bool {
+        for attempt in 0..<3 {
+            try Task.checkCancellation()
+            do {
+                let reply = try await self.call("sessions.patch", ["key": self.key, "archived": true], timeout: 5)
+                return reply["ok"] as? Bool == true
+            } catch let problem as PinkieProblem where problem.code != nil &&
+                problem.text == "Cannot archive a session with an active run." && attempt < 2 {
+                try await Task.sleep(for: .milliseconds(350 * (attempt + 1)))
+            } catch {
+                try Task.checkCancellation()
+                return false
+            }
+        }
+        return false
+    }
+
     func run(_ prompt: String, progress: @MainActor (String) async -> Void) async throws -> WorkReceipt {
         let unknown = WorkReceipt(text: "暂未确认执行结果，没有自动重发。", result: .failed)
         guard !self.consumed else { return unknown }
@@ -107,9 +126,7 @@ final class PhoneWorker {
         }
         guard terminal else { return unknown }
         await progress("正在归档")
-        let archived = try? await self.call("sessions.patch", ["key": self.key, "archived": true])
-        try Task.checkCancellation()
-        receipt.archived = archived?["ok"] as? Bool == true
+        receipt.archived = try await self.archive()
         return receipt
     }
 }

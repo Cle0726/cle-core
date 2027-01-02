@@ -1,6 +1,8 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.chat.ChatSendOutcome
+import ai.openclaw.app.gateway.GatewayRequestRejected
+import ai.openclaw.app.gateway.GatewaySession
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -13,6 +15,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComputerHandoffTest {
+  @Test
+  fun onlyTheTerminalWorkersArchiveCanRetryAnActiveRunRefusal() =
+    runTest {
+      for (busy in listOf(true, false)) {
+        var sends = 0
+        var patches = 0
+        lateinit var worker: PhoneWorker
+        worker =
+          PhoneWorker("agent:main:pinkie-phone") { method, raw, _ ->
+            when (method) {
+              "chat.send" -> {
+                sends++
+                """{"runId":"${worker.id}","status":"started"}"""
+              }
+              "agent.wait" -> """{"runId":"${worker.id}","status":"ok"}"""
+              "chat.history" -> """{"messages":[{"role":"assistant","content":"完成"}]}"""
+              "sessions.patch" -> {
+                assertEquals(
+                  worker.key,
+                  Json
+                    .parseToJsonElement(raw)
+                    .jsonObject
+                    .getValue("key")
+                    .jsonPrimitive.content,
+                )
+                patches++
+                if (patches == 1) {
+                  val reason = if (busy) "Cannot archive a session with an active run." else "Not authorized."
+                  throw GatewayRequestRejected(GatewaySession.ErrorShape("INVALID_REQUEST", reason))
+                }
+                """{"ok":true}"""
+              }
+              else -> error(method)
+            }
+          }
+        val receipt = worker.run("任务") {}
+        assertEquals("完成", receipt.text)
+        assertEquals(busy, receipt.archived)
+        assertEquals(1, sends)
+        assertEquals(if (busy) 2 else 1, patches)
+      }
+    }
+
   @Test
   fun twoTasksBelowOneUserRoomHaveSeparateWorkerKeysAndOnlyWorkersArchive() =
     runTest {
