@@ -120,7 +120,7 @@ struct DirectChatPane: View {
                 RibbonDock(
                     folded: self.$folded,
                     touch: self.touch,
-                    ongoing: self.busy || self.activeTask != nil || self.hasPendingCard,
+                    ongoing: self.busy || self.direct.local.reading != nil || self.activeTask != nil || self.hasPendingCard,
                     keyboardUp: self.composing,
                     onSchedule: self.onSchedule) {
                     self.composer
@@ -235,7 +235,7 @@ struct DirectChatPane: View {
             if self.direct.local.reading != nil {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.mini).tint(Glass.rose)
-                    Text("正在读本页").font(.song(16, .semibold)).foregroundStyle(Glass.ink)
+                    Text("正在阅读").font(.song(16, .semibold)).foregroundStyle(Glass.ink)
                     Spacer()
                     Button("停止") { self.direct.local.cancel() }.buttonStyle(.plain).foregroundStyle(Glass.inkSoft)
                 }.frame(minHeight: 48).padding(.horizontal, 16).letterPaper()

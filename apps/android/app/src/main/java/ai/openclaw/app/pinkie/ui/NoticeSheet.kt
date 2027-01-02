@@ -305,7 +305,7 @@ internal fun NoticeSheet(
                 if (app.phoneData === owner && app.directChat.askFile(excerpt, question.ifBlank { "总结这页的要点" })) {
                   onClose()
                 } else {
-                  problem = "正在读另一页，请稍后再试"
+                  problem = "正在阅读，请稍后再试"
                 }
               }
             }

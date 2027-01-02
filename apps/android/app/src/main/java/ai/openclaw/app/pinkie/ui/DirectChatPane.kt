@@ -112,10 +112,12 @@ internal fun DirectChatPane(
   var reading by remember { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
 
-  LaunchedEffect(shared, state.sending) {
+  val readingFile by app.directChat.local.reading
+    .collectAsState()
+  LaunchedEffect(shared, readingFile) {
     val arrived = shared ?: return@LaunchedEffect
     if (arrived.external && arrived.files.isEmpty() && arrived.text.isNotBlank()) {
-      if (!state.sending && app.directChat.send(arrived.text, timetable, shared = true)) app.pinkieShare.consume(arrived)
+      if (readingFile == null && app.directChat.send(arrived.text, timetable, shared = true)) app.pinkieShare.consume(arrived)
       return@LaunchedEffect
     }
     app.pinkieShare.consume(arrived)
@@ -129,8 +131,6 @@ internal fun DirectChatPane(
 
   val listState = rememberLazyListState()
   flights.AnchorSends(listState)
-  val readingFile by app.directChat.local.reading
-    .collectAsState()
   val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null || readingFile != null
   val isEmpty = state.messages.isEmpty() && !hasLive
   val shownPlan = activePlan?.takeIf { it.items.isNotEmpty() && (activeTask != null || state.messages.lastOrNull()?.fromComputer == true) }
@@ -198,7 +198,7 @@ internal fun DirectChatPane(
               item(key = "file-worker") {
                 Row(Modifier.fillMaxWidth().letterPaper().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                   CircularProgressIndicator(Modifier.size(14.dp), color = stationeryRose(), strokeWidth = 2.dp)
-                  Text("正在读本页", Modifier.weight(1f), color = LocalGlass.current.ink, fontFamily = songti)
+                  Text("正在阅读", Modifier.weight(1f), color = LocalGlass.current.ink, fontFamily = songti)
                   TextButton(onClick = app.directChat.local::cancel) { Text("停止", color = LocalGlass.current.inkSoft) }
                 }
               }
@@ -287,7 +287,7 @@ internal fun DirectChatPane(
         }
       }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending || activeTask != null || waitingCount > 0, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending || readingFile != null || activeTask != null || waitingCount > 0, onSchedule) {
         DirectComposer(
           input = input,
           flights = flights,

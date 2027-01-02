@@ -24,7 +24,8 @@ internal class PhoneLocalWork(
 
   @Synchronized
   fun read(
-    input: List<DirectChatTurn>,
+    input: suspend () -> List<DirectChatTurn>,
+    failure: String,
     stream: suspend (List<DirectChatTurn>, (String) -> Unit) -> String,
     report: (String, String, String) -> Unit,
   ): Boolean {
@@ -36,7 +37,9 @@ internal class PhoneLocalWork(
         val partial = StringBuilder()
         val answer =
           try {
-            val body = stream(input) { partial.append(it) }
+            val turns = input()
+            coroutineContext.ensureActive()
+            val body = stream(turns) { partial.append(it) }
             coroutineContext.ensureActive()
             streamingReply(body.ifBlank { partial.toString() }).trim()
           } catch (cancelled: CancellationException) {
@@ -45,7 +48,7 @@ internal class PhoneLocalWork(
             ""
           }
         if (_reading.value == id) {
-          report(id, answer.ifEmpty { "没能读完，请重新选择这一页。" }, if (answer.isBlank()) "error" else "final")
+          report(id, answer.ifEmpty { failure }, if (answer.isBlank()) "error" else "final")
         }
       }
     job = child

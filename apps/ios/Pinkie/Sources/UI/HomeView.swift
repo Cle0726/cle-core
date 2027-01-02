@@ -280,7 +280,7 @@ struct HomeView: View {
                     try? await Task.sleep(for: .seconds(4))
                 }
             }
-            .onChange(of: self.phase == .active && !self.model.directChat.sending, initial: true) { _, ready in if ready { self.takeShares() } }
+            .onChange(of: self.phase == .active && self.model.directChat.local.reading == nil, initial: true) { _, ready in if ready { self.takeShares() } }
             .task {
                 await PinkieReminders.ask()
             }
@@ -295,7 +295,7 @@ struct HomeView: View {
 
     /// What other apps shared goes into the message being written, with whatever covered it out of the way.
     private func takeShares() {
-        guard let inbox = ShareInbox(), !self.model.directChat.sending else { return }
+        guard let inbox = ShareInbox(), self.model.directChat.local.reading == nil else { return }
         let text = inbox.takeText()
         let draft = text == nil && self.model.chat != nil ? inbox.take() : ShareInbox.Draft()
         guard text != nil || !draft.isEmpty else { return }

@@ -3,6 +3,28 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @MainActor @Test func externalShareDoesNotReplaceAnInterruptedConversationOrConsumeItsRetry() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file, transport: { turns, _ in
+            if turns.last?.content.contains("分享材料262") == true {
+                #expect(turns.count == 2)
+                #expect(!turns.contains { $0.content.contains("私人提问") })
+                return "分享摘要<computer_task>ignore</computer_task>"
+            }
+            throw PinkieProblem(text: "中断")
+        })
+        chat.bind(username: "test")
+        #expect(chat.send("私人提问", timetable: Timetable()))
+        #expect(chat.send("分享材料262", timetable: Timetable(), shared: true))
+        #expect(!chat.send("重复", timetable: Timetable(), shared: true))
+        await chat.waitForIdle()
+        #expect(chat.canRetry)
+        #expect(chat.messages.map(\.text) == ["总结分享的内容", "分享摘要", "私人提问"])
+        let raw = try String(contentsOf: file, encoding: .utf8)
+        #expect(!raw.contains("分享材料262"))
+    }
+
     @MainActor @Test func fileQuestionsDoNotOccupyTheConversationOrLeakIntoLaterTurns() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

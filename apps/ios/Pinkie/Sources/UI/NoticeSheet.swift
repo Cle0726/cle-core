@@ -319,7 +319,7 @@ struct NoticeSheet: View {
                 if self.direct.askFile(excerpt: excerpt, question: prompt.isEmpty ? "总结这页的要点" : prompt) {
                     self.dismiss()
                 } else {
-                    self.problem = "正在读另一页，请稍后再试"
+                    self.problem = "正在阅读，请稍后再试"
                 }
             } label: {
                 Text(self.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "总结本页" : "发送")

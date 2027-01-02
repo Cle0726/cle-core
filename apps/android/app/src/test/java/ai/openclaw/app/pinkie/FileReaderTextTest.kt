@@ -20,6 +20,48 @@ class FileReaderTextTest {
   @get:Rule val folder = TemporaryFolder()
 
   @Test
+  fun externalShareCanFinishDuringAConversationWithoutTakingOverItsReplyOrRetry() =
+    runTest {
+      val gate = CompletableDeferred<Unit>()
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "share.json"),
+          { turns, _ ->
+            if (turns.last().content.contains("分享材料262")) {
+              assertEquals(2, turns.size)
+              assertFalse(turns.any { it.content.contains("私人提问") })
+              "分享摘要<computer_task>ignore</computer_task>"
+            } else {
+              gate.await()
+              "主聊回复"
+            }
+          },
+          this,
+        )
+      chat.bind("test")
+      assertTrue(chat.send("私人提问", Timetable()))
+      assertTrue(chat.send("分享材料262", Timetable(), shared = true))
+      assertFalse(chat.send("重复", Timetable(), shared = true))
+      runCurrent()
+      assertTrue(chat.state.value.sending)
+      assertNull(chat.local.reading.value)
+      assertEquals(
+        "分享摘要",
+        chat.state.value.messages
+          .last()
+          .text,
+      )
+      gate.complete(Unit)
+      advanceUntilIdle()
+      assertEquals(
+        listOf("私人提问", "主聊回复", "总结分享的内容", "分享摘要"),
+        chat.state.value.messages
+          .map { it.text },
+      )
+      assertFalse(File(folder.root, "share.json").readText().contains("分享材料262"))
+    }
+
+  @Test
   fun onePageRunsAlongsideChatAndCannotBeReusedOrLeakIntoLaterTurns() =
     runTest {
       val gate = CompletableDeferred<Unit>()

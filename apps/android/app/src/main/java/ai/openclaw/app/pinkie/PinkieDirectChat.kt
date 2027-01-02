@@ -140,7 +140,6 @@ class PinkieDirectChat(
   )
 
   private val queued = ArrayDeque<Pending>()
-  private val sharedWords = mutableMapOf<String, String>()
   private var endingSeq: Long = 0L
 
   @Volatile private var computerState: () -> DirectComputer = { DirectComputer.OFFLINE }
@@ -259,9 +258,10 @@ class PinkieDirectChat(
   ): Boolean {
     val text = rawText.trim()
     if (text.isEmpty()) return false
-    // What another app shared is summed up, not shown or remembered; its words live only until answered.
-    if (shared) sharedWords[id] = text
-    val row = DirectChatMessage(id, "user", if (shared) "总结分享的内容" else text, System.currentTimeMillis(), shared = shared)
+    if (shared) {
+      return readOnce("总结分享的内容", "没能读完，请重新分享。") { ShareSummary.turns(text) }
+    }
+    val row = DirectChatMessage(id, "user", text, System.currentTimeMillis())
     enqueue(row, timetable, _state.value.messages + row)
     return true
   }
@@ -274,12 +274,19 @@ class PinkieDirectChat(
   ): Boolean {
     val input = FileReaderText.input(excerpt, question) ?: return false
     val title = "问这页文字：" + question.trim()
-    return local.read(input, stream) { id, answer, ending ->
+    return readOnce(title, "没能读完，请重新选择这一页。") { input }
+  }
+
+  private fun readOnce(
+    title: String,
+    failure: String,
+    input: suspend () -> List<DirectChatTurn>,
+  ): Boolean =
+    local.read(input, failure, stream) { id, answer, ending ->
       synchronized(this) {
         if (local.reading.value == id) reportLocal(id, title, answer, ending)
       }
     }
-  }
 
   @Synchronized
   internal fun reportLocal(
@@ -306,7 +313,7 @@ class PinkieDirectChat(
   ): Boolean {
     val rows = _state.value.messages.toMutableList()
     val index = rows.indexOfFirst { it.id == id && it.failed }
-    if (index < 0 || (rows[index].shared && id !in sharedWords)) return false
+    if (index < 0 || rows[index].shared) return false
     rows[index] = rows[index].copy(failed = false)
     enqueue(rows[index], timetable, rows)
     return true
@@ -328,18 +335,12 @@ class PinkieDirectChat(
     val state = _state.value
     _state.value = state.copy(replyingTo = id)
     val row = state.messages.first { it.id == id }
-    val shared = sharedWords[id].takeIf { row.shared }
     val partial = StringBuilder()
     val job =
       scope.launch(start = CoroutineStart.LAZY) {
         try {
-          val computer = if (row.shared) DirectComputer.OFFLINE else computerState()
-          val turns =
-            when {
-              shared != null -> ShareSummary.turns(shared)
-              row.shared -> emptyList()
-              else -> conversation(state, row, timetable, computer)
-            }
+          val computer = computerState()
+          val turns = conversation(state, row, timetable, computer)
           val result =
             stream(turns) { delta ->
               synchronized(this@PinkieDirectChat) {
@@ -410,11 +411,10 @@ class PinkieDirectChat(
       when {
         ending == "aborted" -> streamingReply(said).trim()
         error != null -> ""
-        asked.shared -> streamingReply(said).ifBlank { "没能总结分享的内容。" }
         visibleReply(asked.text) != asked.text -> streamingReply(said)
         else -> LocalAction().settle(asked.text, said, mem, todoBook)
       }
-    if (ending == "final" && error == null && !asked.shared && visibleReply(asked.text) == asked.text) {
+    if (ending == "final" && error == null && visibleReply(asked.text) == asked.text) {
       val task = parseComputerTask(said)
       if (task != null) {
         // A request that started without a slot cannot acquire one just because the model took time.
@@ -429,14 +429,9 @@ class PinkieDirectChat(
       }
     }
     val problem = error ?: "模型暂时没有回答。".takeIf { ending == "final" && text.isEmpty() }
-    if (problem != null) {
-      // No retry button for a file excerpt that is intentionally not retained.
-      if (!asked.shared || id in sharedWords) rows[index] = asked.copy(failed = true)
-    } else {
-      sharedWords.remove(id)
-    }
+    if (problem != null) rows[index] = asked.copy(failed = true)
     if (text.isNotEmpty()) {
-      rows.add(index + 1, DirectChatMessage(UUID.randomUUID().toString(), "assistant", text, System.currentTimeMillis(), shared = asked.shared))
+      rows.add(index + 1, DirectChatMessage(UUID.randomUUID().toString(), "assistant", text, System.currentTimeMillis()))
     }
     val how = if (problem != null) "error" else ending
     _state.value = state.copy(messages = rows, streamingText = null, sending = queued.isNotEmpty(), error = problem, lastEnding = nextEnding(how), replyingTo = null)
@@ -455,7 +450,6 @@ class PinkieDirectChat(
     local.cancel()
     dispatch.detach()
     queued.clear()
-    sharedWords.clear()
     _state.value = DirectChatState()
     activeJob?.cancel()
     activeJob = null

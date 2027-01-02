@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One independent model request per page. No main chat history, tools or previous turn.
+/// One independent model request per selected page or share. No main chat history, tools or previous turn.
 @MainActor
 @Observable
 final class PhoneLocalWork {
@@ -9,7 +9,8 @@ final class PhoneLocalWork {
     @ObservationIgnored private var job: Task<Void, Never>?
 
     func read(
-        _ input: [DirectChatTurn],
+        _ input: @escaping @Sendable () async throws -> [DirectChatTurn],
+        failure: String,
         transport: @escaping PinkieDirectChat.Transport,
         report: @escaping @MainActor (String, String, String) -> Void
     ) -> Bool {
@@ -18,14 +19,22 @@ final class PhoneLocalWork {
         self.reading = id
         self.job = Task { @MainActor [weak self] in
             let partial = PageDeltas()
-            let response = try? await transport(input) { delta in await partial.append(delta) }
+            let response: String?
+            do {
+                try Task.checkCancellation()
+                let turns = try await input()
+                try Task.checkCancellation()
+                response = try await transport(turns) { delta in await partial.append(delta) }
+            } catch {
+                response = nil
+            }
             guard let self, self.reading == id, !Task.isCancelled else { return }
             let body = response?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let raw = response == nil ? "" : body.isEmpty ? partial.text : body
             let safe = PhoneLocal.visible(raw, streaming: true).trimmingCharacters(in: .whitespacesAndNewlines)
             self.reading = nil
             self.job = nil
-            report(id, safe.isEmpty ? "没能读完，请重新选择这一页。" : safe, safe.isEmpty ? "error" : "final")
+            report(id, safe.isEmpty ? failure : safe, safe.isEmpty ? "error" : "final")
         }
         return true
     }
