@@ -2,9 +2,9 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.pinkie.ComputerPaper
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.PaperEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieWorkPlan
@@ -226,7 +226,7 @@ internal fun DirectChatPane(
               item(key = msg.id) {
                 val flight = flights[msg.id]
                 Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
-                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null) {
+                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null, app.directChat::sendRevision) {
                     if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                   }
                 }
@@ -314,6 +314,7 @@ private fun DirectMessageRow(
   message: DirectChatMessage,
   flight: Flight?,
   detail: String?,
+  onRevise: (PaperEntry, String) -> String?,
   retry: () -> Unit,
 ) {
   val mine = message.role.equals("user", ignoreCase = true)
@@ -331,16 +332,23 @@ private fun DirectMessageRow(
     }
   } else {
     val paper = remember(message) { message.computerPaper() }
-    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(paper)
+    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(PaperEntry(message.id, paper), onRevise)
   }
 }
 
 @Composable
-private fun ComputerPaperRow(paper: ComputerPaper) {
+internal fun ComputerPaperRow(
+  entry: PaperEntry,
+  onRevise: (PaperEntry, String) -> String?,
+  embedded: Boolean = false,
+) {
+  val paper = entry.paper
   val ink = LocalGlass.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var expanded by remember(paper) { mutableStateOf(false) }
+  var expanded by remember(entry) { mutableStateOf(embedded) }
+  var editing by remember(entry) { mutableStateOf(false) }
+  var change by remember(entry) { mutableStateOf("") }
   var note by remember(paper) { mutableStateOf<String?>(null) }
   var saving by remember(paper) { mutableStateOf(false) }
   val save =
@@ -365,30 +373,56 @@ private fun ComputerPaperRow(paper: ComputerPaper) {
       }
     }
   Column(
-    Modifier
+    (if (embedded) Modifier else Modifier.letterPaper())
       .fillMaxWidth()
-      .letterPaper()
       .animateContentSize(Motion.travel())
       .padding(horizontal = 16.dp, vertical = 8.dp),
   ) {
-    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(paper.name, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink, modifier = Modifier.weight(1f))
-      Text("TXT", style = MaterialTheme.typography.labelSmall, color = ink.inkSoft)
-      Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, if (expanded) "收起正文" else "展开正文", tint = ink.inkSoft)
+    if (!embedded) {
+      Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(paper.name, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink, modifier = Modifier.weight(1f))
+        Text("TXT", style = MaterialTheme.typography.labelSmall, color = ink.inkSoft)
+        Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, if (expanded) "收起正文" else "展开正文", tint = ink.inkSoft)
+      }
     }
     if (expanded) {
       SelectionContainer { Text(paper.content.trimEnd(), fontFamily = songti, color = ink.ink) }
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(note.orEmpty(), style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
-        TextButton(enabled = !saving, onClick = {
+      if (editing) {
+        GlassField(change, {
+          change = it
           note = null
-          try {
-            save.launch(paper.name + ".txt")
-          } catch (_: android.content.ActivityNotFoundException) {
-            note = "无法选择位置"
-          }
-        }) { Text("保存副本", color = ink.primary) }
+        }, "想怎么改？", Modifier.fillMaxWidth().padding(top = 12.dp))
+        Text("正文和要求 · 电脑与在线模型", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+          TextButton(onClick = {
+            editing = false
+            note = null
+          }) { Text("取消", color = ink.inkSoft) }
+          TextButton(enabled = change.isNotBlank(), onClick = {
+            note = onRevise(entry, change)
+            if (note == null) {
+              editing = false
+              change = ""
+            }
+          }) { Text("发送给电脑", color = ink.primary) }
+        }
+      } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+          TextButton(enabled = !saving, onClick = {
+            editing = true
+            note = null
+          }) { Text("改一版", color = ink.primary) }
+          TextButton(enabled = !saving, onClick = {
+            note = null
+            try {
+              save.launch(paper.name + ".txt")
+            } catch (_: android.content.ActivityNotFoundException) {
+              note = "无法选择位置"
+            }
+          }) { Text("保存副本", color = ink.primary) }
+        }
       }
+      note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ink.inkSoft) }
     } else {
       Text(paper.content.trimEnd(), modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(bottom = 8.dp), fontFamily = songti, color = ink.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

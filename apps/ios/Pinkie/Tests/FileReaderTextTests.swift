@@ -12,6 +12,40 @@ struct FileReaderTextTests {
         #expect(FileReaderText.input("本页", question: String(repeating: "问", count: 201)) == nil)
     }
 
+    @MainActor @Test func revisionsTakeOnlyTheSelectedCopyAndKeepBothVersions() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file)
+        chat.bind(username: "test")
+        let source = "本页提纲 · TXT\n\n读书会\n一、开场\n\n— 全文结束 —"
+        chat.appendComputerResult(title: "整理本页提纲", text: source, runKey: "first", result: .replied)
+        chat.appendComputerResult(title: "整理本页提纲", text: source, runKey: "duplicate", result: .replied)
+        chat.appendComputerResult(title: "整理活动文档", text: "未收到完整正文", runKey: "plain", result: .replied)
+        let original = try #require(PaperEntry.recent(chat.messages).first)
+        #expect(PaperEntry.recent(chat.messages).count == 1)
+        #expect(original.id == chat.messages[1].id)
+        var requests: [ComputerTaskRequest] = []
+        chat.setComputerBridge(availability: { .offline }, onDispatch: { requests.append($0); return true })
+        #expect(chat.sendRevision(original, request: "精简") == DirectComputer.offline.blocked)
+        chat.setComputerBridge(availability: { .ready }, onDispatch: { requests.append($0); return true })
+        for bad in [" ", "行\n行", String(repeating: "字", count: 161), "字\u{202e}"] {
+            #expect(chat.sendRevision(original, request: bad) != nil)
+        }
+        #expect(chat.sendRevision(original, request: " 精简 ") == nil)
+        let task = try #require(requests.first)
+        let payload = try #require(task.prompt.split(separator: "\n").last)
+        let body = try JSONDecoder().decode([String].self, from: Data(payload.utf8))
+        #expect(body == ["读书会\n一、开场\n", "精简"])
+        chat.appendComputerResult(title: task.title, text: "修订稿 · TXT\n\n读书会\n开场\n\n— 全文结束 —", runKey: "revision", result: .replied)
+        let recent = PaperEntry.recent(chat.messages)
+        #expect(recent.map(\.paper.name) == ["修订稿", "本页提纲"])
+        #expect(recent.last?.paper == original.paper)
+        chat.reset()
+        #expect(PaperEntry.recent(chat.messages).isEmpty)
+        #expect(chat.sendRevision(original, request: "再改") != nil)
+        #expect(requests.count == 1)
+    }
+
     @MainActor @Test func incompleteDocumentStaysVisibleButOutOfTheNextChatRequest() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

@@ -166,6 +166,20 @@ class PinkieDirectChat(
   }
 
   @Synchronized
+  internal fun sendRevision(
+    entry: PaperEntry,
+    request: String,
+  ): String? {
+    val current =
+      _state.value.messages
+        .lastOrNull { it.id == entry.id }
+        ?.computerPaper()
+    if (current != entry.paper) return "原文档已不在当前对话。"
+    val prompt = entry.paper.revisionPrompt(request) ?: return "请用一句话说明怎么改，最多 160 字。"
+    return sendReviewedTask(ComputerTaskRequest("修改文档", prompt))
+  }
+
+  @Synchronized
   internal fun sendNotice(
     title: String,
     time: String,

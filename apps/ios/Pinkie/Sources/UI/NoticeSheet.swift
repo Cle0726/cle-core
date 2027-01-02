@@ -9,6 +9,12 @@ struct NoticeSheet: View {
     @State private var owner: Int?
     @State private var choosing = false
     @State private var reading = false
+    @State private var paperID: String?
+    @State private var allPapers = false
+    private var selectedPaper: PaperEntry? {
+        guard let id = self.paperID, let paper = self.direct.messages.last(where: { $0.id == id })?.computerPaper else { return nil }
+        return PaperEntry(id: id, paper: paper)
+    }
     @State private var source: String?
     @State private var outline: String?
     @State private var pages: [String] = []
@@ -33,6 +39,7 @@ struct NoticeSheet: View {
     @FocusState private var typing: Bool
     private var readingPage: Bool { !self.pages.isEmpty && self.source == nil && self.outline == nil }
     private var heading: String {
+        if let entry = self.selectedPaper { return entry.paper.name }
         if self.outline != nil { return "整理提纲" }
         if self.preview { return "整理成通知" }
         if self.sent { return "已提交" }
@@ -47,7 +54,8 @@ struct NoticeSheet: View {
 
     private func back() {
         self.problem = nil
-        if self.outline != nil { self.outline = nil; self.expanded = false }
+        if self.paperID != nil { self.paperID = nil }
+        else if self.outline != nil { self.outline = nil; self.expanded = false }
         else if self.preview { self.preview = false; self.expanded = false }
         else if self.source != nil { self.source = nil }
         else if self.asking { self.asking = false }
@@ -59,7 +67,7 @@ struct NoticeSheet: View {
         ZStack {
             Text(self.heading).font(.song(17, .semibold))
             HStack {
-                if self.preview || (!self.pages.isEmpty && !self.saved && !self.sent) {
+                if self.paperID != nil || self.preview || (!self.pages.isEmpty && !self.saved && !self.sent) {
                     Button(action: self.back) { PocketGlyph("chevron.left", 18).frame(width: 44, height: 44) }
                         .accessibilityLabel("返回")
                 }
@@ -83,7 +91,14 @@ struct NoticeSheet: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let outline = self.outline {
+            if let entry = self.selectedPaper {
+                ComputerPaperRow(paper: entry.paper, embedded: true) { change in
+                    guard self.owner == self.todos.generation else { return "对话已切换" }
+                    let problem = self.direct.sendRevision(entry, request: change)
+                    if problem == nil { self.dismiss() }
+                    return problem
+                }.id(entry.id)
+            } else if let outline = self.outline {
                 self.confirmOutline(outline)
             } else if self.source != nil {
                 self.details
@@ -145,6 +160,35 @@ struct NoticeSheet: View {
             }.buttonStyle(QuietPill()).disabled(self.reading || self.direct.draft.isEmpty)
             Text("TXT · MD · CSV · TSV　64 KB")
                 .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
+            self.recentPapers
+        }
+    }
+
+    @ViewBuilder private var recentPapers: some View {
+        let papers = PaperEntry.recent(self.direct.messages)
+        if !papers.isEmpty {
+            HStack {
+                Text("最近文档").font(.song(16, .semibold)).foregroundStyle(Glass.inkSoft)
+                Spacer()
+                if papers.count > 3 {
+                    Button(self.allPapers ? "收起" : "全部") { self.allPapers.toggle() }.foregroundStyle(Glass.primary)
+                }
+            }
+            VStack(spacing: 0) {
+                ForEach(papers.prefix(self.allPapers ? papers.count : 3)) { entry in
+                    Button {
+                        self.problem = nil
+                        self.paperID = entry.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(verbatim: String(entry.paper.content.prefix { !$0.isNewline }))
+                                .font(.song(16, .regular)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(entry.paper.name).font(.caption).foregroundStyle(Glass.inkSoft)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Glass.inkSoft)
+                        }.frame(minHeight: 48).contentShape(.rect)
+                    }.buttonStyle(.plain).disabled(self.reading)
+                }
+            }
         }
     }
 

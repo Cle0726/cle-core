@@ -353,7 +353,9 @@ struct DirectChatPane: View {
                 .flightTarget(self.flights, row: message.id)
                 .bubbleRow(mine: true)
         } else if let paper = message.computerPaper {
-            ComputerPaperRow(paper: paper)
+            ComputerPaperRow(paper: paper) { change in
+                self.direct.sendRevision(PaperEntry(id: message.id, paper: paper), request: change)
+            }
         } else {
             Said(text: message.text, done: true)
         }
@@ -436,48 +438,87 @@ private struct PaperCopy: FileDocument {
     }
 }
 
-private struct ComputerPaperRow: View {
+struct ComputerPaperRow: View {
     let paper: ComputerPaper
+    var embedded = false
+    let onRevise: (String) -> String?
+    @State private var editing = false
+    @State private var change = ""
     @State private var expanded = false
     @State private var saving = false
     @State private var note = ""
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        if self.embedded {
+            self.contents
+        } else {
+            self.contents.letterPaper()
+        }
+    }
+
+    private var contents: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                withAnimation(self.still ? nil : .easeOut(duration: 0.2)) { self.expanded.toggle() }
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(self.paper.name).font(.song(17, .semibold)).foregroundStyle(Glass.ink)
-                        Spacer()
-                        Text("TXT").font(.caption2)
-                        Image(systemName: self.expanded ? "chevron.up" : "chevron.down").font(.caption)
-                    }.frame(minHeight: 44)
-                    if !self.expanded {
-                        Text(verbatim: self.paper.content).font(.song(16, .regular)).lineLimit(2)
-                            .multilineTextAlignment(.leading).padding(.bottom, 8)
-                    }
-                }.foregroundStyle(Glass.inkSoft).contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityHint(self.expanded ? "收起正文" : "展开正文")
-            if self.expanded {
+            if !self.embedded { self.header }
+            if self.expanded || self.embedded {
                 Text(verbatim: self.paper.content.trimmingCharacters(in: .newlines))
                     .font(.song(16, .regular)).lineSpacing(6).foregroundStyle(Glass.ink).textSelection(.enabled)
-                HStack {
-                    Text(self.note).font(.footnote).foregroundStyle(Glass.inkSoft)
-                    Spacer()
-                    Button("保存副本") { self.note = ""; self.saving = true }
-                        .buttonStyle(.plain).foregroundStyle(Glass.primary).frame(minHeight: 44)
-                }
+                self.actions
+                if !self.note.isEmpty { Text(self.note).font(.footnote).foregroundStyle(Glass.inkSoft) }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 8).letterPaper()
+        .padding(.horizontal, 16).padding(.vertical, 8)
         .fileExporter(isPresented: self.$saving, document: PaperCopy(self.paper), contentType: .plainText, defaultFilename: self.paper.name + ".txt") { result in
             switch result {
             case .success: self.note = "已保存"
             case .failure: self.note = "保存失败，请重试"
             }
+        }
+    }
+
+    private var header: some View {
+        Button {
+            withAnimation(self.still ? nil : .easeOut(duration: 0.2)) { self.expanded.toggle() }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(self.paper.name).font(.song(17, .semibold)).foregroundStyle(Glass.ink)
+                    Spacer()
+                    Text("TXT").font(.caption2)
+                    Image(systemName: self.expanded ? "chevron.up" : "chevron.down").font(.caption)
+                }.frame(minHeight: 44)
+                if !self.expanded {
+                    Text(verbatim: self.paper.content).font(.song(16, .regular)).lineLimit(2)
+                        .multilineTextAlignment(.leading).padding(.bottom, 8)
+                }
+            }.foregroundStyle(Glass.inkSoft).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityHint(self.expanded ? "收起正文" : "展开正文")
+    }
+
+    @ViewBuilder private var actions: some View {
+        if self.editing {
+            TextField("想怎么改？", text: self.$change)
+                .padding(12).background(Glass.cell, in: .capsule)
+                .onChange(of: self.change) { self.note = "" }
+            Text("正文和要求 · 电脑与在线模型").font(.footnote).foregroundStyle(Glass.inkSoft)
+            HStack {
+                Button("取消") { self.editing = false; self.note = "" }.foregroundStyle(Glass.inkSoft)
+                Spacer()
+                Button("发送给电脑") {
+                    if let problem = self.onRevise(self.change) {
+                        self.note = problem
+                    } else {
+                        self.editing = false
+                        self.change = ""
+                    }
+                }.disabled(self.change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.frame(minHeight: 44).buttonStyle(.plain).foregroundStyle(Glass.primary)
+        } else {
+            HStack {
+                Button("改一版") { self.editing = true; self.note = "" }
+                Spacer()
+                Button("保存副本") { self.note = ""; self.saving = true }
+            }.frame(minHeight: 44).buttonStyle(.plain).foregroundStyle(Glass.primary)
         }
     }
 }

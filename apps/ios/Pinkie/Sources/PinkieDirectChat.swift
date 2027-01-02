@@ -128,6 +128,14 @@ final class PinkieDirectChat {
         return self.sendReviewedTask(ComputerTaskRequest(title: "整理本页提纲", prompt: prompt))
     }
 
+    func sendRevision(_ entry: PaperEntry, request: String) -> String? {
+        guard self.messages.last(where: { $0.id == entry.id })?.computerPaper == entry.paper else {
+            return "原文档已不在当前对话。"
+        }
+        guard let prompt = entry.paper.revisionPrompt(request) else { return "请用一句话说明怎么改，最多 160 字。" }
+        return self.sendReviewedTask(ComputerTaskRequest(title: "修改文档", prompt: prompt))
+    }
+
     func sendNotice(title: String, time: String) -> String? {
         guard !title.isEmpty, title.utf16.count <= 80, !title.contains("<"), !title.contains(">"),
               title.rangeOfCharacter(from: .controlCharacters) == nil else { return "请使用简短的单行活动名称。" }

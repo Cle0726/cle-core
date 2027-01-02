@@ -28,6 +28,40 @@ class FileReaderTextTest {
   }
 
   @Test
+  fun revisionsTakeOnlyTheSelectedCopyAndKeepBothVersions() =
+    runTest {
+      val chat = PinkieDirectChat(File(folder.root, "revisions.json"), { _, _ -> error("unexpected model") }, this)
+      chat.bind("test")
+      val source = "本页提纲 · TXT\n\n读书会\n一、开场\n\n— 全文结束 —"
+      chat.appendComputerResult("整理本页提纲", source, "first", ComputerResult.REPLIED)
+      chat.appendComputerResult("整理本页提纲", source, "duplicate", ComputerResult.REPLIED)
+      chat.appendComputerResult("整理活动文档", "未收到完整正文", "plain", ComputerResult.REPLIED)
+      val original = recentPapers(chat.state.value.messages).single()
+      assertEquals(
+        chat.state.value.messages[1]
+          .id,
+        original.id,
+      )
+      val requests = mutableListOf<ComputerTaskRequest>()
+      chat.setComputerBridge(availability = { DirectComputer.OFFLINE }, onDispatch = { requests.add(it) })
+      assertEquals(DirectComputer.OFFLINE.blocked, chat.sendRevision(original, "精简"))
+      chat.setComputerBridge(availability = { DirectComputer.READY }, onDispatch = { requests.add(it) })
+      for (bad in listOf(" ", "行\n行", "字".repeat(161), "字\u202e")) assertTrue(chat.sendRevision(original, bad) != null)
+      assertNull(chat.sendRevision(original, " 精简 "))
+      val task = requests.single()
+      assertEquals("修改文档", task.title)
+      assertEquals("[\"读书会\\n一、开场\\n\",\"精简\"]", task.prompt.substringAfter('\n'))
+      chat.appendComputerResult(task.title, "修订稿 · TXT\n\n读书会\n开场\n\n— 全文结束 —", "revision", ComputerResult.REPLIED)
+      val recent = recentPapers(chat.state.value.messages)
+      assertEquals(listOf("修订稿", "本页提纲"), recent.map { it.paper.name })
+      assertEquals(original, recent.last())
+      chat.reset()
+      assertTrue(recentPapers(chat.state.value.messages).isEmpty())
+      assertTrue(chat.sendRevision(original, "再改") != null)
+      assertEquals(1, requests.size)
+    }
+
+  @Test
   fun incompleteDocumentStaysVisibleButOutOfTheNextChatRequest() =
     runTest {
       val chat =
