@@ -31,7 +31,7 @@ data class LastSchool(
   // Migrate the retired LZZY form; other browser imports can start on any campus.
   fun forRefresh(): LastSchool {
     if (id != "LZZY" && script != "PINKIE-any.js") return this
-    val start = if (id == "LZZY") "https://lzpu.edu.cn/" else schoolRoute(address)
+    val start = if (id == "LZZY") "https://zfjw.lzzy.net/sso/jziotlogin" else schoolRoute(address)
     val target = if (id == "LZZY" && script != "PINKIE-any.js") "" else schoolRoute(page)
     return copy(
       script = "PINKIE-any.js",

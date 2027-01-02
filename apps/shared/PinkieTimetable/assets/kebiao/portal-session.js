@@ -10,12 +10,27 @@
     }
     return false;
   };
+  // Zhengfang/CAS login pages often hide a decoy input[type=password] and turn a text input into password on focus.
+  const hasSignInInput = () => {
+    for (const node of document.querySelectorAll('input')) {
+      if (!visible(node) || node.disabled) continue;
+      const type = String(node.getAttribute('type') || node.type || 'text').toLowerCase();
+      if (type === 'password' || type === 'tel') return true;
+      const ac = String(node.getAttribute('autocomplete') || '').toLowerCase();
+      if (ac === 'one-time-code' || ac === 'username' || ac === 'current-password') return true;
+      if (/^(?:text|)$/.test(type)) {
+        const hint = [node.id, node.name, node.placeholder, node.getAttribute('aria-label')].join(' ');
+        if (/密码|passw|pwd/i.test(hint)) return true;
+      }
+    }
+    return false;
+  };
 
   function inspect(manual = false) {
     if (!document.body || document.readyState === 'loading') return;
     const text = document.body.innerText || '';
     const qr = any('canvas[id*="qrcode" i], img[src*="qrcode" i], [class*="qrcode" i], iframe[src*="qrconnect" i]');
-    const form = any('input[type=password], input[autocomplete=one-time-code], input[autocomplete=username], input[type=tel]') ||
+    const form = hasSignInInput() ||
       /(?:验证码登录|短信登录|扫码登录|登录已过期|请重新登录)/.test(text);
     const table = /课程名(?:称)?/.test(text) && /节次|上课时间|周次/.test(text) ||
       /(?:周|星期)一/.test(text) && /(?:周|星期)五/.test(text) && /节次|第.{1,3}节|课表|周次/.test(text);

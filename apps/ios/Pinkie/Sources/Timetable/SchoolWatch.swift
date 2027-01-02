@@ -199,8 +199,38 @@ final class SchoolWatch {
             self.memory.read(table)
             self.settle(read: true)
             await self.planWeek()
-            await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会定时自动更新")
+            await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会按周自动更新")
             return true
+        }
+        // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
+        let today = Day(Date())
+        if let currentWeek = old.week(of: today) {
+            let maxWeeks = max(old.totalWeeks, proposed.totalWeeks)
+            let syncWeek = [currentWeek, currentWeek + 1].first { candidate in
+                guard candidate >= 1, candidate <= maxWeeks else { return false }
+                let days = old.days(of: candidate)
+                return !days.isEmpty
+                    && days.allSatisfy({ old.lessons(on: $0).isEmpty })
+                    && days.contains(where: { !proposed.lessons(on: $0).isEmpty })
+            }
+            if let syncWeek {
+                var seen = Set<String>()
+                let mergedCourses = (proposed.courses + old.courses).filter { seen.insert($0.id).inserted }
+                var mergedWeek = proposed
+                mergedWeek.courses = mergedCourses
+                mergedWeek.changes = old.changes
+                mergedWeek.totalWeeks = maxWeeks
+                do { try self.store.update { $0 = mergedWeek } } catch { return false }
+                self.memory.read(table)
+                self.settle(read: true)
+                await self.planWeek()
+                let isNext = syncWeek > currentWeek
+                await self.show(
+                    "week-sync-\(syncWeek)",
+                    isNext ? "第 \(syncWeek) 周课表已提前同步" : "第 \(syncWeek) 周课表已自动更新",
+                    isNext ? "下周课程和起床提醒已安排好" : "本周课程和起床提醒已安排好")
+                return true
+            }
         }
         let found = changes(from: old, to: proposed, today: Day(Date()))
         self.remember(found)
@@ -255,6 +285,7 @@ final class SchoolWatch {
                 end.yield(.same)
             })
         let importing = TimetableImport(school: school.isEmpty ? source.name : school, store: self.store, answers: last.answers, model: browser ? self.tableModel : nil, watch: watch)
+        let targetPrefix = old.weeklyRefreshTarget(at: Moment(Date())).map { "window.pinkieTargetWeek=\($0);" } ?? ""
         // The script for any page of the system need not be at the page the user was on; a page read by the model does.
         var there = last.page.isEmpty || (adapter.readsAnywhere && !adapter.readsByModel)
         var redirectedSSO = false
@@ -272,7 +303,7 @@ final class SchoolWatch {
                 guard let host = URL(string: origin)?.host, host == site?.view.url?.host, host == URL(string: start)?.host else { return }
                 if action == "clear" || action == "portal" {
                     importing.begin(.nothing)
-                    site?.run(script)
+                    site?.run(targetPrefix + script)
                 } else {
                     importing.receive(message)
                 }

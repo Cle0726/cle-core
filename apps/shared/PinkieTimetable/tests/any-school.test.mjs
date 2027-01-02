@@ -170,8 +170,7 @@ test('browser mode: public homepage → sign-in → SPA dashboard, without form 
   const school = schools.find(s => s.id === 'LZZY');
   const originals = JSON.parse(fs.readFileSync(path.join(here, '../pinkie.json'), 'utf8'));
   assert.deepEqual(school, originals.find(s => s.id === school.id));
-  assert.equal(school.adapters[0].url, 'https://lzpu.edu.cn/');
-  assert.equal(school.adapters[0].portal, 'https://zfjw.lzzy.net/sso/jziotlogin');
+  assert.equal(school.adapters[0].url, 'https://zfjw.lzzy.net/sso/jziotlogin');
   assert.equal(school.adapters[0].script, 'PINKIE-any.js');
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -196,7 +195,7 @@ test('campus SSO shortcut: a login redirect stays idle until the dashboard, then
   const page = await browser.newPage();
   t.after(() => page.close());
   const events = [], checks = [];
-  const start = 'https://teach.school.test' + new URL(school.adapters[0].portal).pathname;
+  const start = 'https://teach.school.test' + new URL(school.adapters[0].url).pathname;
   const login = 'https://auth.school.test/demo';
   const dashboard = 'https://teach.school.test/student';
   await page.route('**/*', route => {
@@ -322,4 +321,67 @@ test('Zhengfang dashboard widget shortcut (...更多 with xskbcx onclick) opens 
   }, {answer: () => ANSWER, ms: 9000});
   assert.equal(new URL(seen.page.url()).pathname, '/kbcx/xskbcx_cxXskbcxIndex.html');
   assert.equal(seen.courses?.length, 2, JSON.stringify(seen.toasts));
+});
+
+test('week-by-week timetable passes selected week number and switches to target next week ahead of time', async t => {
+  const weekly = `<select id="zc" onchange="document.getElementById('cell').innerHTML=this.value==='6'?'概率论<br>教一-102':'高等数学<br>教三-201'">
+      <option value="5" selected>第5周</option>
+      <option value="6">第6周</option>
+    </select>
+    <table>${HEAD}<tr><td>第一节</td><td id="cell">高等数学<br>教三-201</td><td></td><td></td><td></td><td></td><td></td><td></td></tr></table>`;
+  const seen = await visit(t, {'/': weekly}, {
+    answer: text => {
+      assert.match(text, /^当前周次：第5周\n/);
+      return JSON.stringify({courses: [{name: '高等数学', room: '教三-201', day: 1, from: 1, to: 1, weeks: ''}], slots: []});
+    },
+  });
+  // Even if the model omits weeks, single-week pages keep only that week rather than the whole semester.
+  assert.deepEqual(seen.courses?.[0].weeks, [5], JSON.stringify(seen.toasts));
+
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    const reply = action === 'read'
+      ? JSON.stringify({courses: [{name: '概率论', room: '教一-102', day: 1, from: 1, to: 1, weeks: ''}], slots: []})
+      : true;
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) { window.pinkieTimetable = {postMessage: m => window.hear(m)}; window.pinkieTargetWeek = 6; }');
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>${weekly}`}));
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/');
+  const end = Date.now() + 10_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  const readText = said.find(one => one.action === 'read')?.text || '';
+  assert.match(readText, /^当前周次：第6周\n/);
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.[0]?.name, '概率论');
+  assert.deepEqual(courses?.[0]?.weeks, [6]);
+});
+
+test('portal-session detects Zhengfang text-until-focus password login form with hidden decoy and broken Array.prototype.some', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const actions = [];
+  await page.exposeFunction('hear', raw => actions.push(JSON.parse(raw).action));
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!DOCTYPE html><script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script>
+      <h2>教务系统登录</h2>
+      <form method="post" action="/other/login">
+        <input type="password" style="display:none">
+        <input type="text" name="yhm" id="yhm" aria-label="学号" placeholder="学号">
+        <input type="text" name="mm" id="mm" aria-label="密码" placeholder="密码" onfocus="this.type='password'">
+        <button type="button">登 录</button>
+      </form>`,
+  }));
+  await page.goto('http://school.test/other/kb');
+  const end = Date.now() + 5_000;
+  while (Date.now() < end && !actions.includes('form')) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(actions, ['form']);
 });

@@ -125,7 +125,7 @@ class TimetableRefreshTest {
   @Test
   fun browserRecallNeverReplaysLoginParameters() {
     val old = LastSchool("LZZY", "PINKIE-zhengfang.js", "http://old.invalid", "http://old.invalid/login")
-    assertEquals(LastSchool("LZZY", "PINKIE-any.js", "https://lzpu.edu.cn/"), old.forRefresh())
+    assertEquals(LastSchool("LZZY", "PINKIE-any.js", "https://zfjw.lzzy.net/sso/jziotlogin"), old.forRefresh())
     val route = LastSchool("any_jiaowu", "PINKIE-any.js", "https://school.test/login?code=example", "https://teach.school.test/index.html?ticket=example#/kb")
     assertEquals("https://school.test/", route.forRefresh().address)
     assertEquals("https://teach.school.test/index.html#/kb", route.forRefresh().page)
@@ -136,6 +136,36 @@ class TimetableRefreshTest {
     assertEquals("https://school.test/", schoolRoute("https://school.test/sso/login?gnmkdm=N2151&ticket=secret"))
     assertEquals("", schoolRoute("https://user:pass@school.test/"))
     assertEquals("", schoolRoute("https://cn.bing.com/search?q=school"))
+  }
+
+  @Test
+  fun morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() {
+    // 08:00 class on Monday -> wake-up alert at 07:15 (45m before), with room in title.
+    val mon = two.morningClass(monday)!!
+    assertEquals(LocalDateTime.of(2027, 3, 1, 7, 15), mon.at)
+    assertEquals("今日首课 · 08:00 · 教三-201", mon.title)
+    assertTrue(mon.text, mon.text.contains("高等数学"))
+    assertFalse(mon.due(mon.at.minusMinutes(1), ""))
+    assertTrue(mon.due(mon.at, ""))
+    assertFalse(mon.due(mon.at.plusMinutes(5), mon.date))
+    // 10:00 class on Thursday -> capped at 07:30 wake-up time.
+    val thu = two.morningClass(monday.plusDays(3))!!
+    assertEquals(LocalDateTime.of(2027, 3, 4, 7, 30), thu.at)
+    assertEquals("今日首课 · 10:00 · 教三-201", thu.title)
+    // Free day (Tuesday) and reminders off produce no wake-up alert.
+    assertNull(two.morningClass(monday.plusDays(1)))
+    assertNull(two.copy(remindBefore = 0).morningClass(monday))
+    assertEquals(LocalDateTime.of(2027, 3, 4, 7, 30), two.nextMorning(LocalDateTime.of(2027, 3, 1, 7, 16))?.at)
+    // Weekly pre-fetch runs Sunday 20:00 before next week starts, even when next week has no classes yet.
+    val weekOneOnly = table(course("高等数学", 1, 1, weeks = listOf(1)))
+    assertNull(weekOneOnly.weekAhead(monday))
+    assertEquals(LocalDateTime.of(2027, 3, 7, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 5, 18, 0)))
+    assertEquals(LocalDateTime.of(2027, 3, 14, 20, 0), weekOneOnly.nextWeekPrefetch(LocalDateTime.of(2027, 3, 7, 20, 1)))
+    // Weekly refresh targets current week mid-week, next week once this week's classes end or on weekends, and missing current week immediately.
+    assertEquals(1, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 2, 10, 0)))
+    assertEquals(2, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 4, 11, 45)))
+    assertEquals(2, two.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 5, 9, 0)))
+    assertEquals(2, weekOneOnly.weeklyRefreshTarget(LocalDateTime.of(2027, 3, 8, 7, 0)))
   }
 
   @Test

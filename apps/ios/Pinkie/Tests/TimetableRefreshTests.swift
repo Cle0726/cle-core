@@ -78,12 +78,38 @@ struct TimetableRefreshTests {
 
     @Test func browserRefreshUsesStableRoutesOnly() {
         let migrated = LastSchool(id: "LZZY", script: "PINKIE-zhengfang.js", address: "http://old.invalid", page: "http://old.invalid/login").forRefresh
-        #expect(migrated == LastSchool(id: "LZZY", script: "PINKIE-any.js", address: "https://lzpu.edu.cn/"))
+        #expect(migrated == LastSchool(id: "LZZY", script: "PINKIE-any.js", address: "https://zfjw.lzzy.net/sso/jziotlogin"))
         #expect(LastSchool.route("https://teach.school.test/index.html?ticket=example#/kb") == "https://teach.school.test/index.html#/kb")
         #expect(LastSchool.route("http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default&ticket=secret&_t=999") == "http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default")
         #expect(LastSchool.route("https://school.test/sso/login?gnmkdm=N2151&ticket=secret") == "https://school.test/")
         #expect(LastSchool.route("https://user:pass@school.test/").isEmpty)
         #expect(LastSchool.route("https://cn.bing.com/search?q=school").isEmpty)
+    }
+
+    @Test func morningWakeUpAndWeeklyPrefetchScheduleAheadOfClass() throws {
+        let mon = try #require(self.two.morningClass(self.monday))
+        #expect(mon.at == Moment(self.monday, 7 * 60 + 15))
+        #expect(mon.title == "今日首课 · 08:00 · 教三-201")
+        #expect(mon.text.contains("高等数学"))
+        #expect(!mon.due(mon.at - 1, after: ""))
+        #expect(mon.due(mon.at, after: ""))
+        #expect(!mon.due(Moment(mon.at.day, mon.at.minute + 5), after: mon.date))
+        let thu = try #require(self.two.morningClass(self.monday + 3))
+        #expect(thu.at == Moment(self.monday + 3, 7 * 60 + 30))
+        #expect(self.two.morningClass(self.monday + 1) == nil)
+        var silent = self.two
+        silent.remindBefore = 0
+        #expect(silent.morningClass(self.monday) == nil)
+        let upcoming = self.two.morningClasses(after: Moment(self.monday, 7 * 60 + 16), limit: 2)
+        #expect(upcoming.first?.at == Moment(self.monday + 3, 7 * 60 + 30))
+        let weekOneOnly = self.table([self.course("高等数学", 1, 1, weeks: [1])])
+        #expect(weekOneOnly.weekAhead(self.monday) == nil)
+        #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 4, 18 * 60)) == Moment(self.monday + 6, 20 * 60))
+        #expect(weekOneOnly.nextWeekPrefetch(after: Moment(self.monday + 6, 20 * 60 + 1)) == Moment(self.monday + 13, 20 * 60))
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 1, 10 * 60)) == 1)
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 3, 11 * 60 + 45)) == 2)
+        #expect(self.two.weeklyRefreshTarget(at: Moment(self.monday + 4, 9 * 60)) == 2)
+        #expect(weekOneOnly.weeklyRefreshTarget(at: Moment(self.monday + 7, 7 * 60)) == 2)
     }
 
     @Test func proposalCarriesReminderAndNextWeekBeforeSaving() async throws {

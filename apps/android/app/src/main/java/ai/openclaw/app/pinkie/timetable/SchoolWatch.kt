@@ -197,7 +197,37 @@ class SchoolWatch(
       memory.read(print)
       settle(read = true)
       weekAhead()
-      show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会定时自动更新")
+      show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会按周自动更新")
+      return
+    }
+    // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
+    val today = LocalDate.now()
+    val currentWeek = old.weekOf(today)
+    val syncWeek =
+      currentWeek?.let { week ->
+        listOf(week, week + 1).firstOrNull { candidate ->
+          if (candidate !in 1..maxOf(old.totalWeeks, proposed.totalWeeks)) return@firstOrNull false
+          val dates = old.datesOf(candidate) ?: return@firstOrNull false
+          dates.all { old.lessonsOn(it).isEmpty() } && dates.any { proposed.lessonsOn(it).isNotEmpty() }
+        }
+      }
+    if (syncWeek != null) {
+      val mergedWeek =
+        proposed.copy(
+          courses = (proposed.courses + old.courses).distinctBy { it.id },
+          changes = old.changes,
+          totalWeeks = maxOf(old.totalWeeks, proposed.totalWeeks),
+        )
+      store.update { mergedWeek }
+      memory.read(print)
+      settle(read = true)
+      weekAhead()
+      val isNext = currentWeek != null && syncWeek > currentWeek
+      show(
+        "week-sync-$syncWeek".hashCode(),
+        if (isNext) "第 $syncWeek 周课表已提前同步" else "第 $syncWeek 周课表已自动更新",
+        if (isNext) "下周课程和起床提醒已安排好" else "本周课程和起床提醒已安排好",
+      )
       return
     }
     val changes = changesBetween(old, proposed, LocalDate.now())
@@ -257,6 +287,7 @@ class SchoolWatch(
       }
     val model = if (adapter.readsByModel) TableReading.model(app, reading) else null
     val importing = TimetableImport(school.ifBlank { source.name }, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
+    val targetPrefix = old.weeklyRefreshTarget(LocalDateTime.now())?.let { "window.pinkieTargetWeek=$it;" }.orEmpty()
     // The script for any page of the system need not be at the page the user was on; a page read by the model does.
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     var redirectedSso = false
@@ -279,7 +310,7 @@ class SchoolWatch(
           if (host != hostOfUrl(page.view.url.orEmpty()) || host != hostOfUrl(last.page.ifBlank { last.address })) return@listen
           if (action == "clear" || action == "portal") {
             importing.begin(TimetableImport.Asking.Nothing)
-            page.view.evaluateJavascript(scripts.runnable(adapter), null)
+            page.view.evaluateJavascript(targetPrefix + scripts.runnable(adapter), null)
           } else {
             importing.receive(message)
           }

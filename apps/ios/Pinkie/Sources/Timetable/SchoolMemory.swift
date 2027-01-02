@@ -23,7 +23,7 @@ struct LastSchool: Codable, Equatable, Sendable {
 
     var forRefresh: LastSchool {
         guard self.id == "LZZY" || self.script == "PINKIE-any.js" else { return self }
-        let start = self.id == "LZZY" ? "https://lzpu.edu.cn/" : Self.route(self.address)
+        let start = self.id == "LZZY" ? "https://zfjw.lzzy.net/sso/jziotlogin" : Self.route(self.address)
         let target = self.id == "LZZY" && self.script != "PINKIE-any.js" ? "" : Self.route(self.page)
         let menus = self.answers.filter { key, choice in
             guard key.hasPrefix("菜单：") else { return false }

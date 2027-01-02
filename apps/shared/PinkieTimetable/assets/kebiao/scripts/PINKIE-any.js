@@ -91,6 +91,56 @@
     return dates.size === 1 ? [...dates][0] : '';
   }
 
+  // Extract an explicit single-week label on week-by-week portals (e.g. a selected "第5周" option).
+  function selectedWeek(page) {
+    const found = new Set();
+    for (const select of page.querySelectorAll('select')) {
+      if (!visible(select)) continue;
+      const opt = select.selectedOptions && select.selectedOptions[0];
+      const m = opt && /^第?\s*(\d{1,2})\s*周$/.exec((opt.textContent || '').trim());
+      if (m && +m[1] >= 1 && +m[1] <= 60) found.add(+m[1]);
+    }
+    if (found.size === 1) return [...found][0];
+    const heading = /(?:当前(?:为)?|本页(?:为)?)\s*第\s*(\d{1,2})\s*周/.exec(page.body.innerText || '');
+    return heading && +heading[1] >= 1 && +heading[1] <= 60 ? +heading[1] : 0;
+  }
+
+  // On week-by-week portals, switch to the requested week (e.g. next week ahead of time) before reading.
+  function switchToWeek(target, currentWeek) {
+    if (!(target >= 1 && target <= 60)) return false;
+    for (const page of pages()) {
+      for (const select of page.querySelectorAll('select')) {
+        if (!visible(select)) continue;
+        const opts = [...select.options];
+        const cur = opts[select.selectedIndex];
+        const curMatch = cur && /^第?\s*(\d{1,2})\s*周$/.exec((cur.textContent || '').trim());
+        if (!curMatch || +curMatch[1] === target) continue;
+        const wanted = opts.find((o) => {
+          const m = /^第?\s*(\d{1,2})\s*周$/.exec((o.textContent || '').trim());
+          return m && +m[1] === target;
+        });
+        if (wanted) {
+          select.value = wanted.value;
+          wanted.selected = true;
+          select.dispatchEvent(new Event('input', { bubbles: true }));
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        }
+      }
+      if (currentWeek === target - 1) {
+        for (const node of page.querySelectorAll('a, button, [role=button], span, div')) {
+          if (!visible(node)) continue;
+          if (!/^(?:下一周|下周)$/.test(bare(node.textContent))) continue;
+          const control = node.closest('a, button, [role=button], [onclick]') || node;
+          if (control.disabled || control.getAttribute('aria-disabled') === 'true') continue;
+          control.click();
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function fromTables(kind) {
     for (const page of pages()) {
       const tables = [...page.querySelectorAll('table')].filter(visible).reverse(); // the inner ones first
@@ -99,7 +149,7 @@
         if (!week) continue;
         // The headings alone are a page still loading, or a term without classes.
         const filled = week.grid.some((row, y) => y > 0 && row.some((text, x) => (kind === listTable ? text : week.dayAt(y, x) && /[\u3400-\u9fffA-Za-z]{2}/.test(bare(text)))));
-        if (filled) return { ...week, text: lines(week.grid), semesterStart: termStart(page) };
+        if (filled) return { ...week, text: lines(week.grid), semesterStart: termStart(page), weekNumber: selectedWeek(page) };
       }
     }
     return null;
@@ -143,7 +193,7 @@
       const classes = placed.filter((one) => one.day && /[\u3400-\u9fffA-Za-z]{2}/.test(bare(one.text)));
       if (!classes.length) continue;
       const grid = placed.map((one) => [one.day ? `星期${'一二三四五六日'[one.day - 1]}` : '节次栏', `高度 ${one.from}-${one.to}`, one.text]);
-      return { grid, semesterStart: termStart(page), dayAt: (y) => placed[y].day, text: `下面每行是一个方块：哪一天、在页面上的高度范围、文字。高度和「节次栏」重叠的，就是那几节。\n${lines(grid)}` };
+      return { grid, semesterStart: termStart(page), weekNumber: selectedWeek(page), dayAt: (y) => placed[y].day, text: `下面每行是一个方块：哪一天、在页面上的高度范围、文字。高度和「节次栏」重叠的，就是那几节。\n${lines(grid)}` };
     }
     return null;
   }
@@ -333,7 +383,9 @@
         continue;
       }
       const place = String(one.room || '').trim(), who = String(one.teacher || '').trim();
-      const course = { name, teacher: bare(week.text).includes(bare(who)) ? who : '', position: bare(week.text).includes(bare(place)) ? place : '', day, weeks: weeksOf(one.weeks) };
+      const parsedWeeks = weeksOf(one.weeks);
+      const weeks = parsedWeeks.length ? parsedWeeks : (week.weekNumber > 0 ? [week.weekNumber] : []);
+      const course = { name, teacher: bare(week.text).includes(bare(who)) ? who : '', position: bare(week.text).includes(bare(place)) ? place : '', day, weeks };
       courses.push(timed ? { ...course, startSection: from, endSection: to } : { ...course, isCustomTime: true, customStartTime: start, customEndTime: end });
     }
     const slots = (Array.isArray(said.slots) ? said.slots : []).map((slot) => ({ number: Number(slot.number), startTime: clock(slot.start), endTime: clock(slot.end) }))
@@ -349,6 +401,7 @@
 
   let refused = '';
   let quiet = 0;
+  let switchedWeek = false;
   bridge.showToast('正在找课表…');
   for (;;) {
     if (window.pinkieSignInRequired) { window.pinkieLooking = false; return; }
@@ -358,9 +411,21 @@
       await wait(700);
       const again = look();
       if (!again || again.text !== week.text) continue;
+      const wantWeek = Number(window.pinkieTargetWeek) || 0;
+      if (wantWeek > 0 && !switchedWeek && week.weekNumber > 0 && week.weekNumber !== wantWeek) {
+        switchedWeek = true;
+        if (switchToWeek(wantWeek, week.weekNumber)) {
+          await wait(1200);
+          continue;
+        }
+      }
       refused = week.text;
       bridge.showToast('找到课表，正在读…');
-      const answer = await ask.readTimetable(week.semesterStart ? '学期开始日期：' + week.semesterStart + '\n' + week.text : week.text);
+      const header = [
+        week.semesterStart ? '学期开始日期：' + week.semesterStart : '',
+        week.weekNumber ? '当前周次：第' + week.weekNumber + '周' : '',
+      ].filter(Boolean).join('\n');
+      const answer = await ask.readTimetable(header ? header + '\n' + week.text : week.text);
       // Pinkie says why, and offers another try.
       if (answer === null) continue;
       let found;

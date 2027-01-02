@@ -4315,8 +4315,7 @@
     {
      "name": "浏览器登录",
      "script": "PINKIE-any.js",
-     "url": "https://lzpu.edu.cn/",
-     "portal": "https://zfjw.lzzy.net/sso/jziotlogin",
+     "url": "https://zfjw.lzzy.net/sso/jziotlogin",
      "note": "",
      "by": "Pinkie"
     }
