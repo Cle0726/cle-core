@@ -317,26 +317,15 @@ describe("paint chat usage controls", () => {
     expect(viewer.open).toBe(false);
   });
 
-  it("matches the native exact message id and refuses ambiguous timestamp history", () => {
+  it("does not paint redundant per-reply usage lines below assistant bubbles and clears stale ones", () => {
     const pane = document.createElement("openclaw-chat-pane");
     pane.innerHTML = `<div class="chat-thread-inner"><div class="chat-group assistant">
       <div class="chat-bubble" data-message-id="msg:assistant-id"></div>
-      <div class="chat-group-footer__meta"></div></div></div>`;
+      <div class="chat-group-footer__meta"><span class="pk-chat-usage-line">输入 1</span></div></div></div>`;
     document.body.append(pane);
     Object.assign(pane, {
       active: true,
       state: { chatMessages: [{ role: "assistant", id: "assistant-id", usage: { input: 42 } }] },
-    });
-    paint();
-    expect(pane.querySelector(".pk-chat-usage-line")?.textContent).toBe("输入 42");
-    pane.querySelector(".chat-bubble")!.setAttribute("data-message-id", "msg:assistant:100:0");
-    Object.assign(pane, {
-      state: {
-        chatMessages: [
-          { role: "assistant", timestamp: 100, usage: { input: 42 } },
-          { role: "assistant", timestamp: 100, usage: { input: 99 } },
-        ],
-      },
     });
     paint();
     expect(pane.querySelector(".pk-chat-usage-line")).toBeNull();

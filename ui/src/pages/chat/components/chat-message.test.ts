@@ -820,222 +820,38 @@ describe("grouped chat rendering", () => {
     expect(fixture.onDelete).not.toHaveBeenCalled();
   });
 
-  it("renders assistant context usage from input and cache tokens", () => {
-    const renderUsage = (usage: Record<string, number>, contextWindow: number) => {
-      const container = document.createElement("div");
-      renderAssistantMessage(
-        container,
-        {
-          role: "assistant",
-          content: "Done",
-          usage,
-          model: "anthropic/claude-opus-4-7",
-          timestamp: 1000,
+  it("omits redundant model badge, per-message timestamp, and hover usage popover from message footers", () => {
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: "Done",
+        usage: {
+          input: 12_000,
+          output: 1_200,
+          cacheRead: 438_400,
+          cacheWrite: 307,
         },
-        { contextWindow },
-      );
-      return container;
-    };
-
-    const cached = renderUsage(
-      {
-        input: 1,
-        output: 1200,
-        cacheRead: 438_400,
-        cacheWrite: 307,
+        model: "anthropic/claude-opus-4-7",
+        timestamp: Date.UTC(2026, 3, 24, 18, 30),
       },
-      1_000_000,
-    );
-    const meta = cached.querySelector<HTMLDetailsElement>("details.msg-meta");
-    expect(meta?.open).toBe(false);
-    const summary = meta?.querySelector<HTMLElement>(".msg-meta__summary");
-    const time = summary?.querySelector<HTMLTimeElement>(".chat-group-timestamp");
-    expect(time).not.toBeNull();
-    expect(time?.title).toBe("");
-    expect(summary?.textContent).not.toContain("Context");
-    expect(summary?.getAttribute("aria-label")).toContain("Message context for");
-    expect(cached.querySelector(".msg-meta__ctx")?.textContent).toBe("44% ctx");
-    expect(
-      Array.from(cached.querySelectorAll(".msg-meta__cache")).map((node) => node.textContent),
-    ).toEqual(["R438.4k", "W307"]);
-
-    const outputHeavy = renderUsage(
-      {
-        input: 1_000,
-        output: 9_000,
-        cacheRead: 0,
-        cacheWrite: 0,
-      },
-      10_000,
-    );
-    expect(outputHeavy.querySelector(".msg-meta__ctx")?.textContent).toBe("10% ctx");
-  });
-
-  it("previews message context from the timestamp and pins it on click", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(
-      container,
-      {
-        role: "assistant",
-        content: "Done",
-        usage: { input: 12_000, output: 300 },
-        model: "openai/gpt-5.5",
-        timestamp: 1000,
-      },
-      { contextWindow: 100_000 },
+      { contextWindow: 1_000_000, deepThinkTier: "full" },
     );
 
-    const details = container.querySelector<HTMLDetailsElement>("details.msg-meta")!;
-    const summary = details.querySelector<HTMLElement>("summary")!;
-    const pointerEnter = new Event("pointerenter");
-    Object.defineProperty(pointerEnter, "pointerType", { value: "mouse" });
-    details.dispatchEvent(pointerEnter);
-    expect(details.open).toBe(true);
-
-    details.dispatchEvent(new Event("pointerleave"));
-    expect(details.open).toBe(false);
-
-    details.dispatchEvent(pointerEnter);
-    summary.click();
-    details.dispatchEvent(new Event("pointerleave"));
-    expect(details.open).toBe(true);
-
-    summary.click();
-    expect(details.open).toBe(false);
-  });
-
-  it("shows the deep-think tier badge from the session thinkingLevel", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(
-      container,
-      {
-        role: "assistant",
-        content: "Done",
-        usage: { input: 10, output: 5 },
-        model: "anthropic/claude-opus-5-5",
-        timestamp: 1000,
-      },
-      { contextWindow: 200_000, deepThinkTier: "full" },
-    );
-    const badge = container.querySelector(".msg-meta__tier");
-    expect(badge?.textContent?.trim()).toBe("全开档");
-    expect(badge?.getAttribute("aria-label")).toBe("深度思考：全开档");
-  });
-
-  it("omits the tier badge when the session has no deep-think tier", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(
-      container,
-      {
-        role: "assistant",
-        content: "Done",
-        usage: { input: 10, output: 5 },
-        model: "anthropic/claude-opus-5-5",
-        timestamp: 1000,
-      },
-      { contextWindow: 200_000 },
-    );
-    expect(container.querySelector(".msg-meta__tier")).toBeNull();
-  });
-
-  it("shows a readable model name in message metadata instead of the raw slug", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(
-      container,
-      {
-        role: "assistant",
-        content: "Done",
-        usage: { input: 1, output: 1 },
-        model: "mm/aws-quick/claude-opus-4-6-20260514",
-        timestamp: 1000,
-      },
-      { contextWindow: 200_000 },
-    );
-    // K6-5c: the raw provider slug must not leak into the message footer.
-    const model = container.querySelector(".msg-meta__model");
-    expect(model?.textContent).toBe("Claude Opus 4.6 · mm");
-    // K6-5c follow-up: the model name belongs on the meta row next to the
-    // timestamp, not in the absolutely-positioned hover popover that straddles
-    // the assistant bubble's bottom edge.
-    expect(model?.closest("summary.msg-meta__summary")).not.toBeNull();
-    expect(model?.closest(".msg-meta__details")).toBeNull();
-    expect(container.textContent).not.toContain("aws-quick");
-    expect(container.textContent).not.toContain("20260514");
-  });
-
-  it("does not render an empty context popover when only a model label is present", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(
-      container,
-      {
-        role: "assistant",
-        content: "Done",
-        model: "openai/gpt-5.5",
-        timestamp: 1000,
-      },
-      { contextWindow: 200_000 },
-    );
-    expect(container.querySelector(".msg-meta__model")?.textContent).toBe("GPT-5.5 · openai");
-    // No usage/cost/context parts: the hover details box would be empty and
-    // shows as a stray rounded outline above the timestamp in Pinkie mode.
-    expect(container.querySelector(".msg-meta__details")).toBeNull();
     expect(container.querySelector("details.msg-meta")).toBeNull();
-  });
+    expect(container.querySelector(".msg-meta__details")).toBeNull();
+    expect(container.querySelector(".msg-meta__model")).toBeNull();
+    expect(container.querySelector(".msg-meta__tier")).toBeNull();
+    expect(container.querySelector(".msg-meta__tokens")).toBeNull();
+    expect(container.querySelector(".msg-meta__ctx")).toBeNull();
+    expect(container.querySelector(".chat-group-timestamp")).toBeNull();
+    expect(container.querySelector(".chat-group-footer__meta")).not.toBeNull();
 
-  it("keeps timestamps without context metadata non-interactive", () => {
-    const container = document.createElement("div");
-    renderAssistantMessage(container, {
-      role: "assistant",
-      content: "Done",
-      timestamp: 1000,
-    });
-
-    const time = container.querySelector<HTMLTimeElement>(".chat-group-timestamp");
-    expect(time).not.toBeNull();
-    expect(time?.closest("details.msg-meta")).toBeNull();
-    expect(time?.title).not.toBe("");
-  });
-
-  it("uses the largest single assistant call for grouped context usage", () => {
-    const container = document.createElement("div");
-
-    renderAssistantMessages(
-      container,
-      [
-        {
-          role: "assistant",
-          content: "Checking",
-          usage: { input: 105_944, output: 100 },
-          timestamp: 1000,
-        },
-        {
-          role: "assistant",
-          content: "Done",
-          usage: { input: 108_577, output: 100 },
-          timestamp: 1001,
-        },
-      ],
-      { contextWindow: 258_400 },
-    );
-
-    expect(container.querySelector(".msg-meta__ctx")?.textContent).toBe("42% ctx");
-    expect(container.querySelector(".msg-meta__tokens")?.textContent).toBe("↑214.5k");
-  });
-
-  it("renders full dates with message and streaming timestamps", () => {
-    const container = document.createElement("div");
     const timestamp = Date.UTC(2026, 3, 24, 18, 30);
-
-    renderAssistantMessage(container, {
-      role: "assistant",
-      content: "Done",
-      timestamp,
-    });
-
-    const time = container.querySelector<HTMLTimeElement>(".chat-group-timestamp");
     const display = formatChatTimestampForDisplay(timestamp);
-    expect(time?.dateTime).toBe(display.dateTime);
-    expect(time?.textContent?.trim()).toBe(display.label);
+    expect(display.dateTime).toContain("2026-04-24");
+    expect(display.label).not.toBe("");
 
     render(
       renderStreamGroup([
@@ -1050,8 +866,7 @@ describe("grouped chat rendering", () => {
       container,
     );
 
-    const streamingTime = container.querySelector<HTMLTimeElement>(".chat-group-timestamp");
-    expect(streamingTime?.textContent?.trim()).toBe(display.label);
+    expect(container.querySelector(".chat-group-timestamp")).toBeNull();
   });
 
   it("omits streaming bubble class for completed stream segments", () => {
@@ -1174,11 +989,7 @@ describe("grouped chat rendering", () => {
     expect(container.querySelectorAll(".chat-group-footer")).toHaveLength(1);
     // One bubble per segment, all under the single group.
     expect(container.querySelectorAll(".chat-bubble")).toHaveLength(3);
-    // Footer time anchors to the earliest segment start, not render order.
-    const display = formatChatTimestampForDisplay(10);
-    expect(container.querySelector(".chat-group-timestamp")?.textContent?.trim()).toBe(
-      display.label,
-    );
+    expect(container.querySelector(".chat-group-timestamp")).toBeNull();
   });
 
   it("renders a reading-indicator-only run as one group with no footer", () => {
