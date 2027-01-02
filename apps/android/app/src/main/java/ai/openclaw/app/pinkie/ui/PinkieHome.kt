@@ -240,9 +240,9 @@ internal fun HomeScreen(
         }
       },
       onDispatch = { task ->
-        if (activeComputerTask != null || viewModel.pendingRunCount.value > 0 ||
-          !viewModel.gatewayConnectionDisplay.value.isConnected || !viewModel.chatHealthOk.value
-        ) {
+        val busy = activeComputerTask != null || viewModel.pendingRunCount.value > 0
+        val online = viewModel.gatewayConnectionDisplay.value.isConnected && viewModel.chatHealthOk.value
+        if (busy || !online) {
           false
         } else {
           val baseline =
