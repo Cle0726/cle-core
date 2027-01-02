@@ -130,7 +130,8 @@ export interface WhiteboardView {
 }
 
 export const WHITEBOARD_TOOLS = [
-  { id: "select", label: "选择", key: "v", tip: "点选、拖动；拖空白处移动画布" },
+  { id: "select", label: "选择", key: "v", tip: "拖空白处平移 · Shift 点选或框选 · 双击编辑" },
+  { id: "marquee", label: "框选", key: "m", tip: "拖框选中多个元素，再一起移动、复制或删除" },
   { id: "note", label: "便签", key: "n", tip: "点一下放一张便签" },
   { id: "ink", label: "手写", key: "p", tip: "按住拖动写字、画线" },
   { id: "box", label: "方框", key: "b", tip: "拖出一个方框，用来分组" },

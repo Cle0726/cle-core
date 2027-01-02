@@ -18,7 +18,7 @@ it("restores the original empty board, toolbar controls, dot pattern and selecti
     const dialog = document.querySelector<HTMLElement>(".pk-whiteboard")!;
     const empty = dialog.querySelector<HTMLParagraphElement>(".pk-whiteboard__empty")!;
     expect(empty?.hidden).toBe(false);
-    const svg = dialog.querySelector<SVGSVGElement>("svg")!;
+    const svg = dialog.querySelector<SVGSVGElement>(".pk-whiteboard__svg")!;
     expect(svg.querySelector("pattern circle")?.getAttribute("cx")).toBe("1.5");
     const button = (label: string) =>
       [...dialog.querySelectorAll("button")].find((b) => b.textContent === label)!;
@@ -88,7 +88,7 @@ it("reconciles a denied write from a full server snapshot", async () => {
     await board.open();
     const dialog = document.querySelector<HTMLElement>(".pk-whiteboard")!;
     dialog.querySelector<HTMLButtonElement>('[data-tool="note"]')!.click();
-    const svg = dialog.querySelector<SVGSVGElement>("svg")!;
+    const svg = dialog.querySelector<SVGSVGElement>(".pk-whiteboard__svg")!;
     svg.dispatchEvent(new MouseEvent("pointerdown", { clientX: 175, clientY: 190 }));
     svg.dispatchEvent(new MouseEvent("pointerup"));
     await vi.waitFor(() => {
