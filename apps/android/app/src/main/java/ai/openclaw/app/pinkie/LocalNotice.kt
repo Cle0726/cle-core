@@ -103,10 +103,10 @@ internal object LocalNotice {
     val check =
       when {
         conflicts.isNotEmpty() -> "开始时有课：" + conflicts.joinToString("、") { it.course.name }
-        timetable.courses.isEmpty() -> "还没有导入课表，无法核对。"
-        week == null || week !in 1..timetable.totalWeeks -> "不在当前学期内，请自行核对。"
-        lessons.any { it.start == null || it.end == null || it.start >= it.end } -> "有课程时间不完整，请自行核对。"
-        else -> "活动开始时没有排课。"
+        timetable.courses.isEmpty() -> "未导入课表，无法核对"
+        week == null || week !in 1..timetable.totalWeeks -> "不在当前学期内"
+        lessons.any { it.start == null || it.end == null || it.start >= it.end } -> "课程时间不完整"
+        else -> "开始时无课"
       }
     return NoticeReview(due, check)
   }

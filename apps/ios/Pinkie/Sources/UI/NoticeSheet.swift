@@ -25,37 +25,86 @@ struct NoticeSheet: View {
     private var clean: String { self.title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var review: NoticeReview? { LocalNotice.review(self.timetable, self.time) }
     private var ready: Bool { !self.clean.isEmpty && self.clean.utf16.count <= 80 && self.review != nil }
-    private var heading: String { self.source != nil ? "核对通知" : self.pages.isEmpty ? "常用工具" : "读文件" }
+    @State private var asking = false
+    @State private var searching = false
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @FocusState private var typing: Bool
+    private var readingPage: Bool { !self.pages.isEmpty && self.source == nil }
+    private var heading: String {
+        if self.preview { return "整理成通知" }
+        if self.sent { return "已提交" }
+        if self.saved { return "待办" }
+        if self.source != nil { return "日程" }
+        return self.readingPage ? "读文件" : "打开"
+    }
+
     private var fileTypes: [UTType] {
         [.plainText, UTType(filenameExtension: "md") ?? .text, .commaSeparatedText, .tabSeparatedText]
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(self.heading).font(.song(20, .bold, relativeTo: .title2))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let source {
-                        self.details(source)
-                        if !self.preview, !self.saved, !self.sent {
-                            Button { self.source = nil; self.problem = nil } label: {
-                                Text("返回原文").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-                            }.buttonStyle(QuietPill())
-                        }
-                    } else if !self.pages.isEmpty {
-                        self.reader
-                    } else {
-                        self.choices
-                    }
-                    Problem(text: self.problem)
-                    Button { self.dismiss() } label: {
-                        Text(self.saved || self.sent ? "完成" : "取消").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-                    }.buttonStyle(QuietPill())
+    private func back() {
+        self.problem = nil
+        if self.preview { self.preview = false; self.expanded = false }
+        else if self.source != nil { self.source = nil }
+        else if self.asking { self.asking = false }
+        else if self.searching { self.searching = false; self.needle = ""; self.page = 0 }
+        else { self.pages = []; self.page = 0; self.question = "" }
+    }
+
+    private var bar: some View {
+        ZStack {
+            Text(self.heading).font(.song(17, .semibold))
+            HStack {
+                if self.preview || (!self.pages.isEmpty && !self.saved && !self.sent) {
+                    Button(action: self.back) { PocketGlyph("chevron.left", 18).frame(width: 44, height: 44) }
+                        .accessibilityLabel("返回")
+                }
+                Spacer()
+                if self.readingPage {
+                    Button {
+                        self.searching.toggle()
+                        self.needle = ""
+                        self.page = 0
+                        self.problem = nil
+                    } label: {
+                        Image(systemName: self.searching ? "xmark" : "magnifyingglass").frame(width: 44, height: 44)
+                    }.accessibilityLabel(self.searching ? "收起查找" : "查找")
+                } else {
+                    Button { self.dismiss() } label: { PocketGlyph("xmark", 18).frame(width: 44, height: 44) }
+                        .accessibilityLabel("关闭")
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .id("\(self.heading)-\(self.page)")
         }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if self.source != nil {
+                self.details
+            } else if self.readingPage {
+                self.reader
+            } else {
+                self.choices
+            }
+            Problem(text: self.problem)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 10)
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            self.bar
+            ScrollView { self.content }
+                .scrollDismissesKeyboard(.interactively)
+                .id(self.heading)
+        }
+        .animation(self.still ? nil : .easeOut(duration: 0.22), value: self.heading)
+        .animation(self.still ? nil : .easeOut(duration: 0.2), value: self.asking)
+        .sensoryFeedback(.selection, trigger: self.page)
+        .sensoryFeedback(.success, trigger: self.saved)
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(Glass.ink)
@@ -80,17 +129,16 @@ struct NoticeSheet: View {
 
     private var choices: some View {
         Group {
-            Text("在手机上查找文字、核对课表，也可以选一页问碧琪。打开文件不会自动发送。").font(.song(16, .regular))
             Button { self.choosing = true } label: {
-                Text("选择手机文件").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                Text("选择文件").font(.song(16, .semibold)).frame(maxWidth: .infinity)
             }.buttonStyle(MainPill(working: self.reading)).disabled(self.reading)
             Button {
                 do { self.open(try LocalNotice.decode(Data(self.direct.draft.utf8))) }
                 catch { self.problem = (error as? PinkieProblem)?.text ?? "请核对输入内容。" }
             } label: {
-                Text("用输入框里的文字").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                Text("使用输入框文字").font(.song(16, .semibold)).frame(maxWidth: .infinity)
             }.buttonStyle(QuietPill()).disabled(self.reading || self.direct.draft.isEmpty)
-            Text("支持 UTF-8 的 TXT、Markdown、CSV 和 TSV，最多 64 KB。表格以文字显示。")
+            Text("TXT · MD · CSV · TSV　64 KB")
                 .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
         }
     }
@@ -104,45 +152,88 @@ struct NoticeSheet: View {
     @ViewBuilder private var reader: some View {
         let query = self.needle.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = self.pages.indices.filter { query.isEmpty || self.pages[$0].localizedCaseInsensitiveContains(query) }
-        Field(label: "在文件中查找", text: self.$needle)
-            .onChange(of: self.needle) { self.page = 0; self.problem = nil }
+        if self.searching {
+            Field(label: "查找", text: self.$needle)
+                .onChange(of: self.needle) { self.page = 0; self.problem = nil }
+        }
         if matches.indices.contains(self.page) {
             let index = matches[self.page]
             let excerpt = self.pages[index]
-            HStack {
-                Button("上一页") { self.page -= 1 }.disabled(self.page == 0)
-                Spacer()
-                Text("第 \(index + 1) / \(self.pages.count) 页").foregroundStyle(Glass.inkSoft)
-                Spacer()
-                Button("下一页") { self.page += 1 }.disabled(self.page + 1 >= matches.count)
-            }.font(.song(14, .regular))
-            Text(verbatim: excerpt).font(.song(16, .regular)).textSelection(.enabled)
-                .padding(14).frame(maxWidth: .infinity, alignment: .leading).letterPaper(airmail: true)
-            Button { self.reviewPage(excerpt) } label: {
-                Text("用这页核对课表和提醒").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-            }.buttonStyle(QuietPill())
-            self.ask(excerpt)
+            self.article(excerpt, index: index)
+                .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { move in
+                    let x = move.translation.width
+                    guard abs(x) > 56, abs(x) > abs(move.translation.height) * 1.6 else { return }
+                    self.flip(x < 0 ? 1 : -1, count: matches.count)
+                })
+            if self.pages.count > 1 {
+                HStack(spacing: 12) {
+                    Button { self.flip(-1, count: matches.count) } label: {
+                        PocketGlyph("chevron.left", 16).frame(width: 44, height: 44)
+                    }.disabled(self.page == 0).accessibilityLabel("上一页")
+                    Text("\(index + 1)  /  \(self.pages.count)").font(.footnote.monospacedDigit()).foregroundStyle(Glass.inkSoft)
+                    Button { self.flip(1, count: matches.count) } label: {
+                        PocketGlyph("chevron.right", 16).frame(width: 44, height: 44)
+                    }.disabled(self.page + 1 >= matches.count).accessibilityLabel("下一页")
+                }.frame(maxWidth: .infinity)
+            }
+            if self.asking {
+                self.ask(excerpt)
+            } else {
+                HStack(spacing: 12) {
+                    Button { self.reviewPage(excerpt) } label: {
+                        Text("核对日程").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                    }.buttonStyle(QuietPill())
+                    Button { self.asking = true } label: {
+                        Text("问碧琪").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                    }.buttonStyle(MainPill())
+                }
+            }
         } else {
-            Text("这份文件里没找到，换个词试试。").foregroundStyle(Glass.inkSoft)
+            Text("没有匹配项").foregroundStyle(Glass.inkSoft)
         }
     }
 
+    private func flip(_ delta: Int, count: Int) {
+        let next = self.page + delta
+        guard (0..<count).contains(next) else { return }
+        self.problem = nil
+        withAnimation(self.still ? nil : .easeOut(duration: 0.22)) { self.page = next }
+    }
+
+    private func article(_ text: String, index: Int) -> some View {
+        let first = text.prefix { !$0.isNewline }
+        let titled = index == 0 && !first.isEmpty && first.utf16.count <= 24 && first.count < text.count
+        return VStack(alignment: .leading, spacing: 14) {
+            if titled { Text(verbatim: String(first)).font(.song(24, .bold, relativeTo: .title2)) }
+            Text(verbatim: titled ? String(text.dropFirst(first.count + 1)) : text)
+                .font(.song(16, .regular)).lineSpacing(9)
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .id(index)
+        .transition(.opacity)
+    }
+
     @ViewBuilder private func ask(_ excerpt: String) -> some View {
-        Field(label: "想问什么？留空就总结这页", text: self.$question)
-        Text("阅读和查找只在本机。点发送会把这整页和问题交给在线模型，问答保留在聊天里。")
-            .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
-        Button {
-            guard self.owner == self.todos.generation else { self.dismiss(); return }
-            let prompt = self.question.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard prompt.utf16.count <= 200 else { self.problem = "问题请控制在 200 字以内。"; return }
-            if self.direct.askFile(excerpt: excerpt, question: prompt.isEmpty ? "总结这页的要点" : prompt) {
-                self.dismiss()
-            } else {
-                self.problem = "没有发送，请核对文字或等当前回复结束后再试。"
-            }
-        } label: {
-            Text("发送这一页给碧琪").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-        }.buttonStyle(MainPill())
+        HStack(spacing: 10) {
+            TextField("问碧琪…", text: self.$question).focused(self.$typing).onAppear { self.typing = true }
+            Button {
+                guard self.owner == self.todos.generation else { self.dismiss(); return }
+                let prompt = self.question.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard prompt.utf16.count <= 200 else { self.problem = "请精简到 200 字内"; return }
+                if self.direct.askFile(excerpt: excerpt, question: prompt.isEmpty ? "总结这页的要点" : prompt) {
+                    self.dismiss()
+                } else {
+                    self.problem = "请等当前回复结束"
+                }
+            } label: {
+                Text(self.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "总结本页" : "发送")
+                    .font(.song(15, .semibold))
+            }.buttonStyle(MainPill())
+        }
+        Text("本页发给在线模型 · 问答保留在聊天")
+            .font(.song(13, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
     }
 
     private func reviewPage(_ text: String) {
@@ -153,57 +244,73 @@ struct NoticeSheet: View {
         self.problem = nil
     }
 
-    @ViewBuilder private func details(_ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(text.prefix(500))).font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft).lineLimit(5)
-            Text(self.review?.check ?? "请填写开始时间，例如 2027-09-08 15:00").font(.song(16, .semibold))
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).letterPaper(airmail: true)
-        if self.saved || self.sent || self.preview {
-            Text("\(self.clean) · \(self.time)").font(.song(16, .semibold))
+    @ViewBuilder private var details: some View {
+        if self.preview {
+            self.handoff
         } else {
-            Field(label: "活动名称", text: self.$title)
-            Field(label: "年-月-日 时:分（本地时间）", text: self.$time)
+            if self.saved || self.sent {
+                VStack(spacing: 12) {
+                    PocketGlyph("checkmark", 32).foregroundStyle(Glass.good)
+                    Text(self.sent ? "已请求整理" : "已加入待办").font(.song(20, .semibold))
+                    Text("\(self.clean) · \(self.time)").foregroundStyle(Glass.inkSoft)
+                }.padding(.vertical, 12).frame(maxWidth: .infinity)
+                Button { self.dismiss() } label: { Text("完成").frame(maxWidth: .infinity) }.buttonStyle(MainPill())
+            } else {
+                self.schedule
+            }
+            if !self.sent {
+                Button {
+                    self.preview = true
+                    self.problem = nil
+                } label: {
+                    HStack {
+                        PocketGlyph("desktopcomputer", 18)
+                        Text("电脑整理成文档").font(.song(15, .semibold))
+                    }.frame(maxWidth: .infinity, minHeight: 44)
+                }.disabled(!self.ready).tint(Glass.accent)
+            }
         }
-        if self.saved {
-            Text("已保存，可在「待办」中查看或修改。").font(.song(16, .regular))
-        } else if !self.preview {
-            Picker(selection: self.$minutes) {
-                ForEach([0, 10, 30, 60], id: \.self) { m in
-                    Text(m == 0 ? "不提醒" : "\(m) 分").font(.song(14, .regular)).tag(m)
-                }
-            } label: {
-                Text("提前提醒").font(.song(14, .regular))
-            }.pickerStyle(.segmented)
-            Text("“明天”等按手机今天的日期推算，请核对。只检查开始时刻，待办按现有设置同步。")
-                .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
-            Button(action: self.save) {
-                Text(self.minutes == 0 ? "确认加入待办" : "确认添加 · 提前 \(self.minutes) 分钟提醒")
-                    .font(.song(16, .semibold)).frame(maxWidth: .infinity)
-            }.buttonStyle(MainPill()).disabled(!self.ready)
-        }
-        self.handoff
     }
 
-    @ViewBuilder private var handoff: some View {
-        if self.sent {
-            Text("已请求电脑整理，回到聊天看进度。").font(.song(16, .regular))
-        } else if self.preview {
-            Text("只发送以下内容，不附原文或课表：").font(.song(14, .regular)).foregroundStyle(Glass.inkSoft)
-            Text(LocalNotice.brief(title: self.clean, time: self.time)).font(.song(16, .regular))
+    private var schedule: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TextField("活动名称", text: self.$title).font(.song(23, .semibold, relativeTo: .title2))
+                .accessibilityLabel("活动名称")
+            Divider()
+            TextField("年-月-日 时:分", text: self.$time).accessibilityLabel("开始时间")
+            Divider()
+            Text(self.review?.check ?? "例如 2027-09-08 15:00")
+                .font(.song(14, .regular)).foregroundStyle(self.review?.check == "开始时无课" ? Glass.good : Glass.inkSoft)
+            Text("提前提醒").font(.song(14, .regular)).foregroundStyle(Glass.inkSoft)
+            Picker("提前提醒", selection: self.$minutes) {
+                ForEach([0, 10, 30, 60], id: \.self) { m in
+                    Text(m == 0 ? "无" : "\(m) 分").tag(m)
+                }
+            }.pickerStyle(.segmented).onChange(of: self.minutes) { self.problem = nil }
+            Button(action: self.save) {
+                Text("加入待办").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+            }.buttonStyle(MainPill()).disabled(!self.ready)
+        }
+    }
+
+    private var handoff: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(self.clean).font(.song(24, .bold, relativeTo: .title2))
+            Text(self.time).foregroundStyle(Glass.inkSoft)
+            Divider()
+            DisclosureGroup("查看发送内容", isExpanded: self.$expanded) {
+                Text(verbatim: LocalNotice.brief(title: self.clean, time: self.time))
+                    .font(.song(14, .regular)).foregroundStyle(Glass.inkSoft).padding(.vertical, 10)
+            }.tint(Glass.accent)
+            Divider()
             Button {
                 guard !self.sent, self.owner == self.todos.generation else { self.dismiss(); return }
                 self.problem = self.direct.sendNotice(title: self.clean, time: self.time)
                 self.sent = self.problem == nil
+                if self.sent { self.preview = false }
             } label: {
-                Text("发送给电脑").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-            }.buttonStyle(MainPill())
-            Button { self.preview = false; self.problem = nil } label: {
-                Text("返回").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-            }.buttonStyle(QuietPill())
-        } else {
-            Button { self.preview = true; self.problem = nil } label: {
-                Text("交给电脑整理文档…").font(.song(16, .semibold)).frame(maxWidth: .infinity)
-            }.buttonStyle(QuietPill()).disabled(!self.ready)
+                Text("发送给电脑").frame(maxWidth: .infinity)
+            }.buttonStyle(MainPill()).disabled(!self.ready)
         }
     }
 
@@ -214,7 +321,7 @@ struct NoticeSheet: View {
             let reminders = try review.reminder(self.minutes, now: TodoTime.now())
             let receipt = try self.todos.add(self.clean, due: review.due, timed: true, remind: reminders)
             self.saved = true
-            self.problem = receipt.before == nil ? nil : "已有同名同时间的待办，沿用原提醒，没有重复添加。"
+            self.problem = receipt.before == nil ? nil : "已有待办，保留原提醒"
         } catch {
             self.problem = (error as? PinkieProblem)?.text ?? "没有保存，请稍后再试。"
         }

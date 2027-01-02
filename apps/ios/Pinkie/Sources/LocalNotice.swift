@@ -87,13 +87,13 @@ enum LocalNotice {
         if !conflicts.isEmpty {
             check = "开始时有课：" + conflicts.map(\.course.name).joined(separator: "、")
         } else if timetable.courses.isEmpty {
-            check = "还没有导入课表，无法核对。"
+            check = "未导入课表，无法核对"
         } else if week < 1 || week > timetable.totalWeeks {
-            check = "不在当前学期内，请自行核对。"
+            check = "不在当前学期内"
         } else if lessons.contains(where: { ($0.start ?? 1440) >= ($0.end ?? 0) }) {
-            check = "有课程时间不完整，请自行核对。"
+            check = "课程时间不完整"
         } else {
-            check = "活动开始时没有排课。"
+            check = "开始时无课"
         }
         return NoticeReview(due: due, check: check)
     }

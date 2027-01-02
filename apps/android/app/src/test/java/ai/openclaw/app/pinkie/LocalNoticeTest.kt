@@ -58,8 +58,8 @@ class LocalNoticeTest {
 
     fun check(at: String): String = requireNotNull(LocalNotice.review(table, at, ZoneOffset.UTC)).check
     assertEquals("开始时有课：设计史", check("2027-09-08 13:00"))
-    assertEquals("活动开始时没有排课。", check("2027-09-08 14:00"))
-    assertTrue(check("2027-01-01 12:00").contains("自行核对"))
+    assertEquals("开始时无课", check("2027-09-08 14:00"))
+    assertTrue(check("2027-01-01 12:00").contains("当前学期"))
     val empty = requireNotNull(LocalNotice.review(Timetable(), "2027-09-08 14:00"))
     assertTrue(empty.check.contains("无法核对"))
   }
