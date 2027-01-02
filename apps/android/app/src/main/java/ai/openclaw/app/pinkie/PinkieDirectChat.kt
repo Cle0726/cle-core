@@ -131,7 +131,14 @@ class PinkieDirectChat(
 
   private var owner: String? = null
   private var activeJob: Job? = null
-  private val queued = ArrayDeque<Pair<String, Timetable>>()
+
+  private data class Pending(
+    val id: String,
+    val timetable: Timetable,
+    val fileInput: List<DirectChatTurn>?,
+  )
+
+  private val queued = ArrayDeque<Pending>()
   private val sharedWords = mutableMapOf<String, String>()
   private var endingSeq: Long = 0L
 
@@ -235,6 +242,19 @@ class PinkieDirectChat(
     return true
   }
 
+  /** Unlike URL shares, selected text is inert: no link fetching, history, tools or automatic retries. */
+  @Synchronized
+  internal fun askFile(
+    excerpt: String,
+    question: String,
+  ): Boolean {
+    if (_state.value.sending) return false
+    val input = FileReaderText.input(excerpt, question) ?: return false
+    val row = DirectChatMessage(UUID.randomUUID().toString(), "user", "问这页文字：" + question.trim(), System.currentTimeMillis(), shared = true)
+    enqueue(row, Timetable(), _state.value.messages + row, input)
+    return true
+  }
+
   @Synchronized
   fun retry(
     id: String,
@@ -252,15 +272,16 @@ class PinkieDirectChat(
     row: DirectChatMessage,
     timetable: Timetable,
     rows: List<DirectChatMessage>,
+    fileInput: List<DirectChatTurn>? = null,
   ) {
     _state.value = _state.value.copy(messages = rows, error = null, sending = true)
-    queued.addLast(row.id to timetable)
+    queued.addLast(Pending(row.id, timetable, fileInput))
     persist(rows)
     if (activeJob == null) startNext()
   }
 
   private fun startNext() {
-    val (id, timetable) = queued.removeFirstOrNull() ?: return
+    val (id, timetable, fileInput) = queued.removeFirstOrNull() ?: return
     val state = _state.value
     _state.value = state.copy(replyingTo = id)
     val row = state.messages.first { it.id == id }
@@ -272,6 +293,7 @@ class PinkieDirectChat(
           val computer = if (row.shared) DirectComputer.OFFLINE else computerState()
           val turns =
             when {
+              fileInput != null -> fileInput
               shared != null -> ShareSummary.turns(shared)
               row.shared -> emptyList()
               else -> conversation(state, row, timetable, computer)
@@ -367,7 +389,8 @@ class PinkieDirectChat(
     }
     val problem = error ?: "模型暂时没有回答。".takeIf { ending == "final" && text.isEmpty() }
     if (problem != null) {
-      rows[index] = asked.copy(failed = true)
+      // No retry button for a file excerpt that is intentionally not retained.
+      if (!asked.shared || id in sharedWords) rows[index] = asked.copy(failed = true)
     } else {
       sharedWords.remove(id)
     }
@@ -424,7 +447,7 @@ class PinkieDirectChat(
       val temp = File(file.parentFile, file.name + ".new")
       // If the process dies before a reply, offer manual retry, never automatic replay.
       // Shared text lives only in RAM and cannot be retried after process death.
-      val pending = queued.mapTo(mutableSetOf()) { it.first }
+      val pending = queued.mapTo(mutableSetOf()) { it.id }
       _state.value.replyingTo?.let { pending.add(it) }
       val saved = messages.map { if (!it.shared && it.id in pending) it.copy(failed = true) else it }
       temp.writeText(json.encodeToString(StoredDirectChat(username = currentOwner, messages = saved)))

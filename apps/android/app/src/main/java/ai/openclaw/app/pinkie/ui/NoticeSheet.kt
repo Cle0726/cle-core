@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.FileReaderText
 import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.timetable.Timetable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -44,6 +47,10 @@ internal fun NoticeSheet(
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
   var source by remember { mutableStateOf<String?>(null) }
+  var pages by remember { mutableStateOf(emptyList<String>()) }
+  var needle by remember { mutableStateOf("") }
+  var page by remember { mutableIntStateOf(0) }
+  var question by remember { mutableStateOf("") }
   var problem by remember { mutableStateOf<String?>(null) }
   var title by remember { mutableStateOf("") }
   var time by remember { mutableStateOf("") }
@@ -55,6 +62,11 @@ internal fun NoticeSheet(
 
   fun opened(text: String) {
     if (app.phoneData !== owner) return
+    pages = FileReaderText.pages(text)
+    problem = null
+  }
+
+  fun reviewPage(text: String) {
     source = text
     // A one-line notice can contain the entire private body. Never prefill it as a title.
     val first = text.substringBefore('\n', "").trim()
@@ -85,28 +97,70 @@ internal fun NoticeSheet(
       }
     }
 
-  GlassSheet(behind, onClose, if (source == null) "常用工具" else "核对通知", letter = true) {
+  val heading =
+    when {
+      source != null -> "核对通知"
+      pages.isNotEmpty() -> "读文件"
+      else -> "常用工具"
+    }
+  GlassSheet(behind, onClose, heading, letter = true) {
     val wide = Modifier.fillMaxWidth()
     val ink = LocalGlass.current
-    Column(wide.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(heading, page) { scroll.scrollTo(0) }
+    Column(wide.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       val text = source
-      if (text == null) {
-        Text("选一份通知，核对开始时间和课表。原文只在手机上读取。", color = ink.ink)
+      if (text == null && pages.isNotEmpty()) {
+        val matches =
+          remember(pages, needle) {
+            pages.indices.filter { pages[it].contains(needle.trim(), ignoreCase = true) }
+          }
+        GlassField(needle, {
+          needle = it.take(80)
+          page = 0
+          problem = null
+        }, "在文件中查找")
+        val index = matches.getOrNull(page)
+        if (index == null) {
+          Text("这份文件里没找到，换个词试试。", color = ink.inkSoft)
+        } else {
+          val excerpt = pages[index]
+          Row(wide, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { page-- }, enabled = page > 0) { Text("上一页") }
+            Text("第 ${index + 1} / ${pages.size} 页", color = ink.inkSoft)
+            TextButton(onClick = { page++ }, enabled = page < matches.lastIndex) { Text("下一页") }
+          }
+          SelectionContainer {
+            Text(excerpt, modifier = wide.letterPaper(airmail = true).padding(14.dp), color = ink.ink)
+          }
+          QuietPill("用这页核对课表和提醒", wide) { reviewPage(excerpt) }
+          GlassField(question, { if (it.length <= 200) question = it }, "想问什么？留空就总结这页")
+          Text("阅读和查找只在本机。点发送会把这整页和问题交给在线模型，问答保留在聊天里。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+          MainPill("发送这一页给碧琪", wide, enabled = excerpt.isNotBlank()) {
+            if (app.phoneData === owner && app.directChat.askFile(excerpt, question.ifBlank { "总结这页的要点" })) {
+              onClose()
+            } else {
+              problem = "没有发送，请等当前回复结束后再试。"
+            }
+          }
+        }
+      } else if (text == null) {
+        Text("在手机上查找文字、核对课表，也可以选一页问碧琪。打开文件不会自动发送。", color = ink.ink)
         MainPill("选择手机文件", wide, busy = reading) {
           try {
-            picker.launch(arrayOf("text/plain", "text/markdown"))
+            picker.launch(arrayOf("text/plain", "text/markdown", "text/csv", "text/tab-separated-values"))
           } catch (_: android.content.ActivityNotFoundException) {
             problem = "找不到文件选择器，请把通知粘贴到聊天输入框。"
           }
         }
-        QuietPill("用输入框里的通知", wide, enabled = !reading && draft.isNotBlank()) {
+        QuietPill("用输入框里的文字", wide, enabled = !reading && draft.isNotBlank()) {
           if (draft.toByteArray().size > LocalNotice.LIMIT) {
             problem = "请只粘贴 64 KB 以内的通知片段。"
           } else {
             opened(draft.trim())
           }
         }
-        Text("支持 UTF-8 文本，最多 64 KB。图片和其他文件可从电脑对话发送。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+        Text("支持 UTF-8 的 TXT、Markdown、CSV 和 TSV，最多 64 KB。表格以文字显示。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
       } else {
         val review = remember(timetable, time) { LocalNotice.review(timetable, time) }
         val clean = title.trim()
@@ -167,6 +221,12 @@ internal fun NoticeSheet(
             preview = true
             problem = null
           }
+        }
+      }
+      if (source != null && !preview && !sent && !saved) {
+        QuietPill("返回原文", wide) {
+          source = null
+          problem = null
         }
       }
       problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }

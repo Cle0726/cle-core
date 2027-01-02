@@ -10,6 +10,10 @@ struct NoticeSheet: View {
     @State private var choosing = false
     @State private var reading = false
     @State private var source: String?
+    @State private var pages: [String] = []
+    @State private var needle = ""
+    @State private var page = 0
+    @State private var question = ""
     @State private var problem: String?
     @State private var title = ""
     @State private var time = ""
@@ -21,14 +25,25 @@ struct NoticeSheet: View {
     private var clean: String { self.title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var review: NoticeReview? { LocalNotice.review(self.timetable, self.time) }
     private var ready: Bool { !self.clean.isEmpty && self.clean.utf16.count <= 80 && self.review != nil }
+    private var heading: String { self.source != nil ? "核对通知" : self.pages.isEmpty ? "常用工具" : "读文件" }
+    private var fileTypes: [UTType] {
+        [.plainText, UTType(filenameExtension: "md") ?? .text, .commaSeparatedText, .tabSeparatedText]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(self.source == nil ? "常用工具" : "核对通知").font(.song(20, .bold, relativeTo: .title2))
+            Text(self.heading).font(.song(20, .bold, relativeTo: .title2))
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let source {
                         self.details(source)
+                        if !self.preview, !self.saved, !self.sent {
+                            Button { self.source = nil; self.problem = nil } label: {
+                                Text("返回原文").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                            }.buttonStyle(QuietPill())
+                        }
+                    } else if !self.pages.isEmpty {
+                        self.reader
                     } else {
                         self.choices
                     }
@@ -39,6 +54,7 @@ struct NoticeSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .id("\(self.heading)-\(self.page)")
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -47,7 +63,7 @@ struct NoticeSheet: View {
         .presentationCornerRadius(Glass.Radius.paper)
         .presentationBackground { Glass.paper.overlay(alignment: .top) { AirmailEdge() } }
         .onAppear { if self.owner == nil { self.owner = self.todos.generation } }
-        .fileImporter(isPresented: self.$choosing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .text]) { result in
+        .fileImporter(isPresented: self.$choosing, allowedContentTypes: self.fileTypes) { result in
             guard case .success(let url) = result else { return }
             self.reading = true
             Task { @MainActor in
@@ -64,7 +80,7 @@ struct NoticeSheet: View {
 
     private var choices: some View {
         Group {
-            Text("选一份通知，核对开始时间和课表。原文只在手机上读取。").font(.song(16, .regular))
+            Text("在手机上查找文字、核对课表，也可以选一页问碧琪。打开文件不会自动发送。").font(.song(16, .regular))
             Button { self.choosing = true } label: {
                 Text("选择手机文件").font(.song(16, .semibold)).frame(maxWidth: .infinity)
             }.buttonStyle(MainPill(working: self.reading)).disabled(self.reading)
@@ -72,15 +88,64 @@ struct NoticeSheet: View {
                 do { self.open(try LocalNotice.decode(Data(self.direct.draft.utf8))) }
                 catch { self.problem = (error as? PinkieProblem)?.text ?? "请核对输入内容。" }
             } label: {
-                Text("用输入框里的通知").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+                Text("用输入框里的文字").font(.song(16, .semibold)).frame(maxWidth: .infinity)
             }.buttonStyle(QuietPill()).disabled(self.reading || self.direct.draft.isEmpty)
-            Text("支持 UTF-8 文本，最多 64 KB。图片和其他文件可从电脑对话发送。")
+            Text("支持 UTF-8 的 TXT、Markdown、CSV 和 TSV，最多 64 KB。表格以文字显示。")
                 .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
         }
     }
 
     private func open(_ text: String) {
         guard self.owner == self.todos.generation else { self.dismiss(); return }
+        self.pages = FileReaderText.pages(text)
+        self.problem = nil
+    }
+
+    @ViewBuilder private var reader: some View {
+        let query = self.needle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = self.pages.indices.filter { query.isEmpty || self.pages[$0].localizedCaseInsensitiveContains(query) }
+        Field(label: "在文件中查找", text: self.$needle)
+            .onChange(of: self.needle) { self.page = 0; self.problem = nil }
+        if matches.indices.contains(self.page) {
+            let index = matches[self.page]
+            let excerpt = self.pages[index]
+            HStack {
+                Button("上一页") { self.page -= 1 }.disabled(self.page == 0)
+                Spacer()
+                Text("第 \(index + 1) / \(self.pages.count) 页").foregroundStyle(Glass.inkSoft)
+                Spacer()
+                Button("下一页") { self.page += 1 }.disabled(self.page + 1 >= matches.count)
+            }.font(.song(14, .regular))
+            Text(verbatim: excerpt).font(.song(16, .regular)).textSelection(.enabled)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading).letterPaper(airmail: true)
+            Button { self.reviewPage(excerpt) } label: {
+                Text("用这页核对课表和提醒").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+            }.buttonStyle(QuietPill())
+            self.ask(excerpt)
+        } else {
+            Text("这份文件里没找到，换个词试试。").foregroundStyle(Glass.inkSoft)
+        }
+    }
+
+    @ViewBuilder private func ask(_ excerpt: String) -> some View {
+        Field(label: "想问什么？留空就总结这页", text: self.$question)
+        Text("阅读和查找只在本机。点发送会把这整页和问题交给在线模型，问答保留在聊天里。")
+            .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
+        Button {
+            guard self.owner == self.todos.generation else { self.dismiss(); return }
+            let prompt = self.question.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard prompt.utf16.count <= 200 else { self.problem = "问题请控制在 200 字以内。"; return }
+            if self.direct.askFile(excerpt: excerpt, question: prompt.isEmpty ? "总结这页的要点" : prompt) {
+                self.dismiss()
+            } else {
+                self.problem = "没有发送，请核对文字或等当前回复结束后再试。"
+            }
+        } label: {
+            Text("发送这一页给碧琪").font(.song(16, .semibold)).frame(maxWidth: .infinity)
+        }.buttonStyle(MainPill())
+    }
+
+    private func reviewPage(_ text: String) {
         self.source = text
         let first = String(text.prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
         self.title = text.contains(where: { $0.isNewline }) && first.utf16.count <= 24 ? first : ""
