@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Environment
+import android.os.Message
 import android.provider.MediaStore
 import android.util.Log
 import android.webkit.CookieManager
@@ -93,6 +94,8 @@ class SchoolPage(
       displayZoomControls = false
       allowFileAccess = false
       allowContentAccess = false
+      javaScriptCanOpenWindowsAutomatically = true
+      setSupportMultipleWindows(true)
       mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
@@ -103,6 +106,54 @@ class SchoolPage(
           newProgress: Int,
         ) {
           progress = newProgress
+        }
+
+        // Pages that open a second window get the same one when it carries a real web URL.
+        override fun onCreateWindow(
+          view: WebView,
+          isDialog: Boolean,
+          isUserGesture: Boolean,
+          resultMsg: Message?,
+        ): Boolean {
+          val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+          val popup = WebView(view.context)
+          var handled = false
+
+          fun forward(target: String): Boolean {
+            if (handled) return true
+            if (target.startsWith("http://") || target.startsWith("https://")) {
+              handled = true
+              view.loadUrl(target)
+              popup.stopLoading()
+              popup.destroy()
+              return true
+            }
+            if (target.isNotEmpty() && target != "about:blank") {
+              handled = true
+              popup.stopLoading()
+              popup.destroy()
+              return true
+            }
+            return false
+          }
+          popup.webViewClient =
+            object : WebViewClient() {
+              override fun shouldOverrideUrlLoading(
+                popupView: WebView,
+                request: WebResourceRequest,
+              ): Boolean = forward(request.url.toString())
+
+              override fun onPageStarted(
+                popupView: WebView,
+                url: String?,
+                favicon: Bitmap?,
+              ) {
+                forward(url.orEmpty())
+              }
+            }
+          transport.webView = popup
+          resultMsg.sendToTarget()
+          return true
         }
       }
     view.webViewClient =

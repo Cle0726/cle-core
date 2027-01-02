@@ -129,6 +129,11 @@ class TimetableRefreshTest {
     val route = LastSchool("any_jiaowu", "PINKIE-any.js", "https://school.test/login?code=example", "https://teach.school.test/index.html?ticket=example#/kb")
     assertEquals("https://school.test/", route.forRefresh().address)
     assertEquals("https://teach.school.test/index.html#/kb", route.forRefresh().page)
+    assertEquals(
+      "http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default",
+      schoolRoute("http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default&ticket=secret&_t=999"),
+    )
+    assertEquals("https://school.test/", schoolRoute("https://school.test/sso/login?gnmkdm=N2151&ticket=secret"))
     assertEquals("", schoolRoute("https://user:pass@school.test/"))
     assertEquals("", schoolRoute("https://cn.bing.com/search?q=school"))
   }

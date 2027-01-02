@@ -301,7 +301,6 @@ private fun SchoolBrowser(
       if (page.failing) return@listen
       if (adapter.readsByModel) {
         val current = page.view.url ?: return@listen
-        if (school.id == "LZZY" && !current.startsWith("https://")) return@listen
         if (isSearchEngineUrl(current) || hostOfUrl(origin) != hostOfUrl(current)) return@listen
         when (pageSays(message)) {
           "form", "qr" -> {
@@ -434,7 +433,6 @@ private fun SchoolBrowser(
           when {
             !page.listens -> "请先更新手机的系统网页组件（WebView）"
             page.unreachable -> "网页打不开"
-            adapter.readsByModel && page.address.startsWith("http://") && school.id == "LZZY" -> "当前连接未加密，请勿登录"
             state.reading -> state.message ?: "正在读课表…"
             state.trouble != null -> state.trouble.orEmpty()
             // Saved, and about to leave this page: nothing left to read or to press.
@@ -480,8 +478,7 @@ private fun SchoolBrowser(
             }
           }
         }
-        val publicOnly = school.id == "LZZY" && page.address.startsWith("http://")
-        if (!publicOnly && (!adapter.readsByModel || !signedIn) && page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
+        if ((!adapter.readsByModel || !signedIn) && page.address.startsWith("http") && !isSearchEngineUrl(page.address) && !page.unreachable && !state.finished && !state.reading && !scanning && state.trouble == null) {
           MainPill(text = if (adapter.readsByModel) "找课表" else "登录完成，后台找课表", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { finishLoginInBackground() }
         }
       }

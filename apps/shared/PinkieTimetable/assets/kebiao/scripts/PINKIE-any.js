@@ -165,25 +165,41 @@
     for (const page of pages()) {
       for (const node of page.querySelectorAll('a, button, li, span, div, td, [role=menuitem], [role=tab], [role=link]')) {
         const name = bare(node.textContent);
-        const href = String((node.getAttribute && node.getAttribute('href')) || '');
-        const onclick = String((node.getAttribute && node.getAttribute('onclick')) || '');
         if (!name || name.length > 20 || !visible(node)) continue;
         if (/退出|注销|删除|修改|绑定|提交|购买|缴费|打印|导出|下载|分享|预约|申请|退课|选课|评教|反馈|登录/.test(name)) continue;
-        const control = node.closest('a, button, [role=menuitem], [role=link], [role=tab], [onclick]') || node;
+        const interactive = node.closest('a, button, [role=menuitem], [role=link], [role=tab], [onclick]');
+        const isPointer = !interactive && node.ownerDocument.defaultView.getComputedStyle(node).cursor === 'pointer';
+        if (!interactive && !isPointer) continue;
+        const control = interactive || node;
         if (control.matches('a[download], button[type=submit], form button:not([type])')) continue;
-        if (control.tagName === 'A' && !/^https?:$/.test(control.protocol) && control.hasAttribute('href')) continue;
+        const controlCls = String((control.getAttribute && control.getAttribute('class')) || '');
+        if (/(?:^|\s)(?:navbar-brand|brand|logo)(?:\s|$)/i.test(controlCls)) continue;
+        const href = String((control.getAttribute && control.getAttribute('href')) || '').trim();
+        const onclick = String((control.getAttribute && control.getAttribute('onclick')) || '').trim();
+        const isJsVoid = /^javascript:\s*(?:void\s*\(\s*0?\s*\)|;?\s*)$/i.test(href);
+        const isJsLink = /^javascript:/i.test(href) && (!isJsVoid || Boolean(onclick));
+        if (control.tagName === 'A' && control.hasAttribute('href') && !/^https?:$/.test(control.protocol) && !isJsLink) continue;
+        const isDropdown = /(?:dropdown|toggle|menu)/i.test(controlCls) || Boolean(control.getAttribute && control.getAttribute('data-toggle'));
+        if (control.tagName === 'A' && (href === '#' || href === '') && !onclick && !isDropdown) continue;
         if (name && [...node.children].some((child) => bare(child.textContent) === name)) continue;
-        if (name.length <= 14 && /课表|课程表/.test(name) && !/教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name)) {
-          if (!tried.includes(name)) {
-            timetableDoors.push({ node: control, name, key: name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1), announce: false });
+        const urlHint = `${href} ${onclick}`;
+        const isNonTimetableUrl = /(?:xwck|cxMoreXw|news|notice|gonggao|tzgg|gggl|cjcx|kwgl|xsxk|xspj|cxbm|kbdy|bjkb|jskb)/i.test(urlHint);
+        const isTimetableUrl = !isNonTimetableUrl && /(?:xskbcx|xsgrkb|kbcx_cx|grkb|mykebiao|kebiao|timetable)/i.test(urlHint);
+        const isTimetableName = /课表|课程表/.test(name);
+        if (name.length <= 14 && (isTimetableName || isTimetableUrl) && !/教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name)) {
+          const key = isTimetableName ? name : `${location.pathname}|${name}|kb`;
+          if (!tried.includes(key)) {
+            const rank = (isTimetableName ? (/我的|个人|学生|本学期/.test(name) ? 0 : 1) : 2) + (visible(node) ? 0 : 1);
+            timetableDoors.push({ node: control, name: isTimetableName ? name : '课表', key, rank, announce: false });
           }
           continue;
         }
+        if (/^(?:更多|\.+更多|查看|详情|通知|公告|新闻|首页)$/.test(name)) continue;
         if (/退出|注销|修改密码|忘记密码|绑定|换绑|账号管理|个人资料|安全设置|成绩|考务|选课|评教|教材|教室|教师|班级|打印|导出|下载|帮助|反馈/.test(name)) continue;
         const isAcademic = /教务系统|教务管理|教学管理|综合教务|本科教务|研究生教务|教务处|教务平台/.test(name)
-          || (node.tagName === 'A' && name.length > 0 && /(?:\/jwglxt|\/xtgl\/|jwxt|zfjw|jwgl|kbcx|xskbcx)/i.test(`${href} ${onclick}`));
+          || (!isNonTimetableUrl && control.tagName === 'A' && name.length > 0 && /(?:\/jwglxt(?:\/|$)|index_initMenu|jwxt|zfjw|jwgl)/i.test(urlHint));
         const isPortal = /信息查询|教学信息|学业服务|学习中心|信息门户|融合门户|网上办事大厅|办事大厅|服务大厅|一站式|智慧校园|应用中心|我的应用|全部应用|学生服务|教学服务|综合服务|校园门户/.test(name)
-          || (node.tagName === 'A' && name.length > 0 && /ehall/i.test(href));
+          || (!isNonTimetableUrl && control.tagName === 'A' && name.length > 0 && /ehall/i.test(href));
         if (!isAcademic && !isPortal) continue;
         const key = `${location.pathname}|${name || href}`;
         if (tried.includes(key)) continue;
@@ -217,7 +233,7 @@
     for (const node of document.querySelectorAll('button, a, [role=button], i, span, div')) {
       if (!visible(node)) continue;
       const box = node.getBoundingClientRect();
-      if (box.width < 16 || box.width > 72 || box.height < 16 || box.height > 72 || box.top < 0 || box.top > 160) continue;
+      if (box.width < 16 || box.width > 120 || box.height < 16 || box.height > 72 || box.top < 0 || box.top > 180) continue;
       const text = bare(node.textContent);
       if (text.length > 4) continue;
       const hint = [node.id, node.getAttribute('class'), node.getAttribute('aria-label'), node.getAttribute('title'), text].join(' ');

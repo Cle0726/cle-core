@@ -270,7 +270,6 @@ class SchoolWatch(
       page.listen(scripts.signIn(browser), browser = browser) { origin, message ->
         if (browser) {
           if (ended.isCompleted || page.failing || !memory.keep || memory.last != last) return@listen
-          if (last.id == "LZZY" && !origin.startsWith("https://")) return@listen
           val action = pageSays(message)
           if (action == "form" || action == "qr") {
             ended.complete(Visit.SignIn)

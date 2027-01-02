@@ -35,17 +35,31 @@ struct LastSchool: Codable, Equatable, Sendable {
 
     static let menuNames: Set<String> = ["信息查询", "教学信息", "学业服务", "学习中心", "应用中心", "我的应用", "全部应用", "学生服务", "教学服务", "综合服务", "校园门户", "信息门户", "智慧校园", "教务系统", "教学管理", "教务管理"]
 
-    // Let the browser handle sign-in. Keep no temporary redirect parameters in the recipe.
+    private static let safeRouteQueryKeys: Set<String> = ["gnmkdm", "layout", "dotype", "menuid", "tab", "page"]
+
+    // Let the browser handle sign-in. Keep only static menu/layout parameters, never tickets or tokens.
     static func route(_ raw: String) -> String {
         guard var url = URLComponents(string: raw), let scheme = url.scheme, ["http", "https"].contains(scheme),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, !SchoolSite.isSearchEngine(raw) else { return "" }
+        let authPattern = #"login|token|auth|ticket|callback|logout|signout|qrcode|/\.\."#
         func path(_ value: String) -> String {
-            guard value.range(of: #"^(/[a-zA-Z_.-]{0,32}){1,8}$"#, options: .regularExpression) != nil,
-                  value.range(of: #"login|token|auth|ticket|callback|logout|signout|qrcode|/\.\."#, options: [.regularExpression, .caseInsensitive]) == nil else { return "/" }
+            guard value.range(of: #"^(/[a-zA-Z0-9_.-]{0,48}){1,8}$"#, options: .regularExpression) != nil,
+                  value.range(of: authPattern, options: [.regularExpression, .caseInsensitive]) == nil else { return "/" }
             return value
         }
-        url.query = nil
-        url.path = path(url.percentEncodedPath)
+        let rawPath = url.percentEncodedPath
+        if rawPath.range(of: authPattern, options: [.regularExpression, .caseInsensitive]) != nil {
+            url.query = nil
+        } else {
+            let safeQuery = (url.queryItems ?? []).filter { item in
+                guard Self.safeRouteQueryKeys.contains(item.name.lowercased()),
+                      let value = item.value,
+                      value.range(of: #"^[A-Za-z0-9_.-]{1,32}$"#, options: .regularExpression) != nil else { return false }
+                return true
+            }.prefix(4)
+            url.queryItems = safeQuery.isEmpty ? nil : Array(safeQuery)
+        }
+        url.path = path(rawPath)
         let hash = path(url.percentEncodedFragment ?? "")
         url.fragment = hash == "/" ? nil : hash
         return url.string ?? ""

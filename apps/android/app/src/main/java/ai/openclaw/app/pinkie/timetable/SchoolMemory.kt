@@ -48,24 +48,46 @@ data class LastSchool(
 
 internal val schoolMenus = setOf("信息查询", "教学信息", "学业服务", "学习中心", "应用中心", "我的应用", "全部应用", "学生服务", "教学服务", "综合服务", "校园门户", "信息门户", "智慧校园", "教务系统", "教学管理", "教务管理")
 
-// Use the browser's own cookies. Never replay query strings, QR or SSO tickets.
+private val safeRouteQueryKeys = setOf("gnmkdm", "layout", "dotype", "menuid", "tab", "page")
+private val safeRouteQueryValue = Regex("^[A-Za-z0-9_.-]{1,32}$")
+private val authRoutePattern = Regex("login|token|auth|ticket|callback|logout|signout|qrcode|/\\.\\.", RegexOption.IGNORE_CASE)
+
+// Use the browser's own cookies. Keep only static menu/layout parameters, never tickets or tokens.
 internal fun schoolRoute(raw: String): String {
   val url = runCatching { URI(raw) }.getOrNull() ?: return ""
   if (url.scheme !in setOf("http", "https") || url.host == null || url.userInfo != null || isSearchEngineUrl(raw)) return ""
   val base = url.scheme + "://" + url.rawAuthority
 
   fun path(value: String): String {
-    if (!Regex("""(/[a-zA-Z_.-]{0,32}){1,8}""").matches(value)) return "/"
-    if (Regex("login|token|auth|ticket|callback|logout|signout|qrcode|/\\.\\.", RegexOption.IGNORE_CASE).containsMatchIn(value)) return "/"
+    if (!Regex("""(/[a-zA-Z0-9_.-]{0,48}){1,8}""").matches(value)) return "/"
+    if (authRoutePattern.containsMatchIn(value)) return "/"
     return value
   }
+  val rawPath = url.rawPath.orEmpty()
+  val query =
+    if (authRoutePattern.containsMatchIn(rawPath)) {
+      ""
+    } else {
+      url.rawQuery
+        ?.split('&')
+        ?.mapNotNull { pair ->
+          val eq = pair.indexOf('=')
+          if (eq <= 0) return@mapNotNull null
+          val key = pair.substring(0, eq)
+          val value = pair.substring(eq + 1)
+          if (key.lowercase() in safeRouteQueryKeys && safeRouteQueryValue.matches(value)) "$key=$value" else null
+        }?.take(4)
+        ?.takeIf { it.isNotEmpty() }
+        ?.joinToString("&", prefix = "?")
+        .orEmpty()
+    }
   val hash =
     url.rawFragment
       ?.let(::path)
       ?.takeUnless { it == "/" }
       ?.let { "#$it" }
       .orEmpty()
-  return base + path(url.rawPath.orEmpty()) + hash
+  return base + path(rawPath) + query + hash
 }
 
 @Serializable

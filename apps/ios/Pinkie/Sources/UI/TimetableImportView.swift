@@ -475,7 +475,6 @@ struct SchoolSiteView: View {
     }
 
     private var canStartReading: Bool {
-        if self.school.id == "LZZY", self.site.address.hasPrefix("http://") { return false }
         if self.adapter.readsByModel, self.signedIn { return false }
         guard !self.site.address.isEmpty, !SchoolSite.isSearchEngine(self.site.address), !self.site.unreachable else { return false }
         return self.importing.needsSetup == nil && !self.importing.reading && !self.scanning && self.importing.trouble == nil
@@ -483,7 +482,6 @@ struct SchoolSiteView: View {
 
     private var line: String {
         if self.site.unreachable { return "网页打不开" }
-        if self.school.id == "LZZY", self.site.address.hasPrefix("http://") { return "当前连接未加密，请勿登录" }
         if self.importing.reading { return self.importing.message ?? "找到课表，正在读…" }
         if let trouble = self.importing.trouble { return trouble }
         // Saved, and about to leave this page: nothing left to read or to press.
@@ -507,7 +505,6 @@ struct SchoolSiteView: View {
     }
 
     private func browserMessage(_ origin: String, _ message: String) {
-        if self.school.id == "LZZY", self.site.view.url?.scheme != "https" { return }
         guard let current = self.site.view.url, let host = current.host, !SchoolSite.isSearchEngine(current.absoluteString),
               URL(string: origin)?.host == host else { return }
         switch pageSays(message) {

@@ -80,6 +80,8 @@ struct TimetableRefreshTests {
         let migrated = LastSchool(id: "LZZY", script: "PINKIE-zhengfang.js", address: "http://old.invalid", page: "http://old.invalid/login").forRefresh
         #expect(migrated == LastSchool(id: "LZZY", script: "PINKIE-any.js", address: "https://lzpu.edu.cn/"))
         #expect(LastSchool.route("https://teach.school.test/index.html?ticket=example#/kb") == "https://teach.school.test/index.html#/kb")
+        #expect(LastSchool.route("http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default&ticket=secret&_t=999") == "http://teach.school.test/kbcx/v2/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default")
+        #expect(LastSchool.route("https://school.test/sso/login?gnmkdm=N2151&ticket=secret") == "https://school.test/")
         #expect(LastSchool.route("https://user:pass@school.test/").isEmpty)
         #expect(LastSchool.route("https://cn.bing.com/search?q=school").isEmpty)
     }

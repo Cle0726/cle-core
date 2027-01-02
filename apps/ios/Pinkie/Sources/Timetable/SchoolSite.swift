@@ -46,6 +46,7 @@ final class SchoolSite: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         setup.allowsInlineMediaPlayback = true
         // By default iOS halts the scripts of a page that is in no window, and a look by itself would never end.
         setup.preferences.inactiveSchedulingPolicy = .none
+        setup.preferences.javaScriptCanOpenWindowsAutomatically = true
         self.view = WKWebView(frame: .zero, configuration: setup)
         super.init()
         self.view.navigationDelegate = self

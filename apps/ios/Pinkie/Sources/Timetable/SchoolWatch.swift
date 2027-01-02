@@ -264,7 +264,6 @@ final class SchoolWatch {
         site.onMessage = { [weak site] origin, message in
             if browser {
                 guard self.memory.keep, self.memory.last == last else { return }
-                if last.id == "LZZY", !origin.hasPrefix("https://") { return }
                 let action = pageSays(message)
                 if action == "form" || action == "qr" {
                     end.yield(.signIn)

@@ -179,7 +179,7 @@ test('browser mode: public homepage → sign-in → SPA dashboard, without form 
   await page.exposeFunction('hear', raw => events.push(JSON.parse(raw)));
   await page.addInitScript('window.pinkieTimetable = {postMessage: m => window.hear(m)};');
   await page.addInitScript(read('portal-session.js'));
-  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<main>官网首页<a>教务系统</a></main>'}));
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<script>Array.prototype.some = function (f) { return !!f.call(window, 0, this[0], this); };</script><main>官网首页<a>教务系统</a></main>'}));
   await page.goto(school.adapters[0].url);
   await page.evaluate(() => { document.body.innerHTML = '<div class="qrcode">扫码登录</div><input type="tel" value="not-for-bridge">'; });
   await page.waitForFunction(() => window.pinkieSignInRequired);
@@ -262,4 +262,64 @@ test('the background proposal already has a validated term, times, and even a tw
     {answer: () => model('08:59'), agree: false, until: 'check'});
   assert.equal(bad.check.semesterStart, '');
   assert.deepEqual(JSON.parse(bad.check.slots), []);
+});
+
+test('Zhengfang mobile dashboard: skips heading, logo, and news link, opens hamburger -> dropdown -> javascript:void(0) timetable menu via window.open', async t => {
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [], visited = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    const reply = action === 'read' ? ANSWER : action === 'check' ? true : true;
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  // Emulate Android SchoolPage.onCreateWindow / iOS SchoolSite.createWebViewWith opening popups in the same WebView.
+  await page.addInitScript('window.open = function (u) { location.href = u; return window; };');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    visited.push(u.pathname + u.search);
+    if (u.pathname === '/xtgl/index_initMenu.html') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>
+        <header style="height:80px">
+          <a class="navbar-brand" href="#">某大学教务管理系统</a>
+          <button id="cd_btn" class="navbar-toggle" style="width:40px;height:30px" onclick="document.getElementById('nav').style.display='block'">功能菜单</button>
+        </header>
+        <ul id="nav" style="display:none">
+          <li class="dropdown">
+            <a id="drop1" class="dropdown-toggle" href="#" onclick="document.getElementById('sub').style.display='block';return false">信息查询</a>
+            <ul id="sub" style="display:none">
+              <li><a href="javascript:void(0);" onclick="window.open('/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default'); return false;">个人课表查询</a></li>
+            </ul>
+          </li>
+        </ul>
+        <section><div class="panel-heading">我的应用</div></section>
+        <section><h5>通知</h5><a href="/xtgl/xwck_cxMoreXwList.html">更多</a></section>
+        <section><h5>课表</h5></section>`});
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html' && u.searchParams.get('gnmkdm') === 'N2151') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html><h1>个人课表查询</h1>${TABLE}`});
+    }
+    return route.fulfill({status: 404, body: 'not found'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/xtgl/index_initMenu.html');
+  const end = Date.now() + 14_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(!visited.some(p => p.includes('xwck_cxMoreXwList')), 'must never click news list: ' + JSON.stringify(visited));
+  assert.equal(page.url(), 'http://school.test/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default');
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.length, 2, JSON.stringify(said));
+});
+
+test('Zhengfang dashboard widget shortcut (...更多 with xskbcx onclick) opens timetable instead of news 更多', async t => {
+  const seen = await visit(t, {
+    '/': `<section><h5>通知</h5><a href="/xtgl/xwck_cxMoreXwList.html">更多</a></section>
+          <section><h5>课表</h5><a href="javascript:void(0);" onclick="location.href='/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151'; return false;">...更多</a></section>`,
+    '/xtgl/xwck_cxMoreXwList.html': '<h1>新闻列表</h1>',
+    '/kbcx/xskbcx_cxXskbcxIndex.html': TABLE,
+  }, {answer: () => ANSWER, ms: 9000});
+  assert.equal(new URL(seen.page.url()).pathname, '/kbcx/xskbcx_cxXskbcxIndex.html');
+  assert.equal(seen.courses?.length, 2, JSON.stringify(seen.toasts));
 });
