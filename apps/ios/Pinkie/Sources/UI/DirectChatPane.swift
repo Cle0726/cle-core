@@ -21,6 +21,7 @@ struct DirectChatPane: View {
     @State private var flights = SendFlights()
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var attachNote: String?
+    @State private var pickingNotice = false
     @State private var touch = RibbonDrag()
     @State private var reading = false
     @State private var folded = false
@@ -133,6 +134,12 @@ struct DirectChatPane: View {
             }
         }
         .flightOverlay(self.flights)
+        .sheet(isPresented: self.$pickingNotice) {
+            if let todos = self.direct.todos {
+                NoticeSheet(direct: self.direct, todos: todos, timetable: self.timetable)
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .onChange(of: self.direct.messages.count) {
             self.flights.claim(self.direct.messages.last { $0.role.lowercased() == "user" }?.id)
         }
@@ -379,12 +386,17 @@ struct DirectChatPane: View {
         let stopping = self.busy
         return HStack(alignment: .bottom, spacing: 4) {
             Button {
-                self.attachNote = "发图片或操作电脑文件需先点右上角连接电脑。"
+                self.dismissInput()
+                if self.direct.todos == nil {
+                    self.attachNote = "请先登录碧琪。"
+                } else {
+                    self.pickingNotice = true
+                }
             } label: {
                 PocketGlyph("plus", 22).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 46)
             }
             .foregroundStyle(Glass.ink)
-            .accessibilityLabel("加图片或文件")
+            .accessibilityLabel("添加文件和常用工具")
             TextField(self.activeTask == nil ? "和碧琪聊聊…" : "电脑在处理，可以继续聊…", text: self.$direct.draft, axis: .vertical)
                 .focused(self.$composing)
                 .lineLimit(1...6)

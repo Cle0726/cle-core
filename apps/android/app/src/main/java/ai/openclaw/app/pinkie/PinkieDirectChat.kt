@@ -144,6 +144,20 @@ class PinkieDirectChat(
     dispatchComputerTask = onDispatch
   }
 
+  /** Explicit confirmation in the file sheet sends only the reviewed fields. */
+  @Synchronized
+  internal fun sendNotice(
+    title: String,
+    time: String,
+  ): String? {
+    if (title.isBlank() || title.length > 80 || title.any { it.isISOControl() || it == '<' || it == '>' }) return "请使用简短的单行活动名称。"
+    if (LocalNotice.review(Timetable(), time) == null) return "请核对开始时间。"
+    if (_state.value.sending) return "请等当前回复结束后再试。"
+    computerState().blocked?.let { return it }
+    val task = ComputerTaskRequest("整理活动文档", LocalNotice.brief(title, time))
+    return if (dispatchComputerTask?.invoke(task) == true) null else "未能提交，请检查电脑连接。"
+  }
+
   /** Appends a finished computer-task result right back into the phone chat (idempotent by [runKey]). */
   @Synchronized
   fun appendComputerResult(

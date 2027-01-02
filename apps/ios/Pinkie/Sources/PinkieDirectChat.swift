@@ -117,6 +117,17 @@ final class PinkieDirectChat {
         self.dispatchComputerTask = onDispatch
     }
 
+    /// Bypasses the language model only after the user reviews the exact computer prompt.
+    func sendNotice(title: String, time: String) -> String? {
+        guard !title.isEmpty, title.utf16.count <= 80, !title.contains("<"), !title.contains(">"),
+              title.rangeOfCharacter(from: .controlCharacters) == nil else { return "请使用简短的单行活动名称。" }
+        guard let (_, timed) = try? TodoTime.parse(time), timed else { return "请核对开始时间。" }
+        if self.sending { return "请等当前回复结束后再试。" }
+        if let blocked = self.computerState().blocked { return blocked }
+        let task = ComputerTaskRequest(title: "整理活动文档", prompt: LocalNotice.brief(title: title, time: time))
+        return self.dispatchComputerTask?(task) == true ? nil : "未能提交，请检查电脑连接。"
+    }
+
     /// Appends a finished computer-task result right back into the phone conversation (idempotent by `runKey`).
     func appendComputerResult(title: String, text: String, runKey: String, result: ComputerResult = .done) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)

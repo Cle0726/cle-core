@@ -87,7 +87,7 @@ final class PhoneTodos {
     private(set) var lastSaved: [TodoReceipt] = []
     @ObservationIgnored private var file: URL?
     @ObservationIgnored private var removed: Set<String> = []
-    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private(set) var generation = 0
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private let now: () -> Int64
     @ObservationIgnored var onChange: ([Todo]) -> Void = { _ in }

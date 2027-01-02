@@ -77,6 +77,7 @@ internal data class DispatchedComputerTask(
 internal fun DirectChatPane(
   app: NodeApp,
   draft: MutableState<String>,
+  onTools: () -> Unit,
   state: DirectChatState,
   timetable: Timetable,
   behind: HazeState,
@@ -284,7 +285,7 @@ internal fun DirectChatPane(
             input = it
             if (attachNote != null) attachNote = null
           },
-          onAttachTap = { attachNote = "发图片或操作电脑文件需先点右上角连接电脑。" },
+          onAttachTap = onTools,
           onSend = { sendPrompt(input) },
           onStop = app.directChat::stop,
         )
@@ -471,7 +472,7 @@ private fun DirectComposer(
       interactionSource = plus,
       modifier = Modifier.size(46.dp).jelly(plus, down = 0.82f),
     ) {
-      Icon(PocketGlyph.Add, contentDescription = "加图片或文件")
+      Icon(PocketGlyph.Add, contentDescription = "添加文件和常用工具")
     }
     BasicTextField(
       value = input,
