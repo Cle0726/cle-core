@@ -1,0 +1,36 @@
+name: Pinkie DSH iOS
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pinkie-dsh-ios.yml'
+      - 'tools/pinkie-dsh-ios/**'
+      - 'tools/pinkie-dsh-sdk/**'
+      - 'extensions/pinkie-dsh/src/**'
+      - 'apps/ios/Pinkie/Sources/DshJob.swift'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinkie-dsh-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: iOS simulator to the isolated DSH document worker
+        run: |
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          xcodebuild -version
+          command -v xcodegen || brew install --quiet xcodegen
+          bash tools/pinkie-dsh-ios/run.sh
