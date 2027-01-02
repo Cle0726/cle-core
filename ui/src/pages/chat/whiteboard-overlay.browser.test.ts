@@ -333,12 +333,12 @@ it("moves the live editor to a separate document, keeps the original session and
   const open = vi.spyOn(win, "open").mockReturnValueOnce(null).mockReturnValue(child);
   const close = vi.spyOn(child, "close").mockImplementation(() => {});
   try {
+    // Default pop-out is attempted automatically on open(); if popup is blocked, stay in-window cleanly.
     await board.open();
     const dialog = doc.querySelector<HTMLElement>(".pk-whiteboard")!;
     const toggle = dialog.querySelector<HTMLButtonElement>(".pk-whiteboard__detach")!;
     const item = dialog.querySelector<SVGGElement>('[data-id="note01"]')!;
     expect(toggle.hidden).toBe(false);
-    toggle.click();
     expect(dialog.ownerDocument).toBe(doc);
     expect(dialog.textContent).toContain("独立窗口没能打开");
     toggle.click();
@@ -373,6 +373,9 @@ it("moves the live editor to a separate document, keeps the original session and
     expect(dialog.ownerDocument).toBe(doc);
     expect(board.isOpen()).toBe(false);
     expect(pane.inert).toBe(false);
+    // Re-opening after closing a popped-out whiteboard pops straight out again by default.
+    await board.open();
+    await vi.waitFor(() => expect(dialog.ownerDocument === child.document).toBe(true));
   } finally {
     board.dispose();
     owner.remove();

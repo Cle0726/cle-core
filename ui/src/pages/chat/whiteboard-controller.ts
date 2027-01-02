@@ -134,6 +134,7 @@ type WhiteboardPageMeta = {
 
 const MAX_INK_POINTS = 2000;
 const WINDOW_PREF_KEY = "pinkie-whiteboard-window";
+const WINDOW_DETACH_PREF_KEY = "pinkie-whiteboard-detached";
 const SERVER_FIELDS = new Set(["rev", "by", "updatedAt", "deleted"]);
 // Single-key tool shortcuts, matching the legacy toolbar.
 const TOOL_KEYS = new Map<string, Parameters<typeof describeWhiteboardHint>[0]>([
@@ -242,6 +243,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
               say("请先切回原会话再收回，或关闭独立窗口");
               return;
             }
+            const docking = Boolean(detached.current);
+            saveDetachedPreference(!docking);
             void detached.toggle();
           }
         : undefined,
@@ -347,6 +350,28 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const width = win.innerWidth || doc.documentElement?.clientWidth || 1280;
     const height = win.innerHeight || doc.documentElement?.clientHeight || 800;
     return { width, height, topInset: computeTopInset() };
+  }
+
+  const supportsDetach =
+    host === "gateway" && doc.documentElement.dataset.pinkieWhiteboardWindow === "1";
+
+  function wantDetachedByDefault(): boolean {
+    if (!supportsDetach) {
+      return false;
+    }
+    try {
+      return win.localStorage.getItem(WINDOW_DETACH_PREF_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+
+  function saveDetachedPreference(value: boolean): void {
+    try {
+      win.localStorage.setItem(WINDOW_DETACH_PREF_KEY, value ? "1" : "0");
+    } catch {
+      // Storage blocked or full.
+    }
   }
 
   function loadWindowPreference(): void {
@@ -2579,9 +2604,23 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!windowDrag || ev.pointerId !== windowDrag.pointerId) {
       return;
     }
-    const resized = windowDrag.mode === "resize";
+    const mode = windowDrag.mode;
+    const resized = mode === "resize";
     windowDrag = null;
     refs.dialog.classList.remove("is-resizing");
+    if (mode === "move" && supportsDetach && !detached.current) {
+      const vp = viewportMetrics();
+      const draggedOutside =
+        ev.clientX < -16 ||
+        ev.clientX > vp.width + 16 ||
+        ev.clientY < -16 ||
+        ev.clientY > vp.height + 16;
+      if (draggedOutside) {
+        saveDetachedPreference(true);
+        void detached.open();
+        return;
+      }
+    }
     if (resized && items.size) {
       fit();
     }
@@ -2654,6 +2693,14 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       if (currentKey() !== sessionKey) {
         say("独立白板仍属于原来的会话，关闭后可打开新会话的白板");
       }
+      // Re-raising through the same trusted popup URL also deminiaturizes on macOS.
+      if (supportsDetach) {
+        try {
+          win.open("about:blank#pinkie-whiteboard", "_blank", "popup");
+        } catch {
+          // Fallback to plain focus below.
+        }
+      }
       detached.current.focus();
       return true;
     }
@@ -2667,6 +2714,13 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (!refs.dialog.isConnected) {
       doc.body.append(refs.scrim, refs.dialog);
     }
+    // Open the native OS window synchronously inside the click gesture (before any await)
+    // when the host supports it and the user hasn't explicitly docked the board inside.
+    let openingDetached: Promise<boolean> | null = null;
+    if (wantDetachedByDefault()) {
+      refs.dialog.hidden = false;
+      openingDetached = detached.open();
+    }
     if (k !== sessionKey) {
       cancelPreview();
       commitEdit();
@@ -2674,6 +2728,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         saveView(true);
         await chain;
         if (disposed || currentKey() !== k) {
+          if (openingDetached) {
+            detached.dock();
+          }
           return false;
         }
       }
@@ -2699,9 +2756,14 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     }
     loadWindowPreference();
     refs.dialog.hidden = false;
-    place();
-    if (!windowFloating) {
-      showBackdrop();
+    if (openingDetached) {
+      await openingDetached;
+    }
+    if (!detached.current) {
+      place();
+      if (!windowFloating) {
+        showBackdrop();
+      }
     }
     stopPoll?.();
     stopPoll = schedule(() => {
