@@ -5,6 +5,7 @@ import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.ComputerResult
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.DirectComputer
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneTodoBook
 import ai.openclaw.app.pinkie.PinkieCard
@@ -225,9 +226,15 @@ internal fun HomeScreen(
 
   LaunchedEffect(chat, connection.isConnected) {
     chat.setComputerBridge(
-      isOnline = { viewModel.gatewayConnectionDisplay.value.isConnected },
+      availability = {
+        when {
+          !viewModel.gatewayConnectionDisplay.value.isConnected -> DirectComputer.OFFLINE
+          activeComputerTask != null || viewModel.pendingRunCount.value > 0 -> DirectComputer.BUSY
+          else -> DirectComputer.READY
+        }
+      },
       onDispatch = { task ->
-        if (!viewModel.gatewayConnectionDisplay.value.isConnected) {
+        if (activeComputerTask != null || viewModel.pendingRunCount.value > 0 || !viewModel.gatewayConnectionDisplay.value.isConnected) {
           false
         } else {
           val baseline =

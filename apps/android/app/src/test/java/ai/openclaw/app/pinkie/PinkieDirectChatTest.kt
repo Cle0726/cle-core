@@ -321,8 +321,8 @@ class PinkieDirectChatTest {
     assertTrue(prompt.contains("课前 15 分钟本地提醒"))
     assertTrue(prompt.contains("08:00-09:40 高等数学 · 一教101（王老师）"))
     assertTrue(prompt.contains("10:00-10:45 大学英语 · 外语楼203（李老师）"))
-    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computerOnline = true).contains("<computer_task>"))
-    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computerOnline = false).contains("当前未连接"))
+    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computer = DirectComputer.READY).contains("<computer_task>"))
+    assertTrue(buildDirectSystemPrompt(timetable, LocalDateTime.of(2026, 9, 7, 7, 40), computer = DirectComputer.OFFLINE).contains("当前未连接"))
   }
 
   @Test
@@ -339,7 +339,7 @@ class PinkieDirectChatTest {
       var online = true
       val chat = PinkieDirectChat(file = file, stream = { _, _ -> rawReply }, scope = this)
       chat.setComputerBridge(
-        isOnline = { online },
+        availability = { if (online) DirectComputer.READY else DirectComputer.OFFLINE },
         onDispatch = { req ->
           dispatched += req
           online
@@ -387,5 +387,76 @@ class PinkieDirectChatTest {
         assertEquals("【$label · 写报告】\n回执", state.messages.last().text)
         assertEquals(ending, state.lastEnding?.state)
       }
+    }
+
+  @Test
+  fun phoneAnswersWhileComputerIsBusyAndDoesNotReplaceTheRunningTask() =
+    runTest {
+      val dispatched = mutableListOf<String>()
+      var computer = DirectComputer.READY
+      val turnsSeen = mutableListOf<List<DirectChatTurn>>()
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "quick.json"),
+          { turns, _ ->
+            turnsSeen += turns
+            val question = turns.last().content
+            if (question == "PPT 怎么开场") {
+              "先问大家一个问题。"
+            } else {
+              """已派出。<computer_task>{"title":"$question","prompt":"$question"}</computer_task>"""
+            }
+          },
+          scope = this,
+        )
+      chat.setComputerBridge(
+        availability = { computer },
+        onDispatch = {
+          computer = DirectComputer.BUSY
+          dispatched.add(it.title)
+        },
+      )
+      chat.send("做一份 PPT 文件", Timetable())
+      chat.send("PPT 怎么开场", Timetable())
+      chat.send("再做一份报告", Timetable())
+      advanceUntilIdle()
+
+      val state = chat.state.value
+      assertFalse(state.sending)
+      assertEquals(3, turnsSeen.size)
+      assertTrue(turnsSeen.first().first().content.contains("PPT 怎么开场"))
+      assertFalse(turnsSeen[1].first().content.contains("<computer_task>"))
+      assertEquals("先问大家一个问题。", state.messages[3].text)
+      assertEquals(DirectComputer.BUSY.blocked, state.messages.last().text)
+      assertEquals(listOf("做一份 PPT 文件"), dispatched)
+    }
+
+  @Test
+  fun computerMustBeReadyAtBothEndsOfTheStream() =
+    runTest {
+      var computer = DirectComputer.READY
+      var calls = 0
+      val chat =
+        PinkieDirectChat(
+          File(folder.root, "race.json"),
+          { _, _ ->
+            computer = if (computer == DirectComputer.READY) DirectComputer.BUSY else DirectComputer.READY
+            """<computer_task>{"title":"报告","prompt":"写报告"}</computer_task>"""
+          },
+          scope = this,
+        )
+      chat.setComputerBridge(
+        availability = { computer },
+        onDispatch = {
+          calls++
+          true
+        },
+      )
+      repeat(2) {
+        chat.send("写报告", Timetable())
+        advanceUntilIdle()
+        assertEquals(DirectComputer.BUSY.blocked, chat.state.value.messages.last().text)
+      }
+      assertEquals(0, calls)
     }
 }

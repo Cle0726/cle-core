@@ -278,6 +278,7 @@ internal fun DirectChatPane(
           input = input,
           flights = flights,
           sending = state.sending,
+          computerWorking = activeTask != null,
           behind = behind,
           onInput = {
             input = it
@@ -447,6 +448,7 @@ private fun DirectComposer(
   flights: SendFlights,
   input: String,
   sending: Boolean,
+  computerWorking: Boolean,
   behind: HazeState,
   onInput: (String) -> Unit,
   onAttachTap: () -> Unit,
@@ -488,7 +490,10 @@ private fun DirectComposer(
           .flightOrigin(flights, field = true),
       decorationBox = { field ->
         Box {
-          if (input.isEmpty() && !flights.lifting) Text("和 Pinkie 聊聊…", style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          if (input.isEmpty() && !flights.lifting) {
+            val hint = if (computerWorking) "电脑在处理，可以继续聊…" else "和 Pinkie 聊聊…"
+            Text(hint, style = MaterialTheme.typography.bodyLarge, color = LocalGlass.current.inkSoft)
+          }
           field()
         }
       },
