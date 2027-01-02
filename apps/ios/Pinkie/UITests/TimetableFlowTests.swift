@@ -159,7 +159,9 @@ final class TimetableFlowTests: XCTestCase {
         @Sendable func read() {
             line.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, done, error in
                 heard.append(data ?? Data())
-                if done || error != nil || String(decoding: heard, as: UTF8.self).contains(";") { sent.fulfill() } else { read() }
+                // The Content-Type header also contains a semicolon. A split response needs another read.
+                let complete = String(decoding: heard, as: UTF8.self).range(of: #"asked=[0-9]+;"#, options: .regularExpression) != nil
+                if done || error != nil || complete { sent.fulfill() } else { read() }
             }
         }
         read()
