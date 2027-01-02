@@ -111,7 +111,7 @@ private const val USAGE_POLL_MS = 120_000L
 /** Typing settles before the computer is asked. */
 private const val SEARCH_PAUSE_MS = 300L
 
-private enum class HomeSheet { SESSIONS, MENU, GUIDE }
+private enum class HomeSheet { SESSIONS, MENU, GUIDE, TOOLS }
 
 /** Where the to-do page grew from, and the to-do a reminder was about. */
 private data class TodosAt(
@@ -379,6 +379,7 @@ internal fun HomeScreen(
           DirectChatPane(
             app = app,
             draft = phoneDraft,
+            onTools = { sheet = HomeSheet.TOOLS },
             state = directState,
             timetable = table,
             behind = behind,
@@ -633,6 +634,7 @@ internal fun HomeScreen(
                 chats = rooms?.let { panel -> { RoomList(panel) } },
               )
             }
+          HomeSheet.TOOLS -> NoticeSheet(app, table, phoneDraft.value, behind) { sheet = null }
           HomeSheet.GUIDE -> Unit
         }
       }

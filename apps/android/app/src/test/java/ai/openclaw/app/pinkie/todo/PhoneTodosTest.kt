@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie.todo
 
+import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.buildDirectSystemPrompt
 import ai.openclaw.app.pinkie.phoneDirectory
 import ai.openclaw.app.pinkie.timetable.Timetable
@@ -318,5 +319,19 @@ class PhoneTodosTest {
     assertEquals(another, phoneDirectory(app, "first", null))
     assertFalse(initial == phoneDirectory(app, "second", "desk"))
     assertEquals(initial, phoneDirectory(app, "first", "desk"))
+  }
+
+  @Test
+  fun noticeReadDoesNotWriteAndDoubleConfirmationKeepsOneReminderAfterRestart() {
+    val text = LocalNotice.read("读书会\n2027年3月2日 下午3:00".byteInputStream())
+    val review = requireNotNull(LocalNotice.review(Timetable(), LocalNotice.suggest(text), zone))
+    assertTrue(open().items.value.isEmpty())
+    val reminders = review.reminder(30, now)
+    val saved = todos.add("读书会", review.due, timed = true, remind = reminders)
+    assertNull(saved.before)
+    val repeated = todos.add("读书会", review.due, timed = true, remind = emptyList())
+    assertEquals(saved.after.id, repeated.before?.id)
+    val restored = open().items.value.single()
+    assertEquals(listOf(tomorrow - 30 * 60_000L), restored.remind)
   }
 }
