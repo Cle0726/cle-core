@@ -202,6 +202,17 @@ final class SchoolWatch {
             await self.show("imported", "课表已自动找到", "已导入 \(proposed.courses.count) 门课程，以后会按周自动更新")
             return true
         }
+        // Upgrade previously week-less imports automatically once exact per-week schedules are available.
+        let oldSchool = old.courses.filter { !$0.mine }
+        let proposedSchool = proposed.courses.filter { !$0.mine }
+        if !oldSchool.isEmpty, oldSchool.allSatisfy({ $0.weeks.isEmpty }), proposedSchool.contains(where: { !$0.weeks.isEmpty }) {
+            do { try self.store.update { $0 = proposed } } catch { return false }
+            self.memory.read(table)
+            self.settle(read: true)
+            await self.planWeek()
+            await self.show("weekly-repaired", "课表已按周更新", "已补全每周周次、教室和上课时间")
+            return true
+        }
         // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
         let today = Day(Date())
         if let currentWeek = old.week(of: today) {
@@ -232,14 +243,14 @@ final class SchoolWatch {
                 return true
             }
         }
-        let found = changes(from: old, to: proposed, today: Day(Date()))
+        let found = changes(from: old, to: proposed, today: today)
+        do { try self.store.update { $0 = proposed } } catch { return false }
+        self.memory.read(table)
+        self.settle(read: true)
         self.remember(found)
-        let first = self.memory.differs(table)
-        self.changed = true
-        if first {
-            let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
-            await self.show("changed", "课表有变动，打开核对", what.isEmpty ? "学校的课表和手机里的不一样了" : what)
-        }
+        await self.planWeek()
+        let what = found.prefix(Self.many).map { "\($0.title) \($0.text)" }.joined(separator: "\n")
+        await self.show("changed", "课表已自动更新", what.isEmpty ? "最新课表和提醒已为你同步好" : what)
         return true
     }
 

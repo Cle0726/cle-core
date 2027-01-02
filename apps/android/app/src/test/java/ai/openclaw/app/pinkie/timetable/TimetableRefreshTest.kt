@@ -251,7 +251,7 @@ class TimetableRefreshTest {
   private val answered get() = said.last().substringAfter("p1\", ").removeSuffix(")")
 
   @Test
-  fun theModelReadsAndNothingIsKeptWithoutAYes() =
+  fun theModelReadsAndSavesValidatedCoursesWithoutPrompting() =
     runTest {
       val store = store()
       val importing = importing(store) { text -> "读了 $text" }
@@ -260,20 +260,21 @@ class TimetableRefreshTest {
       assertTrue(importing.state.value.reading)
       runCurrent()
       assertEquals("true, ${JsonPrimitive("读了 课表")}", answered)
-      // A page that skips the check keeps nothing.
+      // A page that skips check keeps nothing.
       importing.send("courses", mapOf("json" to found))
       assertTrue(store.courses.isEmpty())
 
-      importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
-      val review = importing.state.value.question as ImportQuestion.Review
-      importing.dismiss(review)
+      // Empty or malformed courses are rejected without saving.
+      importing.send("check", mapOf("title" to "读到 0 节课", "text" to "", "courses" to "[]"))
       assertEquals("true, false", answered)
-      assertEquals("没有保存", importing.state.value.trouble)
+      assertNull(importing.state.value.question)
       importing.send("courses", mapOf("json" to found))
       assertTrue(store.courses.isEmpty())
 
+      // Valid courses save directly end-to-end without requiring a manual confirmation tap.
       importing.send("check", mapOf("title" to "读到 1 节课", "text" to "周二", "courses" to found))
-      importing.reply(importing.state.value.question!!, JsonPrimitive(true))
+      assertNull(importing.state.value.question)
+      assertEquals("true, true", answered)
       importing.send("courses", mapOf("json" to found))
       assertEquals(listOf("大学英语"), store.courses.map { it.name })
       assertNotNull(importing.table)

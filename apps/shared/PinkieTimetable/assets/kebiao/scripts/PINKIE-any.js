@@ -41,8 +41,15 @@
     const shown = squeeze(textOf(cell, true));
     const first = bare(shown.split('\n')[0]);
     if (!first) return shown;
-    const fuller = [...cell.querySelectorAll('*')].filter((node) => !visible(node)).map((node) => squeeze(textOf(node, false)));
-    return [shown, squeeze(cell.getAttribute('title'))].concat(fuller).filter((text) => bare(text).startsWith(first)).sort((a, b) => b.length - a.length)[0] || shown;
+    const candidates = [shown, squeeze(cell.getAttribute('title'))];
+    for (const node of cell.querySelectorAll('*')) {
+      if (!visible(node)) candidates.push(squeeze(textOf(node, false)));
+    }
+    let best = shown;
+    for (const text of candidates) {
+      if (bare(text).startsWith(first) && text.length > best.length) best = text;
+    }
+    return best;
   }
 
   function gridOf(table) {
@@ -399,12 +406,119 @@
     return `周${'一二三四五六日'[course.day - 1]} ${when}  ${course.name}${course.position ? `  ${course.position}` : ''}  ${weeks}`;
   };
 
+  // New Zhengfang portals often omit weeks, exact sections, rooms, and bell times from the rendered grid DOM
+  // (#kbgrid_table_0), which would otherwise pile an entire semester's classes into every single week.
+  // When on a Zhengfang xskbcx page, read its same-origin JSON directly for exact per-week schedules.
+  async function fromZhengfang() {
+    if (!/xskbcx/i.test(location.pathname)) return null;
+    const xnmEl = document.querySelector('#xnm');
+    const xqmEl = document.querySelector('#xqm');
+    const xnm = xnmEl && xnmEl.value;
+    const xqm = xqmEl && xqmEl.value;
+    if (!xnm || !xqm) return null;
+    const base = location.pathname.replace(/\/kbcx\/.*$/i, '');
+    const menu = new URLSearchParams(location.search).get('gnmkdm') || 'N2151';
+    const post = async (path, form) => {
+      try {
+        const res = await fetch(`${base}/${path}`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+          body: new URLSearchParams(form).toString(),
+        });
+        return res.ok ? await res.json() : null;
+      } catch (err) {
+        return null;
+      }
+    };
+    const kb = await post(`kbcx/xskbcx_cxXsgrkb.html?gnmkdm=${encodeURIComponent(menu)}`, { xnm, xqm, kzlx: 'ck', xsdm: '' });
+    const list = Array.isArray(kb && kb.kbList) ? kb.kbList : [];
+    if (!list.length) return null;
+    const courses = [];
+    let campus = '';
+    for (const item of list) {
+      if (!campus && item && item.xqh_id) campus = String(item.xqh_id);
+      const day = Number(item && item.xqj);
+      const weeks = weeksOf(item && item.zcd);
+      const name = String((item && item.kcmc) || '').replace(/[★☆●○◇◆■□▲△*]/g, '').trim();
+      if (!name || !(day >= 1 && day <= 7) || !weeks.length) continue;
+      for (const part of String((item && (item.jcs || item.jc)) || '').split(/[,，]/)) {
+        const found = /(\d+)(?:\s*[-~—至]\s*(\d+))?/.exec(part);
+        if (!found) continue;
+        const from = +found[1];
+        const to = +(found[2] || found[1]);
+        if (!(from >= 1 && to >= from && to <= 20)) continue;
+        courses.push({
+          name,
+          teacher: String((item && item.xm) || '').trim(),
+          position: String((item && item.cdmc) || '').trim(),
+          day,
+          startSection: from,
+          endSection: to,
+          weeks,
+        });
+      }
+    }
+    if (!courses.length) return null;
+    const [cal, rjc] = await Promise.all([
+      post('kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154', { xnm, xqm }),
+      post(`kbcx/xskbcx_cxRjc.html?gnmkdm=${encodeURIComponent(menu)}`, { xnm, xqm, xqh_id: campus }),
+    ]);
+    let semesterStart = '';
+    if (Array.isArray(cal)) {
+      for (const entry of cal) {
+        if (String((entry && (entry.zs || entry.zsmc)) || '') === '1') {
+          const match = /\d{4}-\d{2}-\d{2}/.exec(String(entry.rq || entry.zcrq || entry.ksrq || ''));
+          if (match) { semesterStart = match[0]; break; }
+        }
+      }
+    }
+    const slotMap = new Map();
+    if (Array.isArray(rjc)) {
+      for (const hour of rjc) {
+        const number = Number(hour && hour.jcmc);
+        const startTime = clock(hour && hour.qssj);
+        const endTime = clock(hour && hour.jssj);
+        if (number > 0 && startTime && endTime > startTime && !slotMap.has(number)) {
+          slotMap.set(number, { number, startTime, endTime });
+        }
+      }
+    }
+    const rawSlots = [...slotMap.values()].sort((a, b) => a.number - b.number);
+    courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection || (a.weeks[0] || 0) - (b.weeks[0] || 0));
+    let last = 0;
+    for (const c of courses) if (c.endSection > last) last = c.endSection;
+    let complete = last > 0 && rawSlots.length >= last;
+    for (let i = 0; complete && i < rawSlots.length; i++) {
+      if (rawSlots[i].number !== i + 1 || (i > 0 && rawSlots[i].startTime < rawSlots[i - 1].endTime)) complete = false;
+    }
+    const slots = complete ? rawSlots : [];
+    const key = `zf|${xnm}|${xqm}|${semesterStart}|${JSON.stringify(courses)}|${JSON.stringify(slots)}`;
+    return { courses, slots, semesterStart, key };
+  }
+
   let refused = '';
   let quiet = 0;
   let switchedWeek = false;
   bridge.showToast('正在找课表…');
   for (;;) {
     if (window.pinkieSignInRequired) { window.pinkieLooking = false; return; }
+    const zf = await fromZhengfang();
+    if (zf && zf.key !== refused) {
+      refused = zf.key;
+      bridge.showToast('找到课表，正在读…');
+      const good = await ask.confirmTimetable(`读到 ${zf.courses.length} 节课，核对一下`, zf.courses.map(plain).join('\n'), '存下来', zf.courses, zf.slots, zf.semesterStart);
+      if (!good) {
+        bridge.showToast('没有保存。换一页，或重新打开课表再试');
+        continue;
+      }
+      await ask.saveImportedCourses(zf.courses);
+      if (zf.slots.length) await ask.savePresetTimeSlots(zf.slots);
+      sessionStorage.removeItem('pinkieDoors');
+      sessionStorage.removeItem('pinkieMenus');
+      sessionStorage.removeItem('pinkiePortals');
+      return bridge.notifyTaskCompletion();
+    }
     const week = look();
     if (week && week.text !== refused) {
       // Boxes slide in and rows arrive one by one: read only what has stopped changing.

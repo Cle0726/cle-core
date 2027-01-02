@@ -338,15 +338,21 @@ class TimetableImport(
               slot.number == i + 1 && slot.start < slot.end && (i == 0 || list[i - 1].end <= slot.start)
             }
         }.orEmpty()
-    // By itself Pinkie never says yes.
+    val print = table ?: fingerprint("${data.text("semesterStart")}|${data.text("slots")}|${data.text("courses")}")
+    table = print
+    val parsed = found(data.text("courses"))
+    // Background refresh hands the validated timetable directly to SchoolWatch.
     if (who == Asking.Nothing) {
-      val print = table
-      val proposed = found(data.text("courses"))?.let { merged(store.state.value, it) }
-      if (print != null && proposed != null) watch?.proposed(print, proposed)
+      if (watch?.skip(print) == true) return resolve(id, true, JsonPrimitive(false))
+      val proposed = parsed?.let { merged(store.state.value, it) }
+      if (proposed != null) watch?.proposed(print, proposed)
       return resolve(id, true, JsonPrimitive(false))
     }
+    // End-to-end import: save validated schedules directly without forcing a manual review tap.
+    if (parsed.isNullOrEmpty()) return resolve(id, true, JsonPrimitive(false))
+    confirmed = true
     _state.value = _state.value.copy(message = null)
-    ask(ImportQuestion.Review(id, data.text("title"), data.text("text"), data.text("confirm").ifBlank { "存下来" }))
+    resolve(id, true, JsonPrimitive(true))
   }
 
   private fun ask(question: ImportQuestion) {
@@ -457,8 +463,8 @@ class TimetableImport(
     val ids = all.map { it.id }.toSet()
     return old.copy(
       school = school,
-      semesterStart = old.semesterStart ?: proposedStart,
-      slots = if (old.slots.isEmpty() && old.seasons.isEmpty() && proposedSlots.size >= kept.maxOf { it.to ?: 0 }) proposedSlots else old.slots,
+      semesterStart = proposedStart ?: old.semesterStart,
+      slots = if (old.seasons.isEmpty() && proposedSlots.size >= kept.maxOf { it.to ?: 0 }) proposedSlots else old.slots,
       courses = all,
       changes = old.changes.filter { it.course in ids },
       totalWeeks = maxOf(old.totalWeeks, all.maxOf { it.weeks.maxOrNull() ?: 0 }),

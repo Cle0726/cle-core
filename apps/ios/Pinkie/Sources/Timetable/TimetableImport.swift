@@ -404,17 +404,23 @@ final class TimetableImport {
             slot.number == index + 1 && slot.start < slot.end && (index == 0 || slots[index - 1].end <= slot.start)
         }
         self.proposedSlots = valid ? slots : []
-        // By itself Pinkie never says yes.
+        let print = self.table ?? SHA256.hash(data: Data("\(Self.text(data["semesterStart"]))|\(Self.text(data["slots"]))|\(Self.text(data["courses"]))".utf8)).map { String(format: "%02x", $0) }.joined()
+        self.table = print
+        let parsed = (Self.parse(Self.text(data["courses"])) as? [[String: Any]]).map(Self.courses) ?? []
+        // Background refresh hands the validated timetable directly to SchoolWatch.
         if self.asking == .nothing {
-            if let print = self.table, let found = Self.parse(Self.text(data["courses"])) as? [[String: Any]] {
+            if self.watch?.skip(print) == true { return self.resolve(id, true, "false") }
+            if !parsed.isEmpty {
                 var proposed = self.store.timetable
-                if self.merge(Self.courses(found), into: &proposed) { self.watch?.proposed(print, proposed) }
+                if self.merge(parsed, into: &proposed) { self.watch?.proposed(print, proposed) }
             }
             return self.resolve(id, true, "false")
         }
+        // End-to-end import: save validated schedules directly without forcing a manual review tap.
+        guard !parsed.isEmpty else { return self.resolve(id, true, "false") }
+        self.confirmed = true
         self.message = nil
-        let confirm = Self.text(data["confirm"])
-        self.question = ImportQuestion(id: id, title: Self.text(data["title"]), text: Self.text(data["text"]), kind: .review(confirm: confirm.isEmpty ? "存下来" : confirm))
+        self.resolve(id, true, "true")
     }
 
     /// What the script says; a failure in the browser's own words becomes a state the user can try again from.
@@ -466,8 +472,8 @@ final class TimetableImport {
         guard !kept.isEmpty else { return false }
         let all = kept + table.courses.filter(\.mine)
         table.school = self.school
-        if table.semesterStart == nil { table.semesterStart = self.proposedStart }
-        if table.slots.isEmpty, table.seasons.isEmpty, self.proposedSlots.count >= (kept.compactMap(\.to).max() ?? 0) {
+        if let start = self.proposedStart { table.semesterStart = start }
+        if table.seasons.isEmpty, self.proposedSlots.count >= (kept.compactMap(\.to).max() ?? 0) {
             table.slots = self.proposedSlots
         }
         table.courses = all

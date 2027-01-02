@@ -385,3 +385,78 @@ test('portal-session detects Zhengfang text-until-focus password login form with
   while (Date.now() < end && !actions.includes('form')) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(actions, ['form']);
 });
+
+test('Zhengfang xskbcx page whose grid DOM hides weeks/rooms/sections reads exact per-week JSON, calendar, and bell slots', async t => {
+  const page = await browser.newPage({viewport: {width: 408, height: 640}});
+  t.after(() => page.close());
+  const said = [];
+  await page.exposeFunction('hear', raw => {
+    const {action, id, data} = JSON.parse(raw);
+    said.push({action, ...data});
+    if (id) page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, true]).catch(() => {});
+  });
+  await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/kbcx/xskbcx_cxXskbcxIndex.html') {
+      // Exact Zhengfang mobile DOM shape: #kbgrid_table_0 only prints course names inside rowspan=5 cells with no weeks/rooms.
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!DOCTYPE html>
+          <select id="xnm"><option value="2026" selected>2026-2027</option></select>
+          <select id="xqm"><option value="3" selected>1</option></select>
+          <table id="kbgrid_table_0">
+            <tr><th>时间段</th><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr>
+            <tr><td rowspan="5">上午</td><td>1</td><td rowspan="5"><div class="timetable_con"><span class="title">高等数学</span><p>公必</p></div><div class="timetable_con"><span class="title">大学物理</span><p>专必</p></div></td><td></td><td></td><td></td><td></td></tr>
+          </table>`,
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxXsgrkb.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({
+          kbList: [
+            {kcmc: '高等数学', xm: '张伟', cdmc: '教三-201', xqj: '1', jcs: '1-2', zcd: '第13周', xqh_id: '15225'},
+            {kcmc: '大学物理', xm: '陈涛', cdmc: '教一-105', xqj: '1', jcs: '1-4', zcd: '14-18周', xqh_id: '15225'},
+          ],
+        }),
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcxZccx_cxZcByXnxq.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify([{zs: '1', zsmc: '1', rq: '2026-09-03/2026-09-06'}]),
+      });
+    }
+    if (u.pathname === '/kbcx/xskbcx_cxRjc.html') {
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify([
+          {jcmc: '1', qssj: '08:20', jssj: '09:00'},
+          {jcmc: '2', qssj: '09:05', jssj: '09:45'},
+          {jcmc: '3', qssj: '10:05', jssj: '10:45'},
+          {jcmc: '4', qssj: '10:50', jssj: '11:30'},
+        ]),
+      });
+    }
+    return route.fulfill({status: 404, body: 'not found'});
+  });
+  page.on('load', () => page.evaluate(script).catch(() => {}));
+  await page.goto('http://school.test/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default');
+  const end = Date.now() + 8_000;
+  while (Date.now() < end && !said.some(one => one.action === 'done')) await new Promise(resolve => setTimeout(resolve, 100));
+  const check = said.find(one => one.action === 'check');
+  assert.ok(check, JSON.stringify(said));
+  assert.equal(check.semesterStart, '2026-09-03');
+  const slots = JSON.parse(check.slots);
+  assert.equal(slots.length, 4);
+  assert.equal(slots[0].startTime, '08:20');
+  const courses = JSON.parse(said.find(one => one.action === 'courses')?.json || 'null');
+  assert.equal(courses?.length, 2);
+  assert.deepEqual(courses[0].weeks, [13]);
+  assert.equal(courses[0].startSection, 1);
+  assert.equal(courses[0].endSection, 2);
+  assert.equal(courses[0].position, '教三-201');
+  assert.deepEqual(courses[1].weeks, [14, 15, 16, 17, 18]);
+  assert.equal(courses[1].endSection, 4);
+});

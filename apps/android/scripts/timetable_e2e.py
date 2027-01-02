@@ -402,11 +402,7 @@ def another_school():
     shot('21-refused')
     fake_school.slow.append(1)
     press('^重试$')
-    wait('^读到 6 节课|^读到 5 节课', 60)
-    time.sleep(1)
-    shot('22-review')
-    press('^存下来$')
-    wait('^时间和提醒$')
+    wait('^时间和提醒$', 60)
     shot('23-other-setup')
     press('^保存$')
     wait('^高等数学$')
@@ -419,7 +415,7 @@ def another_school():
     for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
         sh('settings', 'put', 'global', scale, '0')
     assert len(fake_school.asked) == 2, fake_school.asked
-    print('ok: found behind a menu, read, refused once, tried again, checked and saved')
+    print('ok: found behind a menu, read, refused once, tried again, and auto-saved without confirmation')
 
     def looked(stamp):
         sh('input', 'keyevent', 'KEYCODE_HOME')
@@ -438,29 +434,19 @@ def another_school():
 
     fake_school.other_moved.append(1)
     looked('030107102027.00')
-    expect_reminder('课表有变动，打开核对')
+    expect_reminder('课表已自动更新')
     sh('cmd', 'statusbar', 'expand-notifications')
     time.sleep(2)
     shot('25-changed')
     sh('cmd', 'statusbar', 'collapse')
     sh('cmd', 'uimode', 'night', 'yes')
     open_timetable()
-    wait('^课表有变动，点这里核对$')
-    shot('26-changed-header-night')
-    press('^下一周$')
-    wait('^高等数学$')
-    assert not any('实验楼105' in label(n) for n in nodes()), 'the change was saved without asking'
-    press('^课表有变动，点这里核对$')
-    wait('^读到 6 节课', 90)
-    time.sleep(1)
-    shot('27-review-night')
-    press('^存下来$')
     wait('更新$')
     press('^下一周$')
     wait('^实验楼105$')
     time.sleep(1)
     shot('28-week-moved-night')
-    print('ok: the change waited for the user, then was saved')
+    print('ok: the change was auto-saved in the background without asking')
 
     # Friday noon: the week's last class is over.
     sh('input', 'keyevent', 'KEYCODE_HOME')

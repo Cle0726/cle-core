@@ -200,6 +200,17 @@ class SchoolWatch(
       show("imported".hashCode(), "课表已自动找到", "已导入 ${proposed.courses.size} 门课程，以后会按周自动更新")
       return
     }
+    // Upgrade previously week-less imports automatically once exact per-week schedules are available.
+    val oldSchool = old.courses.filterNot { it.mine }
+    val proposedSchool = proposed.courses.filterNot { it.mine }
+    if (oldSchool.isNotEmpty() && oldSchool.all { it.weeks.isEmpty() } && proposedSchool.any { it.weeks.isNotEmpty() }) {
+      store.update { proposed }
+      memory.read(print)
+      settle(read = true)
+      weekAhead()
+      show("weekly-repaired".hashCode(), "课表已按周更新", "已补全每周周次、教室和上课时间")
+      return
+    }
     // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
     val today = LocalDate.now()
     val currentWeek = old.weekOf(today)
@@ -231,12 +242,14 @@ class SchoolWatch(
         return
       }
     }
-    val changes = changesBetween(old, proposed, LocalDate.now())
+    val changes = changesBetween(old, proposed, today)
+    store.update { proposed }
+    memory.read(print)
+    settle(read = true)
     remember(changes)
-    if (memory.differs(print)) {
-      val what = changes.take(MANY).joinToString("\n") { "${it.title} ${it.text}" }
-      show("changed".hashCode(), "课表有变动，打开核对", what.ifBlank { "学校的课表和手机里的不一样了" })
-    }
+    weekAhead()
+    val what = changes.take(MANY).joinToString("\n") { "${it.title} ${it.text}" }
+    show("changed".hashCode(), "课表已自动更新", what.ifBlank { "最新课表和提醒已为你同步好" })
   }
 
   private suspend fun visit(

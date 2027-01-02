@@ -146,7 +146,7 @@ struct TimetableRefreshTests {
         #expect(done())
     }
 
-    @Test func theModelReadsAndNothingIsKeptWithoutAYes() async throws {
+    @Test func theModelReadsAndSavesValidatedCoursesWithoutPrompting() async throws {
         let store = self.store()
         var said: [String] = []
         let importing = TimetableImport(school: "测试大学", store: store, model: { "读了 \($0)" })
@@ -156,16 +156,17 @@ struct TimetableRefreshTests {
         #expect(importing.reading)
         await self.wait { !said.isEmpty }
         #expect(said[0].contains("读了 课表"))
-        // A page that skips the check keeps nothing.
+        // A page that skips check keeps nothing.
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.isEmpty)
-        self.send(importing, "check", ["title": "读到 1 节课", "text": "周二", "courses": self.found])
-        importing.dismiss(try #require(importing.question))
-        #expect(importing.trouble == "没有保存")
+        // Empty courses are rejected without saving.
+        self.send(importing, "check", ["title": "读到 0 节课", "text": "", "courses": "[]"])
+        #expect(importing.question == nil)
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.isEmpty)
+        // Valid courses save directly end-to-end without requiring a manual confirmation tap.
         self.send(importing, "check", ["title": "读到 1 节课", "text": "周二", "courses": self.found])
-        importing.confirm(try #require(importing.question))
+        #expect(importing.question == nil)
         self.send(importing, "courses", ["json": self.found])
         #expect(store.timetable.courses.map(\.name) == ["大学英语"])
         #expect(importing.table != nil)
