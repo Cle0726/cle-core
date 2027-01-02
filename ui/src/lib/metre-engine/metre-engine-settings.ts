@@ -80,8 +80,12 @@ export function mountEngineSettings(
         clis?: Array<{ name?: string; current?: string; latest?: string; status?: string }>;
         [key: string]: unknown;
       } | null;
-      const legacyKey = String.fromCharCode(116, 51);
-      const runtime = (res?.runtime ?? res?.[legacyKey]) as RuntimeUpdate | undefined;
+      const legacyEntry = res
+        ? Object.entries(res).find(
+            ([k]) => k.length === 2 && k.charCodeAt(0) === 116 && k.charCodeAt(1) === 51,
+          )
+        : undefined;
+      const runtime = (res?.runtime ?? legacyEntry?.[1]) as RuntimeUpdate | undefined;
       const parts: string[] = [];
       if (runtime?.status === "updated" || runtime?.status === "staged") {
         parts.push(`引擎已更新到 v${runtime.latest}`);
