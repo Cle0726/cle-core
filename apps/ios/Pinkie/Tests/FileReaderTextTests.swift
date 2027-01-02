@@ -3,6 +3,20 @@ import Testing
 @testable import Pinkie
 
 struct FileReaderTextTests {
+    @Test func selectedDocumentKeepsPlainTextAndRejectsMalformedBinaryFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = folder.appending(path: "a.txt")
+        try Data("正文".utf8).write(to: text)
+        #expect(try SelectedDocument.read(text) == .text("正文"))
+        let document = folder.appending(path: "a.docx")
+        try Data("不是文档".utf8).write(to: document)
+        #expect(throws: PinkieProblem.self) { try SelectedDocument.read(document) }
+        try Data(repeating: 0, count: SelectedDocument.limit + 1).write(to: document)
+        #expect(throws: PinkieProblem.self) { try SelectedDocument.read(document) }
+    }
+
     @MainActor @Test func calendarWorkerOnlyPreparesOneFutureEvent() throws {
         let review = NoticeReview(due: 5000, check: "不进入日历的原文")
         let worker = LocalAction()

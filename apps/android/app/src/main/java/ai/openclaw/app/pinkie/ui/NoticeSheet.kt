@@ -5,6 +5,8 @@ import ai.openclaw.app.pinkie.FileReaderText
 import ai.openclaw.app.pinkie.LocalAction
 import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
+import ai.openclaw.app.pinkie.SelectedFile
+import ai.openclaw.app.pinkie.Selection
 import ai.openclaw.app.pinkie.recentPapers
 import ai.openclaw.app.pinkie.timetable.Timetable
 import android.content.Intent
@@ -62,9 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun NoticeSheet(
@@ -76,6 +76,7 @@ internal fun NoticeSheet(
 ) {
   val owner = remember { app.phoneData }
   val calendar = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+  val viewer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
   val state by app.directChat.state.collectAsState()
@@ -122,12 +123,16 @@ internal fun NoticeSheet(
       reading = true
       scope.launch {
         try {
-          val text =
-            withContext(Dispatchers.IO) {
-              if (uri.scheme != "content") throw PinkieException("请选择文字文件。")
-              app.contentResolver.openInputStream(uri)?.use(LocalNotice::read) ?: throw PinkieException("没能打开文件。")
+          val selected = SelectedFile.read(app.contentResolver, uri, app.cacheDir)
+          if (app.phoneData !== owner) return@launch
+          when (selected) {
+            is Selection.Text -> opened(selected.content)
+            is Selection.Preview -> {
+              val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, selected.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              viewer.launch(Intent.createChooser(intent, "打开文件"))
+              problem = null
             }
-          opened(text)
+          }
         } catch (cancelled: CancellationException) {
           throw cancelled
         } catch (error: Exception) {
@@ -334,7 +339,7 @@ internal fun NoticeSheet(
       } else if (source == null) {
         MainPill("选择文件", wide, busy = reading) {
           try {
-            picker.launch(arrayOf("text/plain", "text/markdown", "text/csv", "text/tab-separated-values"))
+            picker.launch(SelectedFile.types)
           } catch (_: android.content.ActivityNotFoundException) {
             problem = "无法选文件，可用输入框文字"
           }
@@ -344,7 +349,7 @@ internal fun NoticeSheet(
             if (draft.toByteArray().size > LocalNotice.LIMIT) problem = "文字超过 64 KB" else opened(draft.trim())
           }
         }
-        Text("TXT · MD · CSV · TSV　64 KB", color = ink.inkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("文本 · Word · Excel · PDF · 图片", color = ink.inkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (papers.isNotEmpty()) {
           Row(wide, verticalAlignment = Alignment.CenterVertically) {
             Text("最近文档", Modifier.weight(1f), fontFamily = songti, color = ink.inkSoft)
