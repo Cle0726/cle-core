@@ -203,32 +203,33 @@ class SchoolWatch(
     // Week-by-week portals: when current week or next week has no classes yet and the school published them, merge automatically.
     val today = LocalDate.now()
     val currentWeek = old.weekOf(today)
-    val syncWeek =
-      currentWeek?.let { week ->
-        listOf(week, week + 1).firstOrNull { candidate ->
-          if (candidate !in 1..maxOf(old.totalWeeks, proposed.totalWeeks)) return@firstOrNull false
+    if (currentWeek != null) {
+      val maxWeeks = maxOf(old.totalWeeks, proposed.totalWeeks)
+      val syncWeek =
+        listOf(currentWeek, currentWeek + 1).firstOrNull { candidate ->
+          if (candidate !in 1..maxWeeks) return@firstOrNull false
           val dates = old.datesOf(candidate) ?: return@firstOrNull false
           dates.all { old.lessonsOn(it).isEmpty() } && dates.any { proposed.lessonsOn(it).isNotEmpty() }
         }
-      }
-    if (syncWeek != null) {
-      val mergedWeek =
-        proposed.copy(
-          courses = (proposed.courses + old.courses).distinctBy { it.id },
-          changes = old.changes,
-          totalWeeks = maxOf(old.totalWeeks, proposed.totalWeeks),
+      if (syncWeek != null) {
+        val mergedWeek =
+          proposed.copy(
+            courses = (proposed.courses + old.courses).distinctBy { it.id },
+            changes = old.changes,
+            totalWeeks = maxWeeks,
+          )
+        store.update { mergedWeek }
+        memory.read(print)
+        settle(read = true)
+        weekAhead()
+        val isNext = syncWeek > currentWeek
+        show(
+          "week-sync-$syncWeek".hashCode(),
+          if (isNext) "第 $syncWeek 周课表已提前同步" else "第 $syncWeek 周课表已自动更新",
+          if (isNext) "下周课程和起床提醒已安排好" else "本周课程和起床提醒已安排好",
         )
-      store.update { mergedWeek }
-      memory.read(print)
-      settle(read = true)
-      weekAhead()
-      val isNext = currentWeek != null && syncWeek > currentWeek
-      show(
-        "week-sync-$syncWeek".hashCode(),
-        if (isNext) "第 $syncWeek 周课表已提前同步" else "第 $syncWeek 周课表已自动更新",
-        if (isNext) "下周课程和起床提醒已安排好" else "本周课程和起床提醒已安排好",
-      )
-      return
+        return
+      }
     }
     val changes = changesBetween(old, proposed, LocalDate.now())
     remember(changes)
