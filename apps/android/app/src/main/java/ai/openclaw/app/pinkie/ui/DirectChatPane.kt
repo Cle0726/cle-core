@@ -66,8 +66,10 @@ import java.util.UUID
 internal data class DispatchedComputerTask(
   val id: String,
   val title: String,
+  val sessionKey: String,
   val startedAtMs: Long,
   val baselineAssistantId: String?,
+  val accepted: Boolean = false,
   val sawRunning: Boolean = false,
 )
 

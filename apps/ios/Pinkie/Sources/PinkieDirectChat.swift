@@ -32,16 +32,21 @@ enum DirectComputer {
 
 enum ComputerResult: String {
     case done = "电脑完成"
+    case replied = "电脑回复"
     case stopped = "请求停止"
     case offline = "电脑断开"
     case failed = "电脑未完成"
 
     var ending: String {
         switch self {
-        case .done: "final"
+        case .done, .replied: "final"
         case .stopped: "aborted"
         case .offline, .failed: "error"
         }
+    }
+
+    static func forReply(_ text: String) -> Self {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("文档未确认：") ? .failed : .replied
     }
 }
 

@@ -31,6 +31,7 @@ final class PinkieModel {
     private(set) var connection = Connection.off
     private(set) var chat: OpenClawChatViewModel?
     private(set) var activeComputerTask: DispatchedComputerTask?
+    @ObservationIgnored private var receiptCheck: Task<Void, Never>?
     private(set) var mainKey = "agent:main:main"
     let cards: PinkieCards
     let chats: PinkieChats
@@ -132,7 +133,7 @@ final class PinkieModel {
     }
 
     private var directComputer: DirectComputer {
-        guard self.connection == .on, let chat = self.chat else { return .offline }
+        guard self.connection == .on, let chat = self.chat, chat.healthOK else { return .offline }
         if self.activeComputerTask != nil || chat.pendingRunCount > 0 || chat.isSending { return .busy }
         // send() consumes the computer composer's existing draft, including attachments.
         if chat.hasDraftToSend { return .draft }
@@ -152,12 +153,13 @@ final class PinkieModel {
         )
         chat.input = task.prompt
         chat.send()
+        if let current = self.activeComputerTask { self.checkReceiptLater(current) }
         return true
     }
 
     func stopComputerTask() {
-        self.chat?.abort()
         if let task = self.activeComputerTask {
+            if self.chat?.sessionKey == task.sessionKey { self.chat?.abort() }
             self.activeComputerTask = nil
             self.directChat.appendComputerResult(
                 title: task.title,
@@ -168,9 +170,33 @@ final class PinkieModel {
         }
     }
 
-    func reconcileComputerTask() {
+    private func checkReceiptLater(_ task: DispatchedComputerTask) {
+        self.receiptCheck?.cancel()
+        self.receiptCheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(task.sawRunning ? 3 : 15))
+            guard !Task.isCancelled, self?.activeComputerTask?.id == task.id else { return }
+            self?.reconcileComputerTask(expired: true)
+        }
+    }
+
+    func reconcileComputerTask(expired: Bool = false) {
         guard var task = self.activeComputerTask, let chat = self.chat else { return }
+        func unavailable(_ text: String) {
+            self.activeComputerTask = nil
+            self.directChat.appendComputerResult(
+                title: task.title, text: text, runKey: "\(task.id.uuidString):error", result: .failed
+            )
+        }
+        guard chat.sessionKey == task.sessionKey else {
+            unavailable("已切换对话，请在原电脑对话查看结果。")
+            return
+        }
+        if let draft = chat.unsentDraft {
+            unavailable(draft.refused ? "电脑没有接受任务，请检查电脑对话里的草稿。" : "尚未确认送达，已保留电脑对话草稿。没有自动重发。")
+            return
+        }
         if chat.pendingRunCount > 0 {
+            self.receiptCheck?.cancel()
             if !task.sawRunning {
                 task.sawRunning = true
                 self.activeComputerTask = task
@@ -179,7 +205,8 @@ final class PinkieModel {
         }
         let assistantRows = chat.messages.filter { $0.role.lowercased() == "assistant" && !isInternal($0) }
         let newestAfterBaseline: OpenClawChatMessage? = {
-            if let base = task.baselineAssistantId, let idx = assistantRows.lastIndex(where: { $0.id == base }) {
+            if let base = task.baselineAssistantId {
+                guard let idx = assistantRows.lastIndex(where: { $0.id == base }) else { return nil }
                 return assistantRows.dropFirst(idx + 1).last { !words($0).isEmpty }
             }
             return assistantRows.last { !words($0).isEmpty }
@@ -190,20 +217,16 @@ final class PinkieModel {
             self.directChat.appendComputerResult(
                 title: task.title,
                 text: reply,
-                runKey: "\(task.id.uuidString):\(finished.id.uuidString)"
+                runKey: "\(task.id.uuidString):\(finished.id.uuidString)",
+                result: .forReply(reply)
             )
             return
         }
-        if task.sawRunning {
-            self.activeComputerTask = nil
-            if let error = chat.errorText, !error.isEmpty {
-                self.directChat.appendComputerResult(
-                    title: task.title,
-                    text: "电脑执行未完成：\(error)",
-                    runKey: "\(task.id.uuidString):error",
-                    result: .failed
-                )
-            }
+        if expired {
+            unavailable("暂未拿到回复，请查看原电脑对话。没有自动重发。")
+        } else {
+            // A final event may precede the transcript update.
+            self.checkReceiptLater(task)
         }
     }
 

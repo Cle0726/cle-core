@@ -163,7 +163,7 @@ struct HomeView: View {
         .sensoryFeedback(.selection, trigger: self.expandedSince)
     }
 
-    private var stageWithStateSync: some View {
+    private var stageWithKeyboard: some View {
         GeometryReader { space in
             self.homeStage(space: space)
         }
@@ -175,36 +175,46 @@ struct HomeView: View {
         .onChange(of: self.deck.tab) { dismissPinkieKeyboard() }
         .onChange(of: self.sheet != nil) { _, open in if open { dismissPinkieKeyboard() } }
         .onChange(of: self.model.front.isOpen) { _, open in if open { dismissPinkieKeyboard() } }
-        .onChange(of: self.model.chat?.pendingRunCount) {
-            self.model.reconcileComputerTask()
-            if self.connected, let chat = self.model.chat, chat.pendingRunCount == 0 {
-                let key = chat.sessionKey
-                Task { await self.model.plan.refresh(sessionKey: key) }
+    }
+
+    private var stageWithReceipts: some View {
+        self.stageWithKeyboard
+            .onChange(of: self.model.chat?.pendingRunCount) {
+                self.model.reconcileComputerTask()
+                if self.connected, let chat = self.model.chat, chat.pendingRunCount == 0 {
+                    let key = chat.sessionKey
+                    Task { await self.model.plan.refresh(sessionKey: key) }
+                }
             }
-        }
-        .onChange(of: self.model.chat?.messages.count) {
-            self.model.reconcileComputerTask()
-        }
-        .onChange(of: self.model.chat?.pendingToolCalls) { oldCalls, newCalls in
-            guard let chat = self.model.chat else { return }
-            let calls = newCalls ?? []
-            self.model.plan.applyLiveToolCalls(calls, sessionKey: chat.sessionKey)
-            let hadPlan = (oldCalls ?? []).contains { $0.name == "plan_update" }
-            let hasPlan = calls.contains { $0.name == "plan_update" }
-            if hadPlan && !hasPlan, self.connected {
-                let key = chat.sessionKey
-                Task { await self.model.plan.refresh(sessionKey: key) }
+            .onChange(of: self.model.chat?.messages.count) {
+                self.model.reconcileComputerTask()
             }
-        }
-        .onChange(of: self.directMode, initial: true) { _, direct in self.model.front.directMode = direct }
-        .onChange(of: self.model.front.menuAsked) { self.menu = true }
-        .onChange(of: self.model.front.went) { self.deck.select(.chat) }
-        .onChange(of: self.model.live.state.since) { _, now in
-            if now == 0 {
-                self.hiddenSince = 0
-                self.expandedSince = 0
+            .onChange(of: self.model.chat?.sessionKey) { self.model.reconcileComputerTask() }
+            .onChange(of: self.model.chat?.unsentDraft) { self.model.reconcileComputerTask() }
+    }
+
+    private var stageWithStateSync: some View {
+        self.stageWithReceipts
+            .onChange(of: self.model.chat?.pendingToolCalls) { oldCalls, newCalls in
+                guard let chat = self.model.chat else { return }
+                let calls = newCalls ?? []
+                self.model.plan.applyLiveToolCalls(calls, sessionKey: chat.sessionKey)
+                let hadPlan = (oldCalls ?? []).contains { $0.name == "plan_update" }
+                let hasPlan = calls.contains { $0.name == "plan_update" }
+                if hadPlan && !hasPlan, self.connected {
+                    let key = chat.sessionKey
+                    Task { await self.model.plan.refresh(sessionKey: key) }
+                }
             }
-        }
+            .onChange(of: self.directMode, initial: true) { _, direct in self.model.front.directMode = direct }
+            .onChange(of: self.model.front.menuAsked) { self.menu = true }
+            .onChange(of: self.model.front.went) { self.deck.select(.chat) }
+            .onChange(of: self.model.live.state.since) { _, now in
+                if now == 0 {
+                    self.hiddenSince = 0
+                    self.expandedSince = 0
+                }
+            }
     }
 
     private var stageWithPresentations: some View {
