@@ -164,7 +164,11 @@ final class PinkieWorkPlanStore {
               taskKey == task.id || taskKey.hasPrefix(task.id + ":"),
               let plan = self.plan, plan != task.previous else { return nil }
         if let room = plan.sessionKey, Self.canonicalSessionKey(room) != self.sessionKey { return nil }
-        if plan.runId == task.id { return plan }
+        // Foundation prints uppercase UUIDs; the gateway gets lowercase run IDs.
+        // Match the same UUID even when phone and computer clocks disagree.
+        if let run = plan.runId, run == task.id || (UUID(uuidString: run) != nil && run.lowercased() == task.id.lowercased()) {
+            return plan
+        }
         guard let stamp = plan.updatedAt, stamp >= task.startedAt else { return nil }
         if let settledAt, stamp > settledAt { return nil }
         return plan
