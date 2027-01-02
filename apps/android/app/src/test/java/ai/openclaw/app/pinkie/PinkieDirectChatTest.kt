@@ -424,7 +424,8 @@ class PinkieDirectChatTest {
       val state = chat.state.value
       assertFalse(state.sending)
       assertEquals(3, turnsSeen.size)
-      assertTrue(turnsSeen.first().first().content.contains("PPT 怎么开场"))
+      val readyPrompt = turnsSeen.first().first().content
+      assertTrue(readyPrompt.contains("PPT 怎么开场"))
       assertFalse(turnsSeen[1].first().content.contains("<computer_task>"))
       assertEquals("先问大家一个问题。", state.messages[3].text)
       assertEquals(DirectComputer.BUSY.blocked, state.messages.last().text)
@@ -455,7 +456,8 @@ class PinkieDirectChatTest {
       repeat(2) {
         chat.send("写报告", Timetable())
         advanceUntilIdle()
-        assertEquals(DirectComputer.BUSY.blocked, chat.state.value.messages.last().text)
+        val messages = chat.state.value.messages
+        assertEquals(DirectComputer.BUSY.blocked, messages.last().text)
       }
       assertEquals(0, calls)
     }
