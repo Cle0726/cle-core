@@ -44,22 +44,69 @@ export function mountEngineSettings(
   };
   const on = choice("打开", "打开外部引擎");
   const off = choice("关掉", "关掉外部引擎");
+  const checkNow = h("button", "pinkie-user-settings__choice pk-eng-update-btn", "检查更新");
+  checkNow.type = "button";
+  checkNow.setAttribute("aria-label", "检查外部引擎与 CLI 更新");
+  group.append(checkNow);
   const note = h("p", "pinkie-user-settings__soft-note pk-eng-settings-note");
   note.setAttribute("aria-live", "polite");
   host.append(note);
   let enabled: boolean | null = null;
   let armed: ReturnType<typeof setTimeout> | 0 = 0;
   let closing = false;
+  let updating = false;
   let said = "";
   const show = (text = said) => {
     said = text;
     kit.setPressed?.(on, enabled === true);
     kit.setPressed?.(off, enabled === false);
     on.disabled = off.disabled = closing || store.enabling || enabled === null;
+    checkNow.disabled = updating || closing || store.enabling || enabled !== true;
+    checkNow.textContent = updating ? "更新中…" : "检查更新";
     off.textContent = armed ? "再点一次关掉" : "关掉";
     note.textContent = store.enabling ? "正在准备外部引擎…" : said;
     note.hidden = !note.textContent;
   };
+  checkNow.addEventListener("click", async () => {
+    if (updating) {
+      return;
+    }
+    updating = true;
+    show("正在检查引擎与本地 CLI 更新…");
+    try {
+      type RuntimeUpdate = { current?: string; latest?: string; status?: string };
+      const res = (await store.rpc("pinkie.engines.update", { force: true }, 240000)) as {
+        runtime?: RuntimeUpdate;
+        clis?: Array<{ name?: string; current?: string; latest?: string; status?: string }>;
+        [key: string]: unknown;
+      } | null;
+      const legacyEntry = res
+        ? Object.entries(res).find(
+            ([k]) => k.length === 2 && k.charCodeAt(0) === 116 && k.charCodeAt(1) === 51,
+          )
+        : undefined;
+      const runtime = (res?.runtime ?? legacyEntry?.[1]) as RuntimeUpdate | undefined;
+      const parts: string[] = [];
+      if (runtime?.status === "updated" || runtime?.status === "staged") {
+        parts.push(`引擎已更新到 v${runtime.latest}`);
+      } else if (runtime?.current) {
+        parts.push(`引擎 v${runtime.current} 已是最新`);
+      }
+      for (const cli of res?.clis || []) {
+        if (cli.status === "updated") {
+          parts.push(`${cli.name} 已更新到 ${cli.latest}`);
+        } else if (cli.status === "up-to-date" && cli.current) {
+          parts.push(`${cli.name} ${cli.current} 最新`);
+        }
+      }
+      show(parts.join(" · ") || "已是最新版本（后台每 12 小时自动检查更新）");
+    } catch (error) {
+      show("检查更新失败：" + errorText(error));
+    } finally {
+      updating = false;
+      show();
+    }
+  });
   const read = async () => {
     try {
       const status = (await store.rpc("pinkie.engines.status", {}, 8000)) as {

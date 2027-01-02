@@ -1,5 +1,6 @@
 // Chat-owned model, reasoning, and speed picker.
 import { html, nothing } from "lit";
+import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
@@ -300,6 +301,58 @@ function renderChatModelProviderIcon(provider: string) {
   `;
 }
 
+type CatalogLookupIndex = {
+  length: number;
+  byQualified: Map<string, ModelCatalogEntry[]>;
+  byId: Map<string, ModelCatalogEntry[]>;
+  availableRoutes: Map<string, ModelCatalogEntry>;
+  presentationCache: {
+    selected: string;
+    map: Map<string, { rank: number; label: string }>;
+  } | null;
+};
+
+const catalogLookupCache = new WeakMap<readonly ModelCatalogEntry[], CatalogLookupIndex>();
+
+function getCatalogLookupIndex(catalog: readonly ModelCatalogEntry[]): CatalogLookupIndex {
+  const cached = catalogLookupCache.get(catalog);
+  if (cached && cached.length === catalog.length) {
+    return cached;
+  }
+  const byQualified = new Map<string, ModelCatalogEntry[]>();
+  const byId = new Map<string, ModelCatalogEntry[]>();
+  const availableRoutes = new Map<string, ModelCatalogEntry>();
+  for (const entry of catalog) {
+    const normalizedId = entry.id.trim().toLowerCase();
+    const normalizedProvider = normalizeChatModelProviderId(entry.provider);
+    const qualifiedKey = `${normalizedProvider}/${normalizedId}`;
+    const qList = byQualified.get(qualifiedKey);
+    if (qList) {
+      qList.push(entry);
+    } else {
+      byQualified.set(qualifiedKey, [entry]);
+    }
+    const idList = byId.get(normalizedId);
+    if (idList) {
+      idList.push(entry);
+    } else {
+      byId.set(normalizedId, [entry]);
+    }
+    if (entry.available !== false) {
+      availableRoutes.set(qualified(entry).toLowerCase(), entry);
+    }
+  }
+  const built: CatalogLookupIndex = {
+    length: catalog.length,
+    byQualified,
+    byId,
+    availableRoutes,
+    presentationCache: null,
+  };
+  catalogLookupCache.set(catalog, built);
+  return built;
+}
+
 function resolveChatModelProvider(
   value: string,
   catalog: ModelCatalogEntry[],
@@ -308,15 +361,12 @@ function resolveChatModelProvider(
 ): string {
   const modelRef = (value || fallbackValue).trim();
   const normalizedModelRef = modelRef.toLowerCase();
-  const qualifiedCatalogEntry = catalog.find((entry) => {
-    const normalizedId = entry.id.trim().toLowerCase();
-    const normalizedProvider = normalizeChatModelProviderId(entry.provider);
-    return `${normalizedProvider}/${normalizedId}` === normalizedModelRef;
-  });
+  const index = getCatalogLookupIndex(catalog);
+  const qualifiedCatalogEntry = index.byQualified.get(normalizedModelRef)?.[0];
   if (qualifiedCatalogEntry) {
     return normalizeChatModelProviderGroupId(qualifiedCatalogEntry.provider);
   }
-  const idMatches = catalog.filter((entry) => entry.id.trim().toLowerCase() === normalizedModelRef);
+  const idMatches = index.byId.get(normalizedModelRef) ?? [];
   const normalizedHint = normalizeChatModelProviderId(providerHint);
   const hintOwnsRawId = idMatches.some(
     (entry) => normalizeChatModelProviderId(entry.provider) === normalizedHint,
@@ -466,10 +516,7 @@ function resolveChatModelPickerLabel(
   if (!normalizedValue) {
     return fallbackLabel;
   }
-  const matches = catalog.filter((candidate) => {
-    const provider = normalizeChatModelProviderId(candidate.provider);
-    return `${provider}/${candidate.id.trim().toLowerCase()}` === normalizedValue;
-  });
+  const matches = getCatalogLookupIndex(catalog).byQualified.get(normalizedValue) ?? [];
   const entry =
     matches.find((candidate) => candidate.provider.trim().toLowerCase() === "openai") ?? matches[0];
   if (entry && normalizeChatModelProviderId(entry.provider) === "openai") {
@@ -498,8 +545,113 @@ function selectChatModelProvider(event: MouseEvent, provider: string): void {
   });
 }
 
+type ModelControlsGuardState = {
+  latest: ChatModelControlsProps;
+  proxied: ChatModelControlsProps;
+  catalogRef: ModelCatalogEntry[] | null;
+  sig: string;
+  token: number;
+};
+
+const modelControlsGuardCache = new WeakMap<object, ModelControlsGuardState>();
+
+function activeSessionSignature(props: ChatModelControlsProps): string {
+  const row = props.sessionsResult?.sessions.find((entry) => entry.key === props.sessionKey);
+  const defaults = props.sessionsResult?.defaults;
+  const running = props.sending || Boolean(props.activeRunId) || props.stream !== null;
+  const storage = getSafeLocalStorage();
+  const tierChoice = storage?.getItem(`pinkie:effort-choice:v1:${props.sessionKey}`) ?? "";
+  const enhance = storage?.getItem(`laolao:reasoning-enhance:v1:${props.sessionKey}`) ?? "";
+  const mode =
+    typeof document !== "undefined" ? (document.documentElement.dataset.laolaoMode ?? "") : "";
+  return [
+    props.sessionKey,
+    props.agentDefaultModel ?? "",
+    props.connected ? 1 : 0,
+    props.gatewayAvailable ? 1 : 0,
+    props.loading ? 1 : 0,
+    props.sending ? 1 : 0,
+    props.modelSwitching ? 1 : 0,
+    props.modelsLoading ? 1 : 0,
+    running ? 1 : 0,
+    props.modelOverrides?.[props.sessionKey] ?? "",
+    props.modelCatalog.length,
+    props.sessionsResult ? 1 : 0,
+    row?.model ?? "",
+    row?.modelProvider ?? "",
+    row?.thinkingLevel ?? "",
+    String(row?.fastMode ?? ""),
+    String(row?.effectiveFastMode ?? ""),
+    row?.reasoningLevel ?? "",
+    row?.archived ? 1 : 0,
+    defaults?.model ?? "",
+    defaults?.modelProvider ?? "",
+    defaults?.thinkingLevel ?? "",
+    String(defaults?.fastMode ?? ""),
+    pinkieSurfaceActive() ? 1 : 0,
+    pinkieTiersActive() ? 1 : 0,
+    mode,
+    tierChoice,
+    enhance,
+  ].join("\u001f");
+}
+
 export function renderChatModelControls(props: ChatModelControlsProps) {
   const draftStore = resolveChatModelPickerDraftStore(props.draftScope, props.sessionKey);
+  const draft = draftStore.get();
+  if (!props.draftScope) {
+    return renderChatModelControlsInner(props, draftStore);
+  }
+  let holder = modelControlsGuardCache.get(props.draftScope);
+  if (!holder) {
+    const state: ModelControlsGuardState = {
+      latest: props,
+      proxied: props,
+      catalogRef: null,
+      sig: "",
+      token: 0,
+    };
+    state.proxied = new Proxy(props, {
+      get(_target, key) {
+        if (key === "onRequestUpdate") {
+          return () => state.latest.onRequestUpdate?.();
+        }
+        if (key === "onFastModeSelect") {
+          return (next: ChatFastModeSelectValue, targetSessionKey: string) =>
+            state.latest.onFastModeSelect?.(next, targetSessionKey);
+        }
+        if (key === "onModelSelect") {
+          return (next: string, targetSessionKey: string) =>
+            state.latest.onModelSelect?.(next, targetSessionKey);
+        }
+        if (key === "onThinkingSelect") {
+          return (next: string, targetSessionKey: string) =>
+            state.latest.onThinkingSelect?.(next, targetSessionKey);
+        }
+        return Reflect.get(state.latest, key);
+      },
+    });
+    holder = state;
+    modelControlsGuardCache.set(props.draftScope, holder);
+  } else {
+    holder.latest = props;
+  }
+  const sig = activeSessionSignature(props);
+  if (draft !== undefined || holder.catalogRef !== props.modelCatalog || holder.sig !== sig) {
+    holder.catalogRef = props.modelCatalog;
+    holder.sig = sig;
+    holder.token += 1;
+  }
+  const currentHolder = holder;
+  return guard([currentHolder.token], () =>
+    renderChatModelControlsInner(currentHolder.proxied, draftStore),
+  );
+}
+
+function renderChatModelControlsInner(
+  props: ChatModelControlsProps,
+  draftStore: ChatModelPickerDraftStore,
+) {
   const {
     currentOverride,
     defaultSelectable,
@@ -1080,22 +1232,26 @@ function renderChatModelReasoningSelect(params: {
   // The stock picker adds session/default fallbacks to its options. The Pinkie
   // catalog lists only providers that actually advertise an available route.
   // An unlisted current route is still shown in the trigger, not as a new choice.
-  const availableRoutes = new Map(
-    catalog
-      .filter((entry) => entry.available !== false)
-      .map((entry) => [qualified(entry).toLowerCase(), entry]),
-  );
+  const catalogIndex = getCatalogLookupIndex(catalog);
+  const availableRoutes = catalogIndex.availableRoutes;
   // Label and rank advertised options using the same family-aware catalog
   // presentation as Settings and the legacy picker. Do not use this list to
   // add or remove routes: the native availability check remains authoritative.
-  const surfacePresentation = nativeOwner
-    ? new Map(
-        groupedPresentationModels(toModelLikes(catalog), selectedModelValue).map((entry, rank) => [
-          qualified(entry).toLowerCase(),
-          { rank, label: entry.name || entry.id },
-        ]),
-      )
-    : new Map<string, { rank: number; label: string }>();
+  let surfacePresentation: Map<string, { rank: number; label: string }>;
+  if (!nativeOwner) {
+    surfacePresentation = new Map();
+  } else if (catalogIndex.presentationCache?.selected === selectedModelValue) {
+    surfacePresentation = catalogIndex.presentationCache.map;
+  } else {
+    const built = new Map(
+      groupedPresentationModels(toModelLikes(catalog), selectedModelValue).map((entry, rank) => [
+        qualified(entry).toLowerCase(),
+        { rank, label: entry.name || entry.id },
+      ]),
+    );
+    catalogIndex.presentationCache = { selected: selectedModelValue, map: built };
+    surfacePresentation = built;
+  }
   const optionRank = (option: FoldedModelOption<ChatModelProviderOption>) =>
     surfacePresentation.get(option.value.toLowerCase())?.rank ?? Number.MAX_SAFE_INTEGER;
   const surfaceOptions = nativeOwner

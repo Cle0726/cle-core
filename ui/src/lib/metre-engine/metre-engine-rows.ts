@@ -11,6 +11,7 @@ import { makeEl } from "./metre-engine-setup.ts";
 import { esc, when } from "./metre-engine-store.ts";
 import {
   diffHtml,
+  formatFileSize,
   md,
   secondsBetween,
   spanText,
@@ -67,6 +68,7 @@ export function sigOf(item: StageItem, ctx: Pick<RowContext, "open" | "think">):
     item.open,
     item.streaming,
     bodyKey(item.text),
+    item.attachments?.length ?? 0,
     // Search/web result counts may change while their query text stays identical.
     // The row omits zero or absent counts, so share their cache signature.
     item.kind === "search" || item.kind === "web" ? item.count || null : null,
@@ -116,9 +118,19 @@ export function rowFor(
           : "ok";
   const text = String(item.text ?? "");
   switch (item.kind) {
-    case "you":
-      node.innerHTML = `<div class="pk-eng-you">${esc(text).replace(/\n/g, "<br>")}</div>`;
+    case "you": {
+      const files = item.attachments?.length
+        ? `<div class="pk-eng-you__files">${item.attachments
+            .map(
+              (a) =>
+                `<span class="pk-eng-filepill" title="${esc(a.name)}">${a.type === "image" ? "图" : "文"} ${esc(a.name)}${a.sizeBytes ? ` <small>${esc(formatFileSize(a.sizeBytes))}</small>` : ""}</span>`,
+            )
+            .join("")}</div>`
+        : "";
+      const body = text ? `<div class="pk-eng-you__text">${esc(text).replace(/\n/g, "<br>")}</div>` : "";
+      node.innerHTML = `<div class="pk-eng-you">${files}${body}</div>`;
       break;
+    }
     case "reply":
       node.innerHTML = `<div class="pk-eng-reply">${md(text)}${item.streaming ? '<span class="pk-eng-caret"></span>' : ""}</div>`;
       break;

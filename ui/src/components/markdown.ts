@@ -102,24 +102,43 @@ const BLOCK_ART_GLYPH_RE = /[▀▄█]/u;
 const blockArtCopyPayloadPrefix = "openclaw:block-art-code:";
 export const blockArtCodeBlockCopyPayloadEncoding = "block-art-json";
 const HOST_LOCAL_FILE_HREF_RE =
-  /^(?:~\/|\/(?:Users|home|tmp|private\/tmp|var\/folders|private\/var\/folders)\/|\/[A-Za-z]:\/|[A-Za-z]:[\\/])/;
+  /^(?:~\/|\/(?:Users|home|Volumes|tmp|private\/tmp|var\/folders|private\/var\/folders)\/|\/[A-Za-z]:\/|[A-Za-z]:[\\/])/;
 const FILE_SEGMENT_SOURCE = "[A-Za-z0-9_.@#+-]+";
 const FILE_EXTENSION_SOURCE = "[A-Za-z0-9]{1,8}";
 const FILE_LINE_SUFFIX_SOURCE = ":\\d{1,6}(?::\\d{1,6})?";
 const FILE_NAME_SOURCE = `${FILE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`;
-const PREFIXED_FILE_SOURCE = `(?:~\\/|\\.\\.\\/|\\.\\/|\\/)(?:${FILE_SEGMENT_SOURCE}\\/)*${FILE_NAME_SOURCE}`;
 const UNICODE_SEGMENT_SOURCE = "[\\p{L}\\p{N}_.@#+-]+";
-const ABSOLUTE_UNICODE_FILE_SOURCE = `(?:[A-Za-z]:[\\\\/]|~\\/|\\/(?:Users|home)\\/)(?:${UNICODE_SEGMENT_SOURCE}[\\\\/])*${UNICODE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`;
+const UNICODE_SPACE_SEGMENT_SOURCE = "[\\p{L}\\p{N}_.@#+-]+(?: [\\p{L}\\p{N}_.@#+-]+)*";
+const UNICODE_FILE_NAME_SOURCE = `${UNICODE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}`;
+const PREFIXED_FILE_SOURCE = `(?:~\\/|\\.\\.\\/|\\.\\/|\\/)(?:${UNICODE_SEGMENT_SOURCE}\\/)*${UNICODE_FILE_NAME_SOURCE}`;
+const ABSOLUTE_UNICODE_FILE_SOURCE = `(?:[A-Za-z]:[\\\\/]|~\\/|\\/(?:Users|home|Volumes)\\/)(?:${UNICODE_SEGMENT_SOURCE}[\\\\/])*${UNICODE_FILE_NAME_SOURCE}`;
 const ABSOLUTE_PATH_RE = /^(?:~?\/|[A-Za-z]:[\\/])/;
 const UNPREFIXED_FILE_SOURCE = `${FILE_SEGMENT_SOURCE}(?:\\/${FILE_SEGMENT_SOURCE})*\\/${FILE_NAME_SOURCE}`;
-const WINDOWS_ABSOLUTE_FILE_SOURCE = `[A-Za-z]:[\\\\/](?:${FILE_SEGMENT_SOURCE}[\\\\/])*${FILE_NAME_SOURCE}`;
+const UNPREFIXED_UNICODE_FILE_SOURCE = `${UNICODE_SEGMENT_SOURCE}(?:\\/${UNICODE_SEGMENT_SOURCE})*\\/${UNICODE_FILE_NAME_SOURCE}`;
+const WINDOWS_ABSOLUTE_FILE_SOURCE = `[A-Za-z]:[\\\\/](?:${UNICODE_SEGMENT_SOURCE}[\\\\/])*${UNICODE_FILE_NAME_SOURCE}`;
 const MULTI_SEGMENT_FILE_SOURCE = `(?:${ABSOLUTE_UNICODE_FILE_SOURCE}|${PREFIXED_FILE_SOURCE}|${WINDOWS_ABSOLUTE_FILE_SOURCE}|${UNPREFIXED_FILE_SOURCE})(?:${FILE_LINE_SUFFIX_SOURCE})?`;
+const DELIMITED_MULTI_SEGMENT_FILE_SOURCE = `(?:${ABSOLUTE_UNICODE_FILE_SOURCE}|${PREFIXED_FILE_SOURCE}|${WINDOWS_ABSOLUTE_FILE_SOURCE}|${UNPREFIXED_UNICODE_FILE_SOURCE})(?:${FILE_LINE_SUFFIX_SOURCE})?`;
 const BARE_FILE_WITH_LINE_SOURCE = `${FILE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}${FILE_LINE_SUFFIX_SOURCE}`;
+const DELIMITED_BARE_FILE_WITH_LINE_SOURCE = `${UNICODE_SEGMENT_SOURCE}\\.${FILE_EXTENSION_SOURCE}${FILE_LINE_SUFFIX_SOURCE}`;
+const SPACED_FILE_EXTENSION_SOURCE = "[A-Za-z][A-Za-z0-9]{0,7}";
+const SPACED_FILE_NAME_SOURCE = `${UNICODE_SPACE_SEGMENT_SOURCE}\\.${SPACED_FILE_EXTENSION_SOURCE}`;
+const DELIMITED_SPACED_FILE_RE = new RegExp(
+  `^(?:(?:[A-Za-z]:[\\\\/]|~\\/|\\.\\.\\/|\\.\\/|\\/)(?:${UNICODE_SPACE_SEGMENT_SOURCE}[\\\\/])*${SPACED_FILE_NAME_SOURCE}|${UNICODE_SPACE_SEGMENT_SOURCE}(?:\\/${UNICODE_SPACE_SEGMENT_SOURCE})*\\/${SPACED_FILE_NAME_SOURCE})(?:${FILE_LINE_SUFFIX_SOURCE})?$`,
+  "u",
+);
 const MULTI_SEGMENT_FILE_RE = new RegExp(`^${MULTI_SEGMENT_FILE_SOURCE}$`, "u");
+const DELIMITED_MULTI_SEGMENT_FILE_RE = new RegExp(`^${DELIMITED_MULTI_SEGMENT_FILE_SOURCE}$`, "u");
 const BARE_FILE_WITH_LINE_RE = new RegExp(`^${BARE_FILE_WITH_LINE_SOURCE}$`);
-const BARE_FILENAME_RE = new RegExp(`^${FILE_SEGMENT_SOURCE}\\.(${FILE_EXTENSION_SOURCE})$`, "i");
+const DELIMITED_BARE_FILE_WITH_LINE_RE = new RegExp(
+  `^${DELIMITED_BARE_FILE_WITH_LINE_SOURCE}$`,
+  "u",
+);
+const BARE_FILENAME_RE = new RegExp(
+  `^${UNICODE_SEGMENT_SOURCE}\\.(${FILE_EXTENSION_SOURCE})$`,
+  "iu",
+);
 const FILE_LINK_SCAN_RE = new RegExp(
-  `${MULTI_SEGMENT_FILE_SOURCE}|${BARE_FILE_WITH_LINE_SOURCE}`,
+  `${ABSOLUTE_UNICODE_FILE_SOURCE}(?:${FILE_LINE_SUFFIX_SOURCE})?|${PREFIXED_FILE_SOURCE}(?:${FILE_LINE_SUFFIX_SOURCE})?|${WINDOWS_ABSOLUTE_FILE_SOURCE}(?:${FILE_LINE_SUFFIX_SOURCE})?|${UNPREFIXED_UNICODE_FILE_SOURCE}(?:${FILE_LINE_SUFFIX_SOURCE})?|${BARE_FILE_WITH_LINE_SOURCE}`,
   "gu",
 );
 const FILE_LINE_SUFFIX_RE = /:(\d{1,6})(?::\d{1,6})?$/;
@@ -134,34 +153,53 @@ const BARE_FILE_EXTENSIONS = new Set([
   "cpp",
   "cs",
   "css",
+  "csv",
   "diff",
+  "doc",
+  "docx",
   "fish",
+  "gif",
   "go",
   "h",
+  "heic",
   "hpp",
   "htm",
   "html",
   "ini",
   "java",
+  "jpeg",
+  "jpg",
   "js",
   "json",
   "jsonc",
   "jsx",
+  "key",
   "kt",
   "kts",
   "less",
   "lock",
   "log",
+  "m4a",
   "markdown",
   "md",
   "mdx",
   "mjs",
+  "mov",
+  "mp3",
+  "mp4",
+  "numbers",
+  "pages",
   "patch",
+  "pdf",
   "plist",
+  "png",
+  "ppt",
+  "pptx",
   "proto",
   "py",
   "rb",
   "rs",
+  "rtf",
   "scss",
   "sh",
   "sql",
@@ -170,12 +208,19 @@ const BARE_FILE_EXTENSIONS = new Set([
   "swift",
   "toml",
   "ts",
+  "tsv",
   "tsx",
   "txt",
   "vue",
+  "wav",
+  "webm",
+  "webp",
+  "xls",
+  "xlsx",
   "xml",
   "yaml",
   "yml",
+  "zip",
   "zsh",
 ]);
 const DOCS_ORIGIN = "https://docs.openclaw.ai";
@@ -543,13 +588,23 @@ function isAllowlistedBareFilename(raw: string): boolean {
   return Boolean(match?.[1] && BARE_FILE_EXTENSIONS.has(match[1].toLowerCase()));
 }
 
-function parseFileLinkTarget(raw: string): { path: string; line: number | null } | null {
+function parseFileLinkTarget(
+  raw: string,
+  options: { delimited?: boolean } = {},
+): { path: string; line: number | null } | null {
   const target = raw.trim();
-  if (
-    !MULTI_SEGMENT_FILE_RE.test(target) &&
-    !BARE_FILE_WITH_LINE_RE.test(target) &&
-    !isAllowlistedBareFilename(target)
-  ) {
+  if (!target || /[\r\n\t]/.test(target) || target.includes("://")) {
+    return null;
+  }
+  const matches = options.delimited
+    ? DELIMITED_MULTI_SEGMENT_FILE_RE.test(target) ||
+      DELIMITED_SPACED_FILE_RE.test(target) ||
+      DELIMITED_BARE_FILE_WITH_LINE_RE.test(target) ||
+      isAllowlistedBareFilename(target)
+    : MULTI_SEGMENT_FILE_RE.test(target) ||
+      BARE_FILE_WITH_LINE_RE.test(target) ||
+      isAllowlistedBareFilename(target);
+  if (!matches) {
     return null;
   }
   return splitFileLineSuffix(target);
@@ -1468,7 +1523,7 @@ md.core.ruler.after("linkify", "file-links", (state) => {
           }
           if (!decodedHref.includes("://")) {
             const target =
-              parseFileLinkTarget(decodedHref) ??
+              parseFileLinkTarget(decodedHref, { delimited: true }) ??
               (isHostLocalFileHref(decodedHref) ? splitFileLineSuffix(decodedHref.trim()) : null);
             if (target) {
               const action = openFileAction(target);
@@ -1492,7 +1547,7 @@ md.core.ruler.after("linkify", "file-links", (state) => {
         continue;
       }
       if (token.type === "code_inline") {
-        const target = parseFileLinkTarget(token.content);
+        const target = parseFileLinkTarget(token.content, { delimited: true });
         if (target) {
           children.splice(
             index,
@@ -1522,7 +1577,20 @@ md.core.ruler.after("linkify", "file-links", (state) => {
         ) {
           continue;
         }
-        const target = parseFileLinkTarget(matched);
+        const isPrefixed = /^(?:~\/|\.\.\/|\.\/|\/|[A-Za-z]:[\\/])/.test(matched);
+        const hasNonAscii = /[^\x20-\x7E]/.test(matched);
+        // Unprefixed Unicode paths in bare prose must follow an explicit label or
+        // container delimiter (whitespace, colon, quote, bracket — never a clause
+        // separator like `，` or sentence start) so CJK prose is never swallowed.
+        if (hasNonAscii && !isPrefixed) {
+          const prevChar = token.content[matchIndex - 1];
+          const explicitUnicodeDelimiter =
+            prevChar !== undefined && (/\s/.test(prevChar) || "([{<\"'`（「『《【：:".includes(prevChar));
+          if (!explicitUnicodeDelimiter && !(matchIndex === 0 && matchEnd === token.content.length)) {
+            continue;
+          }
+        }
+        const target = parseFileLinkTarget(matched, { delimited: hasNonAscii });
         if (!target) {
           continue;
         }

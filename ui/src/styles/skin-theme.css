@@ -7248,7 +7248,9 @@ html[data-pinkie-night] .chat-controls__model {
 }
 
 /* Two small SVG marks float gently; no timers, canvases or extra library. */
-:where(html:not([data-pinkie-platform="windows"])) .chat-controls__model > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
+:where(html:not([data-pinkie-platform="windows"]):not([data-pinkie-platform="macos"]))
+  .chat-controls__model
+  > .chat-controls__inline-select-trigger[data-pinkie-brand]::before,
 .chat-controls__model[open] .pinkie-model-current[data-pinkie-brand]::before {
   animation: pinkie-brand-float 3.8s ease-in-out infinite;
 }
@@ -7498,7 +7500,7 @@ html:not([data-laolao-plain-composer]) .sidebar-recent-session:hover {
   border-radius: 12px;
 }
 
-/* ── 顶栏：只留模式名；用量只露链路和累计，悬停再展开 ─────────────────── */
+/* ── 顶栏：只留模式名；用量只露链路和累计，悬停看完整提示，有标签栏时自动隐藏 ─────── */
 html:not([data-laolao-plain-composer]) .topbar {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12));
   border-bottom: 1px solid var(--fog-line-soft);
@@ -7513,9 +7515,6 @@ html:not([data-laolao-plain-composer]) .dashboard-header__breadcrumb-current {
 html:not([data-laolao-plain-composer])
   .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
   display: none;
-}
-html:not([data-laolao-plain-composer]) .laolao-usage:hover > .laolao-usage__chip {
-  display: inline-flex;
 }
 html:not([data-laolao-plain-composer]) .laolao-usage__chip {
   background: rgba(255, 255, 255, 0.58);
@@ -7661,7 +7660,9 @@ html:not([data-laolao-plain-composer])
    项目文件夹在弹性列，右边固定是模型 / 思考强度 / 容量圈。 */
 html:not([data-laolao-plain-composer])
   .agent-chat__input
-  > *:not(.agent-chat__composer-input-row):not(.agent-chat__composer-footer),
+  > *:not(.agent-chat__composer-input-row):not(.agent-chat__composer-footer):not(
+    .agent-chat__composer-status-stack
+  ),
 html:not([data-laolao-plain-composer])
   .agent-chat__input
   :is(

@@ -22,6 +22,7 @@ import {
   isBiqiAgentFailedBubble,
   isBiqiFailureCardText,
   isBiqiModelFailure,
+  isBiqiToolFailureNotice,
   isBiqiWarningBubble,
   translateBiqiNotice,
 } from "./biqi-notices.ts";
@@ -249,7 +250,9 @@ export function installBiqiNotices(
     }
     const raw =
       box.getAttribute("title") || content.getAttribute("title") || content.textContent || "";
-    const duplicate = isChatErrorBanner(box) && isBiqiModelFailure(raw) && chatShowsFailure(box);
+    const duplicate =
+      isChatErrorBanner(box) &&
+      (isBiqiToolFailureNotice(raw) || (isBiqiModelFailure(raw) && chatShowsFailure(box)));
     if (box.hasAttribute("data-pinkie-dup") !== duplicate) {
       box.toggleAttribute("data-pinkie-dup", duplicate);
     }

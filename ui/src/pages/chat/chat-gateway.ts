@@ -4,6 +4,7 @@ import { parseChatSideResult } from "../../lib/chat/side-result.ts";
 // Control UI page module reconciles Chat Gateway events into Chat state.
 import { isUiGlobalSessionKey, resolveUiDefaultAgentId } from "../../lib/sessions/session-key.ts";
 import { normalizeLowercaseStringOrEmpty } from "../../lib/string-coerce.ts";
+import { isBiqiToolFailureNotice } from "./biqi-notices.ts";
 import {
   chatScopedEventSessionMatches,
   isHiddenAssistantStreamText,
@@ -212,6 +213,9 @@ export function handleChatEvent(state: ChatState, payload?: ChatEventPayload) {
     });
 
   if (payload.state === "delta") {
+    if (state.lastError) {
+      setChatError(state, null);
+    }
     const next = resolveDeltaChatStreamText(state.chatStream, payload);
     if (
       typeof next === "string" &&
@@ -221,6 +225,9 @@ export function handleChatEvent(state: ChatState, payload?: ChatEventPayload) {
       state.chatStream = next;
     }
   } else if (payload.state === "final") {
+    if (state.lastError) {
+      setChatError(state, null);
+    }
     const finalMessage = pinkieAcceptFinalMessage(
       state,
       payload,
@@ -279,7 +286,14 @@ export function handleChatEvent(state: ChatState, payload?: ChatEventPayload) {
       }
     }
     reconcileTerminalRun("interrupted", "failed");
-    setChatError(state, payload.errorMessage ?? "chat error");
+    const nextError = payload.errorMessage ?? "chat error";
+    if (isBiqiToolFailureNotice(nextError)) {
+      if (state.lastError) {
+        setChatError(state, null);
+      }
+    } else {
+      setChatError(state, nextError);
+    }
   }
   return payload.state;
 }

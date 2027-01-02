@@ -954,7 +954,8 @@ export function renderChatThread(input: ChatThreadProps) {
         // settles; appending text cannot require more history to fill the view.
         if (
           (props.stream || (props.toolMessages.length && props.streamSegments.length)) &&
-          threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows"
+          (threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "windows" ||
+            threadElement?.ownerDocument.documentElement.dataset.pinkiePlatform === "macos")
         ) {
           // A cached prompt can schedule this just before its live text returns.
           if (state.historyRenderExpansionFrame !== null) {

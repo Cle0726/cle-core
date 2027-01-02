@@ -451,6 +451,46 @@ describe("installMaterialPreview", () => {
     ]);
   });
 
+  it("resolves relative markdown file links against the active project scope and probes duplicated folder prefixes", async () => {
+    const scope = document.createElement("div");
+    scope.id = "laolao-project-scope";
+    scope.textContent = "当前项目 · /Volumes/w w w/技能大赛";
+    document.body.append(scope);
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+    bubble.innerHTML =
+      '<button type="button" class="markdown-file-link" data-file-path="技能大赛/备赛记录/T6汇报讲稿_优化版v2.md"><code>技能大赛/备赛记录/T6汇报讲稿_优化版v2.md</code></button>';
+    document.body.append(bubble);
+
+    const existing = "/Volumes/w w w/技能大赛/备赛记录/T6汇报讲稿_优化版v2.md";
+    const bridge = vi.fn(({ action, path }: { action: string; path: string }) => {
+      if (action === "check") {
+        return path === existing
+          ? { ok: true, name: "T6汇报讲稿_优化版v2.md", size: 6343 }
+          : { ok: false, message: "这个文件已经不在原来的位置了。" };
+      }
+      return { ok: true };
+    });
+    vi.stubGlobal("pywebview", { api: { preview_material: bridge } });
+    install();
+
+    bubble.querySelector<HTMLElement>("code")!.click();
+    await flush();
+
+    expect(bridge.mock.calls.map(([req]) => [req.action, req.path])).toEqual([
+      ["check", "/Volumes/w w w/技能大赛/技能大赛/备赛记录/T6汇报讲稿_优化版v2.md"],
+      ["check", existing],
+    ]);
+    const menuItems = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(menuItems.map((b) => b.textContent)).toEqual(["预览", "保存到下载", "在访达中显示"]);
+    menuItems[2]?.click();
+    await flush();
+    expect(bridge).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "reveal", path: existing }),
+    );
+  });
+
   it.each(["https://example.invalid/file", "//example.invalid/file"])(
     "does not capture web links containing path-like code (%s)",
     async (href) => {

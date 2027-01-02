@@ -819,6 +819,36 @@ PY
       expect(fragment.querySelector("code")?.textContent).toContain("src/lib/foo.ts:42");
     });
 
+    it("links Unicode relative paths and spaced macOS volume paths without false positives", () => {
+      const inline = htmlFragment(
+        toSanitizedMarkdownHtml(
+          "之前误改的 `三维实训台/report.js` 和 `技能大赛/备赛记录/T6汇报讲稿_优化版v2.md`，以及 `/Volumes/w w w/技能大赛/三维实训台/report.js`，保留 `(停)`。",
+          { fileLinks: true },
+        ),
+      );
+      expect(
+        [...inline.querySelectorAll<HTMLButtonElement>("button.markdown-file-link")].map(
+          (link) => link.dataset.filePath,
+        ),
+      ).toEqual([
+        "三维实训台/report.js",
+        "技能大赛/备赛记录/T6汇报讲稿_优化版v2.md",
+        "/Volumes/w w w/技能大赛/三维实训台/report.js",
+      ]);
+
+      const prose = htmlFragment(
+        toSanitizedMarkdownHtml(
+          "优化后的讲稿写在：技能大赛/备赛记录/T6汇报讲稿_优化版v2.md，但请看我的三维实训台/report.js。",
+          { fileLinks: true },
+        ),
+      );
+      expect(
+        [...prose.querySelectorAll<HTMLButtonElement>("button.markdown-file-link")].map(
+          (link) => link.dataset.filePath,
+        ),
+      ).toEqual(["技能大赛/备赛记录/T6汇报讲稿_优化版v2.md"]);
+    });
+
     it("guards common prose false positives", () => {
       const fragment = htmlFragment(
         toSanitizedMarkdownHtml("Node.js, e.g. version 1.2.3", { fileLinks: true }),

@@ -9,6 +9,7 @@ import {
   deliveryType,
   normalizePath,
   pathFromText,
+  resolveRelativeFileCandidates,
   revealLabel,
   sizeLabel,
   targetFromPath,
@@ -43,7 +44,9 @@ const RAIL_FILE = ".chat-workspace-rail__file:not(.chat-workspace-rail__file--di
 const RAIL_FILE_MAIN = ".chat-workspace-rail__file-main";
 const RAIL_OPENER = ".chat-workspace-rail__file-open, .chat-workspace-rail__row-action";
 const CHAT_CONTENT =
-  ".chat-bubble, .chat-tool-card, .chat-tool-card__block-content, .chat-activity-group, .chat-assistant-attachment-card, .markdown, .markdown-reader, .sidebar-markdown";
+  ".chat-bubble, .chat-tool-card, .chat-tool-card__block-content, .chat-activity-group, .chat-assistant-attachment-card, .markdown, .markdown-reader, .sidebar-markdown, .pk-eng-reply";
+const RELATIVE_CODE_FILE_RE =
+  /^(?:\.\.?\/)?[\p{L}\p{N}_.@#+-]+(?: [\p{L}\p{N}_.@#+-]+)*(?:\/[\p{L}\p{N}_.@#+-]+(?: [\p{L}\p{N}_.@#+-]+)*)+\.[A-Za-z][A-Za-z0-9]{0,7}$/u;
 // Root-relative app routes are URLs, not filesystem paths. In particular,
 // the sidebar's /settings/general must reach the native router.
 const APP_ROUTE =
@@ -164,37 +167,105 @@ export function installMaterialPreview(
     });
   };
 
-  const pathFromChatClick = (event: MouseEvent, origin: Element): string | null => {
+  const activeWorkspaceRoots = (rail: Element | null): string[] => {
+    const roots: string[] = [];
+    const addRoot = (candidate: unknown): void => {
+      const normalized = normalizePath(candidate);
+      if (normalized && !roots.includes(normalized)) {
+        roots.push(normalized);
+      }
+    };
+    const scopeEl = doc.getElementById("laolao-project-scope");
+    if (scopeEl) {
+      const rawScope = (
+        scopeEl.getAttribute("title") ||
+        scopeEl.textContent ||
+        ""
+      ).trim();
+      const marker = "当前项目 · ";
+      if (rawScope.startsWith(marker)) {
+        addRoot(rawScope.slice(marker.length).trim());
+      }
+    }
+    const sidebarState = field(win["__laolaoSidebar"], "state");
+    const projects = field(sidebarState, "projects");
+    const projectFolders = field(sidebarState, "projectFolders");
+    if (isRecord(projects) && isRecord(projectFolders)) {
+      let sessionKey = "";
+      try {
+        sessionKey = new URLSearchParams(win.location?.search ?? "").get("session") ?? "";
+      } catch {
+        sessionKey = "";
+      }
+      if (sessionKey) {
+        const matched = Object.keys(projects).find((name) => {
+          const keys = projects[name];
+          return Array.isArray(keys) && keys.includes(sessionKey);
+        });
+        if (matched) {
+          addRoot(projectFolders[matched]);
+        }
+      }
+    }
+    const railPath = (rail ?? doc.querySelector(RAIL))
+      ?.querySelector(".chat-workspace-rail__path")
+      ?.textContent?.trim();
+    if (railPath) {
+      addRoot(railPath);
+    }
+    return roots;
+  };
+
+  const targetsFromChatClick = (
+    event: MouseEvent,
+    origin: Element,
+    rail: Element | null,
+  ): MaterialTarget[] => {
     const code = origin.closest("pre, code");
     const content = origin.closest(CHAT_CONTENT);
     if (!content) {
-      return null;
+      return [];
     }
-    const short = origin.closest<HTMLElement>("button.markdown-file-link[data-file-short]");
-    if (short) {
-      return normalizePath(short.dataset["filePath"] ?? "");
+    const fileButton = origin.closest<HTMLElement>("button.markdown-file-link[data-file-path]");
+    if (fileButton) {
+      const rawPath = fileButton.dataset["filePath"] ?? "";
+      const direct = targetFromPath(rawPath);
+      if (direct) {
+        return [direct];
+      }
+      return resolveRelativeFileCandidates(rawPath, activeWorkspaceRoots(rail));
     }
     const anchor = origin.closest("a[href]");
     const href = anchor?.getAttribute("href") ?? "";
     if (APP_ROUTE.test(href) || /^(?:https?:|\/\/)/i.test(href)) {
-      return null;
+      return [];
     }
     if (href.toLowerCase().startsWith("file://")) {
       try {
         const pathname = decodePath(new URL(href).pathname);
-        return normalizePath(pathname.replace(/^\/([a-z]:[\\/])/i, "$1"));
+        const target = targetFromPath(pathname.replace(/^\/([a-z]:[\\/])/i, "$1"));
+        return target ? [target] : [];
       } catch {
-        return null;
+        return [];
       }
     }
-    const linkedPath = normalizePath(decodePath(href).replace(/^\/([a-z]:[\\/])/i, "$1"));
-    if (linkedPath && !href.startsWith("//")) {
-      return linkedPath;
+    const linkedTarget = targetFromPath(decodePath(href).replace(/^\/([a-z]:[\\/])/i, "$1"));
+    if (linkedTarget && !href.startsWith("//")) {
+      return [linkedTarget];
     }
     if (code) {
-      const exact = pathFromText(code.textContent);
+      const exact = targetFromPath(pathFromText(code.textContent));
       if (exact) {
-        return exact;
+        return [exact];
+      }
+      if (code.tagName === "CODE" && !code.closest("pre")) {
+        const text = (code.textContent ?? "").trim();
+        if (RELATIVE_CODE_FILE_RE.test(text)) {
+          const relativeTargets = resolveRelativeFileCandidates(text, activeWorkspaceRoots(rail));
+          if (relativeTargets.length > 0) {
+            return relativeTargets;
+          }
+        }
       }
     }
     const caret =
@@ -207,12 +278,13 @@ export function installMaterialPreview(
       const start = line.lastIndexOf("\n", Math.max(0, caret.startOffset - 1)) + 1;
       const endIndex = line.indexOf("\n", caret.startOffset);
       const lineEnd = endIndex < 0 ? line.length : endIndex;
-      const candidate = pathFromText(line.slice(start, lineEnd));
+      const candidate = targetFromPath(pathFromText(line.slice(start, lineEnd)));
       if (candidate) {
-        return candidate;
+        return [candidate];
       }
     }
-    return code ? pathFromText(code.textContent) : null;
+    const fallback = code ? targetFromPath(pathFromText(code.textContent)) : null;
+    return fallback ? [fallback] : [];
   };
 
   doc.addEventListener(
@@ -224,8 +296,18 @@ export function installMaterialPreview(
         decorateRail(rail);
       }
       const code = origin?.closest("pre, code");
-      if (code && pathFromText(code.textContent)) {
-        code.classList.add("laolao-material-path");
+      if (code) {
+        const text = (code.textContent ?? "").trim();
+        if (
+          pathFromText(text) ||
+          (code.tagName === "CODE" &&
+            !code.closest("pre") &&
+            Boolean(code.closest(".pk-eng-reply")) &&
+            RELATIVE_CODE_FILE_RE.test(text) &&
+            activeWorkspaceRoots(rail ?? null).length > 0)
+        ) {
+          code.classList.add("laolao-material-path");
+        }
       }
     },
     { capture: true, signal },
@@ -310,27 +392,34 @@ export function installMaterialPreview(
       ) {
         return;
       }
-      const target = targetFromPath(pathFromChatClick(event, origin));
-      if (!target) {
+      const previewRail = rail ?? doc.querySelector(RAIL);
+      const targets = targetsFromChatClick(event, origin, previewRail);
+      if (targets.length === 0) {
         return;
       }
       event.preventDefault();
       event.stopImmediatePropagation();
-      const previewRail = rail ?? doc.querySelector(RAIL);
+      const firstTarget = targets[0];
       if (
+        targets.length === 1 &&
         origin.closest("a[href]") &&
-        method(ns["outputPreview"], "isDocument")?.(target.path) === true
+        method(ns["outputPreview"], "isDocument")?.(firstTarget.path) === true
       ) {
-        void panel.runFileAction(target, "preview", previewRail);
+        void panel.runFileAction(firstTarget, "preview", previewRail);
       } else {
         const anchor = origin.closest("a[href]");
-        const source = anchor ?? origin.closest("pre, code") ?? origin.closest(CHAT_CONTENT);
-        const identity = anchor ? anchor.getAttribute("href") : source?.textContent;
-        panel.checkAndShowActionMenu(target, origin, previewRail, () =>
-          Boolean(
-            source?.contains(origin) &&
-            (anchor ? anchor.getAttribute("href") : source?.textContent) === identity,
-          ),
+        const fileButton = origin.closest<HTMLElement>("button.markdown-file-link[data-file-path]");
+        const source =
+          anchor ?? fileButton ?? origin.closest("pre, code") ?? origin.closest(CHAT_CONTENT);
+        const readIdentity = (): string | null | undefined =>
+          anchor
+            ? anchor.getAttribute("href")
+            : fileButton
+              ? fileButton.dataset["filePath"]
+              : source?.textContent;
+        const identity = readIdentity();
+        panel.checkAndShowActionMenu(targets, origin, previewRail, () =>
+          Boolean(source?.contains(origin) && readIdentity() === identity),
         );
       }
     },

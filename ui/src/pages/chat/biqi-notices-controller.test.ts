@@ -56,6 +56,14 @@ describe("K6-15b biqi-notices planner", () => {
       notice("b3", "这次回复没能完成，请重试", { kind: "error", title: raw }),
     );
     expect(notBanner.hideDuplicate).toBe(false);
+    const toolBanner = planner.plan(
+      notice("b4", '⚠️ 🛠️ Exec failed: `search "前站|后站" (in /Volumes/技能大赛)`', {
+        kind: "error",
+        isChatErrorBanner: true,
+      }),
+    );
+    expect(toolBanner.hideDuplicate).toBe(true);
+    expect(toolBanner.text).toBe("碧琪刚才用工具时碰了点小状况，换个法子试试就好。");
   });
 
   it("plans a warning bubble with fallback only for Agent failed before reply", () => {

@@ -50,7 +50,7 @@ export interface MaterialPreviewPanelHandle {
   runFileAction: (target: MaterialTarget, action: string, rail?: Element | null) => Promise<void>;
   showActionMenu: (target: MaterialTarget, anchor: Element, rail?: Element | null) => void;
   checkAndShowActionMenu: (
-    target: MaterialTarget,
+    target: MaterialTarget | readonly MaterialTarget[],
     anchor: Element,
     rail?: Element | null,
     isCurrent?: () => boolean,
@@ -71,6 +71,34 @@ type PreviewBridge = (payload: Record<string, unknown>) => unknown;
 type ResultCallback = (payload: unknown) => void;
 type ToastPayload = { message?: string; path?: string; actionLabel?: string };
 type PanelSize = { width: number; height: number };
+
+type ActiveMaterialBridge = {
+  available: () => boolean;
+  request: (target: MaterialTarget, action: string) => Promise<NativeMaterialResult>;
+  revealToast: (payload: ToastPayload) => void;
+};
+
+const activeMaterialBridges = new WeakMap<Window, ActiveMaterialBridge>();
+
+export function hasActiveMaterialBridge(win: Window): boolean {
+  return activeMaterialBridges.get(win)?.available() ?? false;
+}
+
+export function requestActiveMaterialAction(
+  win: Window,
+  target: MaterialTarget,
+  action: string,
+): Promise<NativeMaterialResult> {
+  const bridge = activeMaterialBridges.get(win);
+  if (!bridge || !bridge.available()) {
+    return Promise.reject(new Error("当前环境不支持原生文件预览。"));
+  }
+  return bridge.request(target, action);
+}
+
+export function showActiveMaterialToast(win: Window, payload: ToastPayload): void {
+  activeMaterialBridges.get(win)?.revealToast(payload);
+}
 
 const RESULT_GLOBAL = "__laolaoMaterialPreviewResult";
 const TOAST_GLOBAL = "__laolaoMaterialPreviewToast";
@@ -501,6 +529,16 @@ export function createMaterialPreviewPanel(
     rail: Element | null = null,
   ): Promise<void> {
     if (action === "preview") {
+      if (target.kind !== "external") {
+        const tabEvent = new CustomEvent("pinkie:open-file-tab", {
+          detail: { path: target.path },
+          cancelable: true,
+        });
+        if (!doc.dispatchEvent(tabEvent)) {
+          closePreview(rail);
+          return Promise.resolve();
+        }
+      }
       if (messageHandler("laolaoBrowserWorkspace")) {
         closePreview(rail);
       }
@@ -624,26 +662,50 @@ export function createMaterialPreviewPanel(
   }
 
   function checkAndShowActionMenu(
-    target: MaterialTarget,
+    targetOrCandidates: MaterialTarget | readonly MaterialTarget[],
     anchor: Element,
     rail: Element | null = null,
     isCurrent: () => boolean = () => true,
   ): void {
     closeActionMenu();
+    const candidates = Array.isArray(targetOrCandidates)
+      ? targetOrCandidates
+      : [targetOrCandidates];
+    if (candidates.length === 0) {
+      return;
+    }
     const check = {};
     actionCheck = check;
     const current = (): boolean => actionCheck === check && anchor.isConnected && isCurrent();
-    void requestNativeAction(target, "check")
-      .then(() => {
-        if (current()) {
-          showActionMenu(target, anchor, rail, isCurrent);
+    void (async () => {
+      let lastError: unknown = null;
+      for (const candidate of candidates) {
+        if (!current()) {
+          return;
         }
-      })
-      .catch((error: unknown) => {
-        if (current()) {
-          showFileActionError(errorMessage(error, "这个文件不存在或无法打开。"));
+        try {
+          await requestNativeAction(candidate, "check");
+          if (current()) {
+            showActionMenu(candidate, anchor, rail, isCurrent);
+          }
+          return;
+        } catch (error: unknown) {
+          if (lastError === null) {
+            lastError = error;
+          } else {
+            const previous = errorMessage(lastError, "");
+            const next = errorMessage(error, "");
+            // Prefer an explicit policy/access error over a generic "missing" when probing alternatives.
+            if (/不存在|已移动|已删除|没有找到|原位置/.test(previous) && next) {
+              lastError = error;
+            }
+          }
         }
-      });
+      }
+      if (current()) {
+        showFileActionError(errorMessage(lastError, "这个文件不存在或无法打开。"));
+      }
+    })();
   }
 
   function revealToast(payload: ToastPayload): void {
@@ -901,11 +963,21 @@ export function createMaterialPreviewPanel(
       });
   }
 
+  const bridgeEntry: ActiveMaterialBridge = {
+    available: nativeBridgeAvailable,
+    request: requestNativeAction,
+    revealToast,
+  };
+  activeMaterialBridges.set(win, bridgeEntry);
+
   function dispose(): void {
     if (disposed) {
       return;
     }
     disposed = true;
+    if (activeMaterialBridges.get(win) === bridgeEntry) {
+      activeMaterialBridges.delete(win);
+    }
     // Each abandon/cancel deletes only its own entry; Set and Map iteration
     // tolerates deleting the current entry.
     for (const abandon of sidebarAbandons) {

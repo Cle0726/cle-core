@@ -672,7 +672,7 @@ html[data-cle-live]
 
 /* The signature and elapsed time stay live. Don't repaint the whole label
    behind the animated signature on high-refresh WebView2 displays. */
-html[data-pinkie-platform="windows"]
+html:is([data-pinkie-platform="windows"], [data-pinkie-platform="macos"])
   :where(
     head:not(:has(> link[rel~="stylesheet"][href*="laolao-cle-stage.css"]:not([disabled]))) ~ body
   )

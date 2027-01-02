@@ -235,8 +235,10 @@ export function installRest(
       now: t,
       lastInputAt: lastInput,
       windows:
-        root.dataset.pinkiePlatform === "windows" &&
-        Boolean((target.chrome as { webview?: unknown } | undefined)?.webview),
+        (root.dataset.pinkiePlatform === "windows" &&
+          Boolean((target.chrome as { webview?: unknown } | undefined)?.webview)) ||
+        (root.dataset.pinkiePlatform === "macos" &&
+          Boolean((target.webkit as { messageHandlers?: unknown } | undefined)?.messageHandlers)),
       blurredAt,
       runEndedAt,
       running: run,

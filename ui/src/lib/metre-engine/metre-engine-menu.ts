@@ -15,7 +15,9 @@ import {
   ENGINE_ORDER,
   LEVEL_SHORT,
   esc,
+  planZh,
   ready,
+  reasoningLabel,
   setUp,
   when,
   type EngineCast,
@@ -27,7 +29,7 @@ export const UPSTREAM_EVENT = "pk-eng-upstream";
 const CHIP_TOOLTIP =
   "引擎：这段对话由 Metre 自己做，还是交给 Claude Code、Codex、Cursor、Antigravity 等";
 
-export type MenuStep = "engines" | "models" | "setup" | "account" | "player" | "more";
+export type MenuStep = "engines" | "models" | "setup" | "account" | "player" | "more" | "quotas";
 
 export interface EngineMenuDeps {
   doc: Document;
@@ -43,6 +45,8 @@ export interface EngineMenuDeps {
 export interface EngineMenu {
   open(anchor: HTMLElement, step?: MenuStep, engineId?: string): Promise<void>;
   openLevels(anchor: HTMLElement): void;
+  openReasoning(anchor: HTMLElement): void;
+  openQuotas(anchor: HTMLElement): Promise<void>;
   /** Shows a ready-made `.pk-eng-menu` at `anchor` (the stage's ··· menu), same placement and Esc / outside-click close. */
   place(anchor: HTMLElement, node: HTMLDivElement): void;
   close(): void;
@@ -75,6 +79,10 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   let focusGuard: AbortController | null = null;
 
   const pref = () => store.pref();
+  const defaultSelfNote = () =>
+    pref().engine && pref().engine !== "metre" && pref().threadId
+      ? "切回 Metre 继续这段对话"
+      : "默认";
   const outside = (event: Event) => {
     const target = event.target as Element | null;
     // Only the chip this menu hangs from keeps it open (its click toggles it).
@@ -527,6 +535,123 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
         },
       }),
     );
+    const models = row?.models || [];
+    const activeModel =
+      (pref().engine === engineId && models.find((m) => m.slug === pref().model)) ||
+      models.find((m) => m.isDefault) ||
+      models[0] ||
+      null;
+    const reasoning = activeModel?.reasoning;
+    if (activeModel && reasoning?.options?.length) {
+      const currentVal = store.currentReasoningValue(engineId, activeModel.slug);
+      const bar = h("div", "pk-eng-menu__effort");
+      bar.innerHTML = `<div class="pk-eng-menu__label">思考等级 · ${esc(store.modelName(engineId, activeModel.slug))}</div>`;
+      for (const opt of reasoning.options) {
+        const seg = h("button", "pk-eng-seg", esc(reasoningLabel(opt.id, opt.label)));
+        seg.type = "button";
+        seg.setAttribute("aria-pressed", String(currentVal === opt.id));
+        seg.addEventListener("click", () => {
+          close();
+          void store.choose({
+            engine: engineId,
+            model: activeModel.slug,
+            modelOptions: { [reasoning.id]: opt.id },
+          });
+        });
+        bar.append(seg);
+      }
+      node.append(bar);
+    }
+    position(anchor, node);
+  }
+
+  function paintQuotas(node: HTMLDivElement, body: Element, anchor: HTMLElement) {
+    setSub(node, "所有账号额度");
+    const head = node.querySelector(".pk-eng-menu__head");
+    if (head && !head.querySelector(".pk-eng-menu__head-act")) {
+      const refreshBtn = h("button", "pk-eng-menu__head-act", "刷新");
+      refreshBtn.type = "button";
+      refreshBtn.addEventListener("click", async () => {
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = "刷新中…";
+        await store.loadCatalog(true);
+        if (menu === node) {
+          void open(anchor, "quotas");
+        }
+      });
+      head.append(refreshBtn);
+    }
+    body.before(backButton(anchor));
+    const accounts = (store.catalog?.engines || []).filter(
+      (row) => setUp(row) || row.signedIn || (row.quotaWindows?.length ?? 0) > 0,
+    );
+    if (!accounts.length) {
+      body.append(h("div", "pk-eng-menu__wait", "还没有已登录的外部引擎账号"));
+      position(anchor, node);
+      return;
+    }
+    for (const row of accounts) {
+      const isCurrent = pref().engine === row.id;
+      const card = h("div", "pk-eng-quota-card" + (isCurrent ? " pk-eng-quota-card--active" : ""));
+      const top = h("div", "pk-eng-quota-card__top");
+      const meta = [row.plan ? planZh(row.plan) : "", row.version ? "v" + row.version : ""]
+        .filter(Boolean)
+        .join(" · ");
+      top.innerHTML = `<div class="pk-eng-quota-card__id"><span class="pk-eng-menu__name">${esc(store.nameOf(row.id))}</span>${meta ? `<span class="pk-eng-quota-card__meta">${esc(meta)}</span>` : ""}</div>`;
+      const action = h(
+        "button",
+        "pk-eng-btn" + (isCurrent ? "" : " pk-eng-btn--primary"),
+        isCurrent ? "当前" : "切换",
+      );
+      action.type = "button";
+      action.disabled = isCurrent;
+      action.addEventListener("click", () => {
+        if (!setUp(row)) {
+          void open(anchor, "setup", row.id);
+          return;
+        }
+        const models = row.models || [];
+        const pick =
+          models.find((m) => m.slug === pref().model && !m.out) ||
+          models.find((m) => m.isDefault && !m.out) ||
+          models.find((m) => !m.out) ||
+          models[0];
+        close();
+        void store.choose({ engine: row.id, model: pick?.slug || "" });
+      });
+      top.append(action);
+      card.append(top);
+
+      const windows = row.quotaWindows || [];
+      if (windows.length) {
+        const list = h("div", "pk-eng-quota-list");
+        for (const w of windows) {
+          const used = Math.max(0, Math.min(100, Number(w.usedPercent) || 0));
+          const rem = Math.max(
+            0,
+            Math.min(100, Math.round(Number(w.remainingPercent ?? 100 - used))),
+          );
+          const tone = used >= 100 ? "out" : used >= 80 ? "warn" : "";
+          const reset = w.resetAt ? when(w.resetAt) : "";
+          const rowEl = h(
+            "div",
+            "pk-eng-quota-row",
+            `<div class="pk-eng-quota-row__head"><span class="pk-eng-quota-row__label">${esc(w.label)}</span><span class="pk-eng-quota-row__val">${rem <= 0 ? "已用完" : `剩 ${rem}%`}${reset ? ` · ${esc(reset)} 恢复` : ""}</span></div>` +
+              `<div class="pk-eng-quota-bar"><span class="pk-eng-quota-bar__fill${tone ? " pk-eng-quota-bar__fill--" + tone : ""}" style="width:${rem}%"></span></div>`,
+          );
+          list.append(rowEl);
+        }
+        card.append(list);
+      } else {
+        const msg =
+          row.quota?.text ||
+          row.quotaUnavailable?.message ||
+          (row.state && row.state !== "ready" ? row.text : "") ||
+          "已登录（当前引擎接口未返回剩余比例）";
+        card.append(h("div", "pk-eng-quota-empty", esc(msg)));
+      }
+      body.append(card);
+    }
     position(anchor, node);
   }
 
@@ -616,15 +741,44 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     const rows: Array<Pick<EngineRow, "id">> = (catalog.engines || []).length
       ? (catalog.engines as EngineRow[])
       : ENGINE_ORDER.map((id) => ({ id }));
-    const external = rows.map((row) => ({
-      id: row.id,
-      name: store.nameOf(row.id),
-      note: store.engineNote(store.engineRow(row.id)),
-      row: store.engineRow(row.id),
-    }));
+    const quotaBrief = (row: EngineRow | null): string => {
+      const windows = row?.quotaWindows || [];
+      if (!windows.length) {
+        return "";
+      }
+      return windows
+        .slice(0, 2)
+        .map((w) => {
+          const short = (w.scope || w.label || "额度").replace(/\s*·\s*Weekly/i, "").slice(0, 14);
+          const rem = Math.max(0, Math.round(Number(w.remainingPercent ?? 100 - w.usedPercent)));
+          return `${short} 剩 ${rem}%`;
+        })
+        .join(" · ");
+    };
+    const external = rows.map((row) => {
+      const full = store.engineRow(row.id);
+      const baseNote = store.engineNote(full);
+      const brief = full && setUp(full) ? quotaBrief(full) : "";
+      const note =
+        brief && full?.quota?.state !== "out"
+          ? [full.plan ? planZh(full.plan) : "", brief, full.version ? "v" + full.version : ""]
+              .filter(Boolean)
+              .join(" · ")
+          : baseNote;
+      return { id: row.id, name: store.nameOf(row.id), note, row: full };
+    });
+    if (catalog.enabled) {
+      const head = node.querySelector(".pk-eng-menu__head");
+      if (head && !head.querySelector(".pk-eng-menu__head-act")) {
+        const quotaBtn = h("button", "pk-eng-menu__head-act", "所有额度");
+        quotaBtn.type = "button";
+        quotaBtn.addEventListener("click", () => void open(anchor, "quotas"));
+        head.append(quotaBtn);
+      }
+    }
     type Option = { id: string; name: string; note: string; row?: EngineRow | null };
     const groups: Array<{ label: string; options: Option[] }> = [
-      { label: "", options: [{ id: "metre", name: "Metre", note: "默认" }] },
+      { label: "", options: [{ id: "metre", name: "Metre", note: defaultSelfNote() }] },
       { label: "能用", options: catalog.enabled ? external.filter((o) => setUp(o.row)) : [] },
       {
         label: catalog.enabled ? "还要设置一下" : "打开外部引擎以后能用",
@@ -679,6 +833,7 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       body.append(addRow("＋ 把现在这一套记成乐手", () => void open(anchor, "player")));
     }
     if (catalog.enabled && (catalog.accountEngines || []).length) {
+      body.append(addRow("＋ 查看所有账号额度", () => void open(anchor, "quotas")));
       body.append(addRow("＋ 再加一个账号", () => void open(anchor, "account")));
     }
     if (catalog.enabled) {
@@ -761,6 +916,8 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
       activateChooser(node, focusOptions);
     } else if (step === "setup") {
       paintSetup(node, body, anchor, engineId);
+    } else if (step === "quotas") {
+      paintQuotas(node, body, anchor);
     } else if (step === "account") {
       paintAccount(node, body, anchor);
     } else {
@@ -791,6 +948,40 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
     }
     node.append(body);
     place(anchor, node);
+  }
+
+  function openReasoning(anchor: HTMLElement) {
+    close();
+    const p = pref();
+    const reasoning = store.reasoningFor(p.engine, p.model);
+    if (!reasoning || !p.engine || !p.model) {
+      return;
+    }
+    const current = store.currentReasoningValue(p.engine, p.model);
+    const node = h("div", "pk-eng-menu");
+    node.setAttribute("role", "menu");
+    node.innerHTML = `<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Thinking</span><span class="pk-eng-menu__sub">${esc(store.modelName(p.engine, p.model))}</span></div>`;
+    const body = h("div", "pk-eng-menu__body");
+    for (const opt of reasoning.options) {
+      const item = h(
+        "button",
+        "pk-eng-menu__item",
+        `<span class="pk-eng-menu__name">${esc(reasoningLabel(opt.id, opt.label))}</span><span class="pk-eng-menu__note">${esc(opt.label && opt.label !== opt.id ? opt.label : opt.id)}${reasoning.defaultValue === opt.id ? " · 默认" : ""}</span>`,
+      );
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", String(current === opt.id));
+      item.addEventListener("click", () => {
+        close();
+        void store.choose({ modelOptions: { [reasoning.id]: opt.id } });
+      });
+      body.append(item);
+    }
+    node.append(body);
+    place(anchor, node);
+  }
+
+  function openQuotas(anchor: HTMLElement) {
+    return open(anchor, "quotas");
   }
 
   function chip() {
@@ -838,6 +1029,8 @@ export function createEngineMenu(deps: EngineMenuDeps): EngineMenu {
   return {
     open,
     openLevels,
+    openReasoning,
+    openQuotas,
     place,
     close,
     closeIfStale,

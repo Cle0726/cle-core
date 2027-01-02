@@ -25,6 +25,11 @@ import {
   type WhiteboardResizeEdge,
   type WhiteboardView,
 } from "./chat-whiteboard.ts";
+import {
+  layoutWhiteboardMarkdown,
+  looksLikeMarkdown,
+  type MdMatchPoint,
+} from "./whiteboard-markdown.ts";
 
 export const WHITEBOARD_SVG_NS = "http://www.w3.org/2000/svg";
 export const WHITEBOARD_FONT =
@@ -42,6 +47,16 @@ export interface WhiteboardPalette {
   pick: string;
   pinkie: string;
   onPinkie: string;
+  boldBg: string;
+  boldText: string;
+  codeBg: string;
+  codeText: string;
+  markBg: string;
+  markText: string;
+  matchBg: string;
+  matchText: string;
+  codeBlockBg: string;
+  hr: string;
   note: Record<WhiteboardNoteColorId, string>;
   inkColor: Record<WhiteboardNoteColorId, string>;
 }
@@ -59,6 +74,16 @@ export const WHITEBOARD_PALETTE: Record<"day" | "night", WhiteboardPalette> = {
     pick: "#2F5FD0",
     pinkie: "#B0476E",
     onPinkie: "#FFFFFF",
+    boldBg: "#FCE8B2",
+    boldText: "#1E1B18",
+    codeBg: "#ECE8DF",
+    codeText: "#8C2D52",
+    markBg: "#FFF07A",
+    markText: "#1E1B18",
+    matchBg: "#FFD83D",
+    matchText: "#1A1714",
+    codeBlockBg: "#F2EFE8",
+    hr: "#D7D2C8",
     note: { sun: "#FFF1B8", mint: "#D9F2E3", sky: "#DCEBFA", rose: "#FBE0E6", paper: "#FFFFFF" },
     inkColor: {
       sun: "#C48400",
@@ -80,6 +105,16 @@ export const WHITEBOARD_PALETTE: Record<"day" | "night", WhiteboardPalette> = {
     pick: "#8FB0FF",
     pinkie: "#F09AB8",
     onPinkie: "#1B1B1E",
+    boldBg: "#5A461C",
+    boldText: "#FFF5D6",
+    codeBg: "#35353C",
+    codeText: "#F6A8C4",
+    markBg: "#6E5B14",
+    markText: "#FFF7CC",
+    matchBg: "#F2C938",
+    matchText: "#1A1714",
+    codeBlockBg: "#27272C",
+    hr: "#44444C",
     note: { sun: "#4A4123", mint: "#203D2E", sky: "#1F3247", rose: "#4A2630", paper: "#2C2C30" },
     inkColor: {
       sun: "#F5CF5F",
@@ -120,16 +155,22 @@ export function getWhiteboardPalette(doc: Document): WhiteboardPalette {
 }
 
 export type WhiteboardDraft =
-  | { kind: "ink"; color: string; points: Array<[number, number]> }
+  | { kind: "ink"; color: string; width?: number; straight?: boolean; points: Array<[number, number]> }
   | { kind: "box"; x: number; y: number; w: number; h: number }
   | { kind: "link"; from: string; to?: string; tx: number; ty: number };
 
 export interface WhiteboardDomHandlers {
   onTool: (id: string) => void;
   onColor: (id: WhiteboardNoteColorId) => void;
+  onInkWidth?: (width: number) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onAddTab?: () => void;
   onFit: () => void;
   onZoom: (direction: "in" | "out" | "reset") => void;
   onDelete: () => void;
+  onImportMd?: () => void;
+  onArchives?: () => void;
   onExport: () => void;
   onToggleWindowSize?: () => void;
   onClose: () => void;
@@ -138,6 +179,10 @@ export interface WhiteboardDomHandlers {
 export interface WhiteboardDomRefs {
   scrim: HTMLDivElement;
   dialog: HTMLDivElement;
+  stageEl: HTMLDivElement;
+  tabsBar: HTMLDivElement;
+  tabsList: HTMLDivElement;
+  addTabBtn: HTMLButtonElement;
   svg: SVGSVGElement;
   bg: SVGRectElement;
   world: SVGGElement;
@@ -147,7 +192,25 @@ export interface WhiteboardDomRefs {
   editor: HTMLTextAreaElement;
   bar: HTMLElement;
   colorsBox: HTMLDivElement;
+  inkWidthBox: HTMLDivElement;
+  inkWidthButtons: Map<number, HTMLButtonElement>;
+  undoBtn: HTMLButtonElement;
+  redoBtn: HTMLButtonElement;
   delBtn: HTMLButtonElement;
+  keywordInput: HTMLInputElement;
+  keywordCount: HTMLSpanElement;
+  keywordClearBtn: HTMLButtonElement;
+  importMdBtn: HTMLButtonElement;
+  importMdInput: HTMLInputElement;
+  archiveBtn: HTMLButtonElement;
+  archivePanel: HTMLElement;
+  archiveCloseBtn: HTMLButtonElement;
+  archiveTitleInput: HTMLInputElement;
+  archiveSaveBtn: HTMLButtonElement;
+  archiveExportJsonBtn: HTMLButtonElement;
+  archiveImportJsonBtn: HTMLButtonElement;
+  archiveImportInput: HTMLInputElement;
+  archiveList: HTMLDivElement;
   exportBtn: HTMLButtonElement;
   windowSizeBtn: HTMLButtonElement;
   closeBtn: HTMLButtonElement;
@@ -217,6 +280,29 @@ function measurer(doc: Document): (s: string) => number {
   return (s) => ctx.measureText(s).width;
 }
 
+export function styledMeasurer(doc: Document): (s: string, fontSize: number, bold: boolean) => number {
+  measureCtx ??= doc.createElement("canvas").getContext("2d");
+  const ctx = measureCtx;
+  if (!ctx) {
+    return (s, fontSize) => {
+      let width = 0;
+      for (const ch of s) {
+        width += /[^\x00-\x7F]/.test(ch) ? fontSize : fontSize * 0.56;
+      }
+      return width;
+    };
+  }
+  let lastFont = "";
+  return (s, fontSize, bold) => {
+    const font = `${bold ? "700 " : ""}${fontSize}px ${WHITEBOARD_FONT}`;
+    if (font !== lastFont) {
+      ctx.font = font;
+      lastFont = font;
+    }
+    return ctx.measureText(s).width;
+  };
+}
+
 let patternSeq = 0;
 
 export function createWhiteboardDom(
@@ -271,7 +357,58 @@ export function createWhiteboardDom(
     "白板是空的。选「便签」点一下放一张，选「手写」直接写；双击空白处也能放便签。",
   );
   empty.hidden = true;
-  stage.append(svg, editor, empty);
+  const archivePanel = htmlEl(doc, "aside", "pk-whiteboard__archives");
+  setAttrs(archivePanel, { role: "region", "aria-label": "白板存档" });
+  archivePanel.hidden = true;
+  const archiveHead = htmlEl(doc, "div", "pk-whiteboard__archives-head");
+  archiveHead.append(htmlEl(doc, "strong", "pk-whiteboard__archives-title", "白板存档"));
+  const archiveCloseBtn = button(
+    doc,
+    "pk-whiteboard__btn pk-whiteboard__archives-close",
+    "收起",
+    "收起存档面板",
+    () => handlers.onArchives?.(),
+  );
+  archiveHead.append(archiveCloseBtn);
+  const archiveForm = htmlEl(doc, "div", "pk-whiteboard__archives-form");
+  const archiveTitleInput = htmlEl(doc, "input", "pk-whiteboard__archives-input");
+  archiveTitleInput.type = "text";
+  archiveTitleInput.maxLength = 80;
+  archiveTitleInput.placeholder = "存档名称（留空自动命名）";
+  archiveTitleInput.setAttribute("aria-label", "存档名称");
+  const archiveSaveBtn = htmlEl(
+    doc,
+    "button",
+    "pk-whiteboard__btn pk-whiteboard__archives-save",
+    "存当前白板",
+  );
+  archiveSaveBtn.type = "button";
+  archiveForm.append(archiveTitleInput, archiveSaveBtn);
+  const archiveTools = htmlEl(doc, "div", "pk-whiteboard__archives-tools");
+  const archiveExportJsonBtn = htmlEl(
+    doc,
+    "button",
+    "pk-whiteboard__btn pk-whiteboard__archives-subbtn",
+    "导出文件",
+  );
+  archiveExportJsonBtn.type = "button";
+  archiveExportJsonBtn.title = "把当前白板导出成 JSON 存档文件";
+  const archiveImportJsonBtn = htmlEl(
+    doc,
+    "button",
+    "pk-whiteboard__btn pk-whiteboard__archives-subbtn",
+    "导入文件",
+  );
+  archiveImportJsonBtn.type = "button";
+  archiveImportJsonBtn.title = "从本地 JSON 文件导入白板存档";
+  const archiveImportInput = htmlEl(doc, "input", "pk-whiteboard__archives-file");
+  archiveImportInput.type = "file";
+  archiveImportInput.accept = ".json,application/json";
+  archiveImportInput.hidden = true;
+  archiveTools.append(archiveExportJsonBtn, archiveImportJsonBtn, archiveImportInput);
+  const archiveList = htmlEl(doc, "div", "pk-whiteboard__archives-list");
+  archivePanel.append(archiveHead, archiveForm, archiveTools, archiveList);
+  stage.append(svg, editor, empty, archivePanel);
 
   const bar = htmlEl(doc, "header", "pk-whiteboard__bar");
   const title = htmlEl(doc, "strong", "pk-whiteboard__title", "白板");
@@ -311,6 +448,38 @@ export function createWhiteboardDom(
     colorButtons.set(color.id, b);
     colorsBox.append(b);
   }
+  const inkWidthBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__ink-widths");
+  setAttrs(inkWidthBox, { role: "group", "aria-label": "画笔粗细" });
+  const inkWidthButtons = new Map<number, HTMLButtonElement>();
+  for (const [w, label] of [
+    [2, "细"],
+    [4, "中"],
+    [8, "粗"],
+  ] as const) {
+    const b = button(
+      doc,
+      "pk-whiteboard__btn pk-whiteboard__width-btn",
+      label,
+      `笔迹粗细：${label}（按住 Shift 画直线）`,
+      () => handlers.onInkWidth?.(w),
+    );
+    setAttrs(b, { "data-ink-width": w, "aria-pressed": String(w === 2) });
+    inkWidthButtons.set(w, b);
+    inkWidthBox.append(b);
+  }
+  inkWidthBox.hidden = true;
+
+  const historyBox = htmlEl(doc, "div", "pk-whiteboard__group");
+  const undoBtn = button(doc, "pk-whiteboard__btn", "撤销", "撤销上一步（⌘Z / Ctrl+Z）", () =>
+    handlers.onUndo?.(),
+  );
+  undoBtn.disabled = true;
+  const redoBtn = button(doc, "pk-whiteboard__btn", "重做", "重做（⌘⇧Z / Ctrl+Y）", () =>
+    handlers.onRedo?.(),
+  );
+  redoBtn.disabled = true;
+  historyBox.append(undoBtn, redoBtn);
+
   const delBtn = button(
     doc,
     "pk-whiteboard__btn",
@@ -330,6 +499,42 @@ export function createWhiteboardDom(
     button(doc, "pk-whiteboard__btn", "+", "放大", () => handlers.onZoom("in")),
     fitBtn,
   );
+  const findBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__find");
+  const keywordInput = htmlEl(doc, "input", "pk-whiteboard__find-input");
+  keywordInput.type = "search";
+  keywordInput.placeholder = "高亮关键字…";
+  keywordInput.setAttribute("aria-label", "高亮白板关键字");
+  const keywordCount = htmlEl(doc, "span", "pk-whiteboard__find-count", "");
+  keywordCount.hidden = true;
+  const keywordClearBtn = htmlEl(doc, "button", "pk-whiteboard__find-clear", "×");
+  keywordClearBtn.type = "button";
+  keywordClearBtn.title = "清除关键字高亮";
+  keywordClearBtn.setAttribute("aria-label", "清除关键字高亮");
+  keywordClearBtn.hidden = true;
+  findBox.append(keywordInput, keywordCount, keywordClearBtn);
+
+  const importMdBtn = button(
+    doc,
+    "pk-whiteboard__btn",
+    "导入 MD",
+    "把本地 Markdown 文件放到白板上显示（也可直接拖进白板）",
+    () => handlers.onImportMd?.(),
+  );
+  setAttrs(importMdBtn, { "data-action": "import-md" });
+  const importMdInput = htmlEl(doc, "input", "pk-whiteboard__md-file");
+  importMdInput.type = "file";
+  importMdInput.accept = ".md,.markdown,.txt,text/markdown,text/plain";
+  importMdInput.multiple = true;
+  importMdInput.hidden = true;
+
+  const archiveBtn = button(
+    doc,
+    "pk-whiteboard__btn",
+    "存档",
+    "保存或载入白板存档",
+    () => handlers.onArchives?.(),
+  );
+  setAttrs(archiveBtn, { "data-action": "archives", "aria-pressed": "false" });
   const exportBtn = button(
     doc,
     "pk-whiteboard__btn",
@@ -348,11 +553,23 @@ export function createWhiteboardDom(
   const closeBtn = button(doc, "pk-whiteboard__btn", "关闭", "关闭白板（Esc）", handlers.onClose);
   closeBtn.setAttribute("aria-label", "关闭白板");
   const actionsBox = htmlEl(doc, "div", "pk-whiteboard__group pk-whiteboard__actions");
-  actionsBox.append(exportBtn, windowSizeBtn, closeBtn);
+  actionsBox.append(importMdBtn, importMdInput, archiveBtn, exportBtn, windowSizeBtn, closeBtn);
+  const tabsBar = htmlEl(doc, "div", "pk-whiteboard__tabs");
+  setAttrs(tabsBar, { role: "tablist", "aria-label": "白板页面标签" });
+  const tabsList = htmlEl(doc, "div", "pk-whiteboard__tabs-list");
+  const addTabBtn = button(
+    doc,
+    "pk-whiteboard__tab-add",
+    "+ 草稿页",
+    "新建一张空白草稿页（双击标签可改名）",
+    () => handlers.onAddTab?.(),
+  );
+  tabsBar.append(tabsList, addTabBtn);
+
   const statusEl = htmlEl(doc, "p", "pk-whiteboard__status");
   setAttrs(statusEl, { role: "status", "aria-live": "polite" });
-  bar.append(title, toolsBox, colorsBox, delBtn, zoomBox, actionsBox);
-  dialog.append(bar, stage, statusEl);
+  bar.append(title, toolsBox, colorsBox, inkWidthBox, historyBox, delBtn, zoomBox, findBox, actionsBox);
+  dialog.append(bar, tabsBar, stage, statusEl);
   const resizeEdges: WhiteboardResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
   for (const edge of resizeEdges) {
     const grip = htmlEl(doc, "div", `pk-whiteboard__win-resize pk-whiteboard__win-resize--${edge}`);
@@ -362,6 +579,10 @@ export function createWhiteboardDom(
   return {
     scrim,
     dialog,
+    stageEl: stage,
+    tabsBar,
+    tabsList,
+    addTabBtn,
     svg,
     bg,
     world,
@@ -371,7 +592,25 @@ export function createWhiteboardDom(
     editor,
     bar,
     colorsBox,
+    inkWidthBox,
+    inkWidthButtons,
+    undoBtn,
+    redoBtn,
     delBtn,
+    keywordInput,
+    keywordCount,
+    keywordClearBtn,
+    importMdBtn,
+    importMdInput,
+    archiveBtn,
+    archivePanel,
+    archiveCloseBtn,
+    archiveTitleInput,
+    archiveSaveBtn,
+    archiveExportJsonBtn,
+    archiveImportJsonBtn,
+    archiveImportInput,
+    archiveList,
     exportBtn,
     windowSizeBtn,
     closeBtn,
@@ -383,12 +622,183 @@ export function createWhiteboardDom(
   };
 }
 
+const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+function renderRichNoteContent(
+  doc: Document,
+  g: SVGGElement,
+  it: Extract<WhiteboardItem, { kind: "note" }>,
+  p: WhiteboardPalette,
+  keyword: string,
+  matchSink?: MdMatchPoint[],
+): void {
+  const layout = layoutWhiteboardMarkdown(it.text, {
+    x: it.x,
+    y: it.y,
+    w: it.w,
+    h: it.h,
+    measure: styledMeasurer(doc),
+    keyword,
+  });
+  if (matchSink && layout.matches.length > 0) {
+    matchSink.push(...layout.matches);
+  }
+  const font = { "font-family": WHITEBOARD_FONT };
+  for (const line of layout.lines) {
+    if (line.kind === "code-bg") {
+      g.append(
+        svgEl(doc, "rect", {
+          x: r1(line.x),
+          y: r1(line.y),
+          width: r1(line.w),
+          height: r1(line.h),
+          rx: 5,
+          fill: p.codeBlockBg,
+          "pointer-events": "none",
+        }),
+      );
+      continue;
+    }
+    if (line.kind === "hr") {
+      g.append(
+        svgEl(doc, "line", {
+          x1: r1(line.x),
+          y1: r1(line.y),
+          x2: r1(line.x + line.w),
+          y2: r1(line.y),
+          stroke: p.hr,
+          "stroke-width": 1,
+          "pointer-events": "none",
+        }),
+      );
+      continue;
+    }
+    if (line.kind === "quote-bar") {
+      g.append(
+        svgEl(doc, "rect", {
+          x: r1(line.x),
+          y: r1(line.y),
+          width: r1(line.w),
+          height: r1(line.h),
+          rx: 1.5,
+          fill: p.pinkie,
+          opacity: 0.7,
+          "pointer-events": "none",
+        }),
+      );
+      continue;
+    }
+    const fontSize = line.fontSize ?? 13.5;
+    if (line.prefix) {
+      g.append(
+        svgEl(
+          doc,
+          "text",
+          {
+            x: r1(it.x + 14),
+            y: r1(line.y),
+            fill: p.pinkie,
+            "font-size": fontSize,
+            "font-weight": 700,
+            "pointer-events": "none",
+            ...font,
+          },
+          line.prefix,
+        ),
+      );
+    }
+    const segs = line.segments ?? [];
+    for (const seg of segs) {
+      const hasHighlight =
+        seg.match || seg.style === "bold" || seg.style === "code" || seg.style === "mark";
+      if (hasHighlight) {
+        const bg = seg.match
+          ? p.matchBg
+          : seg.style === "mark"
+            ? p.markBg
+            : seg.style === "code"
+              ? p.codeBg
+              : p.boldBg;
+        g.append(
+          svgEl(doc, "rect", {
+            class: seg.match
+              ? "pk-wb-md-match"
+              : seg.style === "bold"
+                ? "pk-wb-md-bold"
+                : seg.style === "code"
+                  ? "pk-wb-md-code"
+                  : "pk-wb-md-mark",
+            x: r1(seg.x - 1.5),
+            y: r1(line.y - fontSize + 1.5),
+            width: r1(Math.max(4, seg.w + 3)),
+            height: r1(fontSize + 3.5),
+            rx: 3.5,
+            fill: bg,
+            "pointer-events": "none",
+          }),
+        );
+      }
+      const fill = seg.match
+        ? p.matchText
+        : seg.style === "mark"
+          ? p.markText
+          : seg.style === "code"
+            ? p.codeText
+            : seg.style === "bold"
+              ? p.boldText
+              : seg.style === "link"
+                ? p.pick
+                : line.muted
+                  ? p.muted
+                  : p.text;
+      const weight = line.fontWeight === 700 || seg.style === "bold" || seg.match ? 700 : 400;
+      const textNode = svgEl(
+        doc,
+        "text",
+        {
+          x: r1(seg.x),
+          y: r1(line.y),
+          fill,
+          "font-size": fontSize,
+          "font-weight": weight,
+          "font-style": line.italic || seg.style === "italic" ? "italic" : undefined,
+          "text-decoration": seg.style === "link" ? "underline" : undefined,
+          "font-family": line.mono || seg.style === "code" ? MONO_FONT : WHITEBOARD_FONT,
+          "pointer-events": "none",
+        },
+        seg.text,
+      );
+      g.append(textNode);
+    }
+  }
+  if (layout.truncated) {
+    g.append(
+      svgEl(
+        doc,
+        "text",
+        {
+          x: r1(it.x + it.w - 14),
+          y: r1(it.y + it.h - 8),
+          "text-anchor": "end",
+          fill: p.muted,
+          "font-size": 12,
+          "pointer-events": "none",
+          ...font,
+        },
+        "… 拖右下角可展开",
+      ),
+    );
+  }
+}
+
 function itemNode(
   doc: Document,
   it: WhiteboardItem,
   p: WhiteboardPalette,
   items: Map<string, WhiteboardItem>,
   selected: string,
+  keyword = "",
+  matchSink?: MdMatchPoint[],
 ): SVGGElement | null {
   const mine = it.by === "pinkie";
   const picked = selected === it.id;
@@ -405,6 +815,10 @@ function itemNode(
   const font = { "font-family": WHITEBOARD_FONT };
   if (it.kind === "note") {
     const fill = p.note[it.color] ?? p.note.sun;
+    const isRich = looksLikeMarkdown(it.text) || keyword.trim().length > 0;
+    if (isRich) {
+      g.setAttribute("data-markdown", "true");
+    }
     g.append(
       svgEl(doc, "rect", {
         x: it.x,
@@ -417,18 +831,22 @@ function itemNode(
         "stroke-width": 1,
       }),
     );
-    const t = svgEl(doc, "text", {
-      x: it.x + 10,
-      y: it.y + 24,
-      fill: p.text,
-      "font-size": 14,
-      ...font,
-    });
-    const maxLines = Math.max(1, Math.floor((it.h - 16) / 20));
-    wrapWhiteboardText(it.text, it.w - 20, maxLines, measurer(doc)).forEach((line, i) => {
-      t.append(svgEl(doc, "tspan", { x: it.x + 10, dy: i ? 20 : 0 }, line || " "));
-    });
-    g.append(t);
+    if (isRich) {
+      renderRichNoteContent(doc, g, it, p, keyword, matchSink);
+    } else {
+      const t = svgEl(doc, "text", {
+        x: it.x + 10,
+        y: it.y + 24,
+        fill: p.text,
+        "font-size": 14,
+        ...font,
+      });
+      const maxLines = Math.max(1, Math.floor((it.h - 16) / 20));
+      wrapWhiteboardText(it.text, it.w - 20, maxLines, measurer(doc)).forEach((line, i) => {
+        t.append(svgEl(doc, "tspan", { x: it.x + 10, dy: i ? 20 : 0 }, line || " "));
+      });
+      g.append(t);
+    }
   } else if (it.kind === "box") {
     const r = { x: it.x, y: it.y, width: it.w, height: it.h, rx: 12, fill: "none" };
     g.append(
@@ -589,7 +1007,7 @@ function outline(
     }),
   ];
   if (handle && (it.kind === "note" || it.kind === "box")) {
-    const k = 12 / z;
+    const k = 14 / z;
     nodes.push(
       svgEl(doc, "rect", {
         class: "pk-whiteboard__handle",
@@ -598,8 +1016,10 @@ function outline(
         y: b.y + b.h - k / 2,
         width: k,
         height: k,
-        rx: 2,
-        fill: p.pick,
+        rx: 3 / z,
+        fill: p.bg,
+        stroke: p.pick,
+        "stroke-width": 2 / z,
         "pointer-events": "all",
       }),
     );
@@ -619,10 +1039,10 @@ function draftNodes(
   if (draft.kind === "ink") {
     return [
       svgEl(doc, "path", {
-        d: whiteboardInkPath(draft.points),
+        d: whiteboardInkPath(draft.points, draft.straight),
         fill: "none",
         stroke: draft.color || p.ink,
-        "stroke-width": 2,
+        "stroke-width": draft.width ?? 2,
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
       }),
@@ -666,6 +1086,38 @@ function draftNodes(
   ];
 }
 
+export function renderWhiteboardViewTransform(
+  refs: WhiteboardDomRefs,
+  view: WhiteboardView,
+): void {
+  const { x, y, z } = view;
+  const pattern = refs.svg.querySelector("pattern");
+  const dot = pattern?.querySelector("circle");
+  if (pattern && dot) {
+    setAttrs(pattern, { x: r1(x), y: r1(y), width: r1(24 * z), height: r1(24 * z) });
+    setAttrs(dot, { r: Math.max(0.6, 1.1 * z) });
+  }
+  refs.world.setAttribute("transform", `translate(${r1(x)} ${r1(y)}) scale(${z})`);
+  refs.zoomLabel.textContent = `${Math.round(z * 100)}%`;
+}
+
+export function renderWhiteboardDraftOnly(
+  doc: Document,
+  refs: WhiteboardDomRefs,
+  draft: WhiteboardDraft | null,
+  items: Map<string, WhiteboardItem>,
+): void {
+  const p = getWhiteboardPalette(doc);
+  refs.draftLayer.replaceChildren(...draftNodes(doc, draft, p, items));
+}
+
+export function resolveWhiteboardInkPreviewColor(
+  doc: Document,
+  color: string | undefined,
+): string {
+  return resolveInkStrokeColor(color, getWhiteboardPalette(doc), false);
+}
+
 export function renderWhiteboardScene(
   doc: Document,
   refs: WhiteboardDomRefs,
@@ -675,10 +1127,12 @@ export function renderWhiteboardScene(
     view: WhiteboardView;
     draft: WhiteboardDraft | null;
     linkFrom: string;
+    keyword?: string;
   },
-): void {
+): MdMatchPoint[] {
   const p = getWhiteboardPalette(doc);
   const { x, y, z } = state.view;
+  const keyword = state.keyword ?? "";
   refs.bg.setAttribute("fill", p.bg);
   const pattern = refs.svg.querySelector("pattern");
   const dot = pattern?.querySelector("circle");
@@ -688,8 +1142,9 @@ export function renderWhiteboardScene(
   }
   refs.world.setAttribute("transform", `translate(${r1(x)} ${r1(y)}) scale(${z})`);
   const live = [...state.items.values()].filter((it) => !it.deleted);
+  const matches: MdMatchPoint[] = [];
   const nodes = sortWhiteboardItemsForRender(live)
-    .map((it) => itemNode(doc, it, p, state.items, state.selected))
+    .map((it) => itemNode(doc, it, p, state.items, state.selected, keyword, matches))
     .filter((n): n is SVGGElement => n !== null);
   refs.itemsLayer.replaceChildren(...nodes);
   const linkFrom = state.linkFrom;
@@ -706,6 +1161,7 @@ export function renderWhiteboardScene(
     b.style.setProperty("--sw", WHITEBOARD_PALETTE.day.note[id]);
     b.style.setProperty("--sw-night", WHITEBOARD_PALETTE.night.note[id]);
   }
+  return matches;
 }
 
 export async function exportWhiteboardPng(
@@ -713,6 +1169,7 @@ export async function exportWhiteboardPng(
   win: Window,
   items: Map<string, WhiteboardItem>,
   now: () => Date = () => new Date(),
+  keyword = "",
 ): Promise<Blob | null> {
   const live = [...items.values()].filter((it) => !it.deleted);
   const b = whiteboardBounds(live);
@@ -740,7 +1197,7 @@ export async function exportWhiteboardPng(
   });
   const g = svgEl(doc, "g", { transform: `translate(${r1(pad - b.x)} ${r1(pad - b.y)})` });
   for (const it of sortWhiteboardItemsForRender(live)) {
-    const node = itemNode(doc, it, p, items, "");
+    const node = itemNode(doc, it, p, items, "", keyword);
     if (node) {
       g.append(node);
     }

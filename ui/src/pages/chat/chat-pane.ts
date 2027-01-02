@@ -275,6 +275,7 @@ class ChatPane extends LitElement {
   private processCardController: ProcessCardController | null = null;
   /** K6-12d: rAF handle while a process card's typewriter animation is live. */
   private processCardTypingFrame = 0;
+  private processCardTypingTimer: ReturnType<typeof setTimeout> | null = null;
   private processCardRenderVersion = 0;
   private publicProgressController: PublicProgressController | null = null;
   private planController: PlanController | null = null;
@@ -1425,14 +1426,25 @@ class ChatPane extends LitElement {
 
   // K6-12d: a process card's typewriter effect (`visibleText`) advances with
   // elapsed time, not just with gateway events, so repainting only from
-  // `processCardController.subscribe` leaves it frozen between events. While
-  // `hasActiveTyping()` is true, keep requesting frames and repainting; the
-  // loop stops itself once every episode has finished typing, so it never
-  // runs during an idle pane.
+  // `processCardController.subscribe` leaves it frozen between events. Pace via
+  // a 70ms timer -> single rAF (~14 fps) instead of 60-120 fps so full-pane
+  // updates never saturate WebKit CPU on macOS/Windows; stops once idle.
   private ensureProcessCardTypingLoop(): void {
-    if (this.processCardTypingFrame || !this.processCardController) {
+    if (this.processCardTypingFrame || this.processCardTypingTimer || !this.processCardController) {
       return;
     }
+    const scheduleNext = (): void => {
+      if (this.processCardTypingTimer || this.processCardTypingFrame) {
+        return;
+      }
+      this.processCardTypingTimer = setTimeout(() => {
+        this.processCardTypingTimer = null;
+        if (!this.processCardController || !this.isConnected) {
+          return;
+        }
+        this.processCardTypingFrame = window.requestAnimationFrame(step);
+      }, 70);
+    };
     const step = (): void => {
       this.processCardTypingFrame = 0;
       const controller = this.processCardController;
@@ -1442,15 +1454,19 @@ class ChatPane extends LitElement {
       this.processCardRenderVersion++;
       this.requestUpdate();
       if (controller.hasActiveTyping()) {
-        this.processCardTypingFrame = window.requestAnimationFrame(step);
+        scheduleNext();
       }
     };
     if (this.processCardController.hasActiveTyping()) {
-      this.processCardTypingFrame = window.requestAnimationFrame(step);
+      scheduleNext();
     }
   }
 
   private cancelProcessCardTypingLoop(): void {
+    if (this.processCardTypingTimer) {
+      clearTimeout(this.processCardTypingTimer);
+      this.processCardTypingTimer = null;
+    }
     if (this.processCardTypingFrame) {
       window.cancelAnimationFrame(this.processCardTypingFrame);
       this.processCardTypingFrame = 0;
@@ -1789,22 +1805,31 @@ class ChatPane extends LitElement {
       this.sideBySideController,
       state.sessionKey,
     );
-    const sideBySideOptions = sideBySideModelOptionsFromCatalog(state.chatModelCatalog);
-    const sideBySideUnavailable = sideBySideUnavailableModelValues(state.chatModelCatalog);
-    const sideBySideModelNames = new Map(
-      sideBySideOptions.map((option) => [option.value, option.label]),
-    );
+    let sideBySidePickRow:
+      | {
+          pick: NonNullable<typeof sideBySideSnapshot>["pick"];
+          options: ReturnType<typeof sideBySideModelOptionsFromCatalog>;
+          modelNames: Map<string, string>;
+          unavailableValues: ReturnType<typeof sideBySideUnavailableModelValues>;
+        }
+      | null = null;
+    if (sideBySideSnapshot?.armed) {
+      const sideBySideOptions = sideBySideModelOptionsFromCatalog(state.chatModelCatalog);
+      const sideBySideUnavailable = sideBySideUnavailableModelValues(state.chatModelCatalog);
+      const sideBySideModelNames = new Map(
+        sideBySideOptions.map((option) => [option.value, option.label]),
+      );
+      sideBySidePickRow = {
+        pick: sideBySideSnapshot.pick,
+        options: sideBySideOptions,
+        modelNames: sideBySideModelNames,
+        unavailableValues: sideBySideUnavailable,
+      };
+    }
     const sideBySideControls: TemplateResult | typeof nothing = sideBySideSnapshot
       ? renderSideBySideComposerControls({
           toggleState: sideBySideSnapshot.toggleState,
-          pickRow: sideBySideSnapshot.armed
-            ? {
-                pick: sideBySideSnapshot.pick,
-                options: sideBySideOptions,
-                modelNames: sideBySideModelNames,
-                unavailableValues: sideBySideUnavailable,
-              }
-            : null,
+          pickRow: sideBySidePickRow,
           onToggle: () => {
             this.sideBySideController?.arm(state.sessionKey);
           },

@@ -57,15 +57,18 @@ export function foldChatModelOptions<T extends FamilyFoldableOption>(
   catalog: readonly ModelCatalogEntry[],
 ): Array<FoldedModelOption<T>> {
   const models = toModelLikes(catalog);
+  const modelByKey = new Map<string, (typeof models)[number]>();
+  for (const candidate of models) {
+    const k = `${candidate.provider}\0${candidate.id}`;
+    if (!modelByKey.has(k)) {
+      modelByKey.set(k, candidate);
+    }
+  }
   const folded: Array<FoldedModelOption<T>> = [];
   const seen = new Set<string>();
   for (const option of options) {
     const entry = option.value ? findCatalogEntryByRef(catalog, option.value) : undefined;
-    const model = entry
-      ? models.find(
-          (candidate) => candidate.provider === entry.provider && candidate.id === entry.id,
-        )
-      : undefined;
+    const model = entry ? modelByKey.get(`${entry.provider}\0${entry.id}`) : undefined;
     const family = model ? modelFamily(model, models) : null;
     if (!family) {
       folded.push({ ...option, family: null, sources: [option.value] });

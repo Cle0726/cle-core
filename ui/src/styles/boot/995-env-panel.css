@@ -45,10 +45,11 @@ html:has(.pk-metre-board:not([hidden])) :is(.pk-env-toggle, .pk-env) {
   display: none;
 }
 /* 别的东西临时占着右上角时让开，不然压住它们的键：引擎台的改动抽屉（「关上」）、窄窗口拉出来的
- * 侧栏、查找条、工作台提示条。只是看不见、点不到，状态不变。 */
+ * 侧栏、查找条、顶部可关闭提示条、工作台提示条。只是看不见、点不到，状态不变。 */
 html:has(.pk-eng-drawer:not([hidden])) :is(.pk-env-toggle, .pk-env),
 html:has(.shell--nav-drawer-open) :is(.pk-env-toggle, .pk-env),
 html:has(.pk-metre-find:not([hidden])) .pk-env-toggle,
+html:has(openclaw-chat-pane .callout--dismissible:not([data-pinkie-dup])) .pk-env-toggle,
 html[data-pinkie-wb="on"]:has(.pk-wb-notice:not([hidden])) .pk-env-toggle {
   visibility: hidden;
 }

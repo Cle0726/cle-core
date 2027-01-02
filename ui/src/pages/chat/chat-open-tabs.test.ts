@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { installMaterialPreview } from "../config/material-preview-boot.ts";
 import { createArtifactHostContext } from "./artifact-dialogs.ts";
 import { createArtifactPreviewHelpers } from "./artifact-viewer.ts";
 import { ChatTabSet, createChatTabs } from "./chat-open-tabs.ts";
@@ -461,6 +462,141 @@ it("keeps the viewer action row connected for library listeners, which can hand 
     window.removeEventListener("pinkie:art-viewer", listen);
     tabs.dispose();
     view.dispose();
+  }
+});
+
+it("jumps relative non-artifact markdown file links and external-engine links straight into chat tabs without opening the popup menu", async () => {
+  document.body.innerHTML =
+    '<div class="shell--chat"><div class="dashboard-header"></div><main class="content"><openclaw-router-outlet><div class="chat-main"><div class="chat-thread"><div class="chat-bubble"><button type="button" class="markdown-file-link" data-file-path="备赛记录/柳州设备调研与参赛费用.md"><code>备赛记录/柳州设备调研与参赛费用.md</code></button><button type="button" class="markdown-file-link" data-file-path="T1-T5证据总览/manifest.json"><code>T1-T5证据总览/manifest.json</code></button></div></div><section class="pk-eng-stage"><div class="pk-eng-reply"><button type="button" class="markdown-file-link" data-file-path="README.md"><code>README.md</code></button></div></section><div class="agent-chat__composer-combobox"><div id="laolao-project-scope">当前项目 · /Volumes/w w/技能大赛</div><textarea>保留草稿</textarea></div></div></openclaw-router-outlet></main></div>';
+  const pane = Object.assign(document.querySelector(".chat-main")!, {
+    state: { sessionKey: "chat" },
+  });
+  const mdPath = "/Volumes/w w/技能大赛/备赛记录/柳州设备调研与参赛费用.md";
+  const jsonPath = "/Volumes/w w/技能大赛/T1-T5证据总览/manifest.json";
+  const readmePath = "/Volumes/w w/技能大赛/README.md";
+  const nativeCalls: Array<{ action: string; path: string }> = [];
+  const postMessage = vi.fn((payload: { action: string; path: string; requestId: string }) => {
+    nativeCalls.push({ action: payload.action, path: payload.path });
+    const reply = scope["__laolaoMaterialPreviewResult"] as ((res: unknown) => void) | undefined;
+    queueMicrotask(() => {
+      if (payload.action === "check") {
+        reply?.({
+          requestId: payload.requestId,
+          ok: [mdPath, jsonPath, readmePath].includes(payload.path),
+        });
+      } else if (payload.action === "workspace") {
+        reply?.({
+          requestId: payload.requestId,
+          ok: true,
+          url: `clekk-material://workspace/tok/${encodeURIComponent(payload.path.split("/").pop() || "file")}.html`,
+          kind: "text",
+        });
+      } else {
+        reply?.({ requestId: payload.requestId, ok: true });
+      }
+    });
+  });
+  vi.stubGlobal("webkit", { messageHandlers: { laolaoMaterialPreview: { postMessage } } });
+  const material = installMaterialPreview({ win: scope, doc: document });
+  const ctx = createArtifactHostContext({ win: scope, doc: document });
+  const view = vi.fn(async () => {});
+  const tabs = createChatTabs(
+    ctx,
+    view,
+    () => ({ key: "chat", items: [] }),
+    () => pane,
+  );
+  try {
+    tabs.sync();
+    // 1. Click relative Markdown link in normal chat thread -> opens chat tab directly, NO popup menu!
+    const mdBtn = document.querySelector<HTMLButtonElement>(
+      'button.markdown-file-link[data-file-path="备赛记录/柳州设备调研与参赛费用.md"]',
+    )!;
+    mdBtn.click();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".pinkie-tab-track .pinkie-tab.is-current .pinkie-tab-label")
+          ?.textContent,
+      ).toContain("柳州设备调研与参赛费用.md"),
+    );
+    expect(document.querySelector('[role="menu"].laolao-material-menu')).toBeNull();
+    expect(document.documentElement.hasAttribute("data-work-active")).toBe(true);
+    expect(document.querySelector(".pinkie-work-addr__text")?.textContent).toBe(mdPath);
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector<HTMLIFrameElement>(".pinkie-tab-panel iframe.pinkie-art-frame")?.src,
+      ).toMatch(/^clekk-material:\/\/workspace\/tok\//),
+    );
+    // Local file paths must never be persisted to sessionStorage.
+    expect(sessionStorage.getItem("pinkie.openWorks.v1:chat")).toBeNull();
+
+    // 2. Switch back to chat tab -> draft stays intact.
+    document
+      .querySelector<HTMLButtonElement>(".pinkie-tabs > .pinkie-tab .pinkie-tab-label")!
+      .click();
+    expect(document.documentElement.hasAttribute("data-work-active")).toBe(false);
+    expect(document.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("保留草稿");
+
+    // 3. Click relative file link inside external-engine stage (.pk-eng-stage) -> also jumps to chat tab!
+    const engBtn = document.querySelector<HTMLButtonElement>(
+      '.pk-eng-stage button.markdown-file-link[data-file-path="README.md"]',
+    )!;
+    engBtn.click();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".pinkie-tab-track .pinkie-tab.is-current .pinkie-tab-label")
+          ?.textContent,
+      ).toContain("README.md"),
+    );
+    expect(document.querySelectorAll(".pinkie-tab-track .pinkie-tab")).toHaveLength(2);
+
+    // 4. Material action menu "预览" event (pinkie:open-file-tab) also routes straight to chat tab bar!
+    const openEvt = new CustomEvent("pinkie:open-file-tab", {
+      detail: { path: jsonPath },
+      cancelable: true,
+    });
+    expect(document.dispatchEvent(openEvt)).toBe(false);
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".pinkie-tab-track .pinkie-tab.is-current .pinkie-tab-label")
+          ?.textContent,
+      ).toContain("manifest.json"),
+    );
+    expect(document.querySelectorAll(".pinkie-tab-track .pinkie-tab")).toHaveLength(3);
+    expect(nativeCalls.some((c) => c.action === "workspace" && c.path === jsonPath)).toBe(true);
+  } finally {
+    tabs.dispose();
+    material?.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("matches relative markdown links to existing indexed artifacts by path resolution", async () => {
+  document.body.innerHTML =
+    '<div class="shell--chat"><div class="dashboard-header"></div><main class="content"><openclaw-router-outlet><div class="chat-main"><div class="chat-thread"><button type="button" class="markdown-file-link" data-file-path="备赛记录/柳州设备调研与参赛费用.md"><code>备赛记录/柳州设备调研与参赛费用.md</code></button></div><div class="agent-chat__composer-combobox"><div id="laolao-project-scope">当前项目 · /Volumes/w w/技能大赛</div><textarea></textarea></div></div></openclaw-router-outlet></main></div>';
+  const pane = Object.assign(document.querySelector(".chat-main")!, {
+    state: { sessionKey: "chat" },
+  });
+  const artifact = {
+    id: "art-liuzhou",
+    path: "/Volumes/w w/技能大赛/备赛记录/柳州设备调研与参赛费用.md",
+    title: "柳州设备调研与参赛费用.md",
+  };
+  const ctx = createArtifactHostContext({ win: scope, doc: document });
+  const view = vi.fn(async () => {});
+  const tabs = createChatTabs(
+    ctx,
+    view,
+    () => ({ key: "chat", items: [artifact] }),
+    () => pane,
+  );
+  try {
+    tabs.sync();
+    document.querySelector<HTMLButtonElement>("button.markdown-file-link")!.click();
+    expect(view).toHaveBeenCalledOnce();
+    expect(view.mock.calls[0]?.[0]).toBe("art-liuzhou");
+  } finally {
+    tabs.dispose();
   }
 });
 

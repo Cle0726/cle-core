@@ -290,6 +290,25 @@ describe("installBiqiNotices", () => {
     expect(document.querySelector(".callout")?.hasAttribute("data-pinkie-dup")).toBe(false);
   });
 
+  it("hides raw Exec failed tool-execution banners and translates ⚠️ tool-failure bubbles", () => {
+    const raw =
+      '⚠️ 🛠️ Exec failed: `search "前站|后站" in 三维实训台/dualRoute.js (in /Volumes/w w w/技能大赛)`';
+    document.body.innerHTML = `
+      <openclaw-chat-pane>
+        <div class="callout danger callout--dismissible"><div class="callout__content">${raw}</div></div>
+        <div class="chat-thread-inner">
+          <div class="chat-group assistant">
+            <div class="chat-bubble" data-message-text="${raw.replaceAll('"', "&quot;")}"><div class="chat-text">${raw}</div></div>
+          </div>
+        </div>
+      </openclaw-chat-pane>`;
+    const { target } = makeTarget();
+    boot = installBiqiNotices(target);
+    expect(document.querySelector(".callout")?.hasAttribute("data-pinkie-dup")).toBe(true);
+    const bubbleText = document.querySelector(".chat-text") as HTMLElement;
+    expect(saidText(bubbleText)).toBe("碧琪刚才用工具时碰了点小状况，换个法子试试就好。");
+  });
+
   it("uses the plain Metre wording in Metre mode", () => {
     document.documentElement.setAttribute("data-laolao-mode", "metre");
     const box = callout(RESTART);

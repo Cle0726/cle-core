@@ -111,19 +111,60 @@ function outerAssistantGroup(node: Element | null | undefined): Element | null {
   return null;
 }
 
+function outerTimelineGroups(host: ParentNode): Element[] {
+  return [...host.querySelectorAll(".chat-group.assistant, .chat-group.user")].filter(
+    (group) =>
+      !group.classList.contains("chat-group--timeline-step") && !group.closest(".pinkie-process"),
+  );
+}
+
 function latestOuterAssistantGroup(host: ParentNode): Element | undefined {
-  const groups = host.querySelectorAll(".chat-group.assistant, .chat-group.user");
-  for (let i = groups.length - 1; i >= 0; i--) {
-    const group = groups[i];
-    if (
-      !group.classList.contains("chat-group--timeline-step") &&
-      !group.closest(".pinkie-process")
-    ) {
-      // No output yet for the newest prompt: never borrow the previous reply.
-      return group.classList.contains("user") ? undefined : group;
+  const group = outerTimelineGroups(host).at(-1);
+  // No output yet for the newest prompt: never borrow the previous reply.
+  return group && !group.classList.contains("user") ? group : undefined;
+}
+
+/**
+ * Moves a plan anchor forward across the rest of the same piece of work:
+ * later process cards of the same turn, and the turns that carry on a run the
+ * user interrupted with a follow-up (`data-superseded="1"`, "已接上"). It stops
+ * at the first user message that follows a turn which finished on its own.
+ */
+function advancePlanAnchor(host: ParentNode, anchor: Element): Element {
+  const groups = outerTimelineGroups(host);
+  const start = groups.indexOf(anchor);
+  if (start < 0) {
+    return anchor;
+  }
+  let best = anchor;
+  let prevSuperseded = anchor.getAttribute("data-superseded") === "1";
+  let sawProcessAfterFollowUp = anchor.classList.contains("chat-group--process");
+  let crossed = false;
+  for (const group of groups.slice(start + 1)) {
+    if (group.classList.contains("user")) {
+      if (!prevSuperseded) {
+        break;
+      }
+      crossed = true;
+      prevSuperseded = false;
+      sawProcessAfterFollowUp = false;
+      continue;
+    }
+    const process = group.classList.contains("chat-group--process");
+    const superseded = group.getAttribute("data-superseded") === "1";
+    if (process) {
+      best = group;
+      sawProcessAfterFollowUp = true;
+      prevSuperseded = superseded;
+    } else if (crossed && !sawProcessAfterFollowUp) {
+      best = group;
+      prevSuperseded = superseded;
+    } else if (superseded) {
+      best = group;
+      prevSuperseded = true;
     }
   }
-  return undefined;
+  return best;
 }
 
 function findPlanAnchor(host: ParentNode, plan: PlanData): Element | undefined {
@@ -421,7 +462,8 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
         removeCard();
         return;
       }
-      const matched = outerAssistantGroup(findPlanAnchor(host, plan));
+      const anchor = outerAssistantGroup(findPlanAnchor(host, plan));
+      const matched = anchor ? advancePlanAnchor(host, anchor) : undefined;
       const browsing =
         host instanceof Element && Boolean(host.querySelector("[data-pinkie-history-latest]"));
       // The same list written again counts as new: it belongs to the turn that wrote it.
@@ -430,7 +472,7 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       // the card must not carry it down to a newer reply.
       const target =
         matched ??
-        (sig === nextSig ? homeGroup(host) : undefined) ??
+        (!browsing && sig === nextSig ? homeGroup(host) : undefined) ??
         (!browsing && now - Number(plan.updatedAt) < RECENT_PLAN_MS
           ? latestOuterAssistantGroup(host)
           : undefined);
@@ -450,7 +492,11 @@ export function createPlanCardDom(doc: Document = document): PlanCardDom {
       // An unchanged card stays with its own turn: once the user has spoken
       // again, the newest reply is about something else.
       const stays = Boolean(card?.isConnected) && sig === nextSig;
-      const movedOn = Boolean(stays && userSpokeBetween(host, card!, target));
+      // A turn the user's follow-up picked up (已接上) is not finished business:
+      // its card follows the run into the continuation instead of being left behind.
+      const carriedOn =
+        stays && outerAssistantGroup(card)?.getAttribute("data-superseded") === "1";
+      const movedOn = Boolean(stays && !carriedOn && userSpokeBetween(host, card!, target));
       const live = liveness(host, stays ? card! : target, nextSig, busy);
       if (stays && shownLive === live && (movedOn || isPlacedIn(messages, card!))) {
         remember(card!);

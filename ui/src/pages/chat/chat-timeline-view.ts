@@ -169,11 +169,12 @@ export function pinkieSelectMessageWindow(
   // existing incremental window (expand on scroll-up / underfill) only on
   // the live, navigable page. Keep all history, search and explicit browsing.
   const limit = history.historyRenderLimit;
+  const platform = globalThis.document?.documentElement?.dataset.pinkiePlatform;
   const pageRows =
     pane?.state &&
     !view.browsing &&
     !history.searchOpen &&
-    globalThis.document?.documentElement?.dataset.pinkiePlatform === "windows" &&
+    (platform === "windows" || platform === "macos") &&
     typeof limit === "number" &&
     Number.isSafeInteger(limit) &&
     limit > 0

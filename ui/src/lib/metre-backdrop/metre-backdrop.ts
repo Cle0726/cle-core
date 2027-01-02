@@ -263,8 +263,19 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
     const cellCss = cellDev / dpr;
     const fullH = win.innerHeight - rect.top;
     // 场景高：首页约 28%，对话页约 16%；上面再留一段只有「大厅的暗」的过渡。首页不高过输入框的下沿，最矮 144px
-    const col = doc.querySelector(".agent-chat__input")?.getBoundingClientRect();
-    const under = doc.querySelector(".agent-chat__composer-controls")?.getBoundingClientRect();
+    const isEngine = root.getAttribute("data-pk-engine") === "on";
+    const col = (
+      isEngine
+        ? (doc.querySelector(".pk-eng-stage .pk-eng-input") ??
+          doc.querySelector(".agent-chat__input"))
+        : doc.querySelector(".agent-chat__input")
+    )?.getBoundingClientRect();
+    const under = (
+      isEngine
+        ? (doc.querySelector(".pk-eng-stage .pk-eng-controls") ??
+          doc.querySelector(".agent-chat__composer-controls"))
+        : doc.querySelector(".agent-chat__composer-controls")
+    )?.getBoundingClientRect();
     const room =
       home && col && col.height
         ? Math.max(144, win.innerHeight - Math.max(col.bottom, under?.bottom || 0) - 16)
@@ -610,6 +621,7 @@ export function createMetreBackdrop(deps: MetreBackdropDeps): MetreBackdrop {
       attributeFilter: [
         "data-laolao-mode",
         "data-laolao-startup-home",
+        "data-pk-engine",
         "data-theme",
         "data-pinkie-night",
         "data-pinkie-reduce-motion",

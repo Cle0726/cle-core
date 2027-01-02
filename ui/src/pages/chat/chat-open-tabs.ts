@@ -1,10 +1,24 @@
 import { render } from "lit";
 import { icons } from "../../components/icons.ts";
+import {
+  hasActiveMaterialBridge,
+  requestActiveMaterialAction,
+  showActiveMaterialToast,
+} from "../config/material-preview-panel.ts";
+import {
+  extensionOf,
+  normalizePath as normalizeLocalPath,
+  previewKind,
+  resolveRelativeFileCandidates,
+  targetFromPath,
+  type MaterialTarget,
+} from "../config/material-preview-paths.ts";
 import type { ArtifactHostContext } from "./artifact-dialogs.ts";
+import { artifactCanOpen, artifactOutputPreview } from "./artifact-output-preview.ts";
 import { COMPOSER, prefillComposer } from "./artifact-pick.ts";
 import type { OpenViewerOptions } from "./artifact-viewer.ts";
 import { openTabMenu } from "./chat-tab-menu.ts";
-import { workBarIcons } from "./chat-work-bar.ts";
+import { createWorkBar, workBarIcons } from "./chat-work-bar.ts";
 import { hideChatWebsite, openChatWebsite } from "./link-viewer-boot.ts";
 
 type Work = {
@@ -13,6 +27,7 @@ type Work = {
   path: string;
   v?: number | string;
   url?: string;
+  file?: string;
   scroll?: number;
   latest?: number;
   exists?: boolean;
@@ -112,6 +127,7 @@ export function createChatTabs(
   let displayed: Work | undefined;
   let fullscreen = false;
   let overlayOpen = false;
+  let fileProbeSeq = 0;
 
   // Topbar right-end fullscreen pill (shown only when an artifact tab is active).
   const fullscreenBtn = doc.createElement("button");
@@ -242,7 +258,7 @@ export function createChatTabs(
     try {
       // Never persist local paths or private browsing URLs. Re-resolve IDs at the gateway.
       const works = state.works
-        .filter((work) => !work.url)
+        .filter((work) => !work.url && !work.file)
         .map((work) => ({ id: work.id, title: work.title }));
       if (!works.length) {
         ctx.win.sessionStorage.removeItem(memoryKey(key));
@@ -251,7 +267,10 @@ export function createChatTabs(
           memoryKey(key),
           JSON.stringify({
             works,
-            active: state.active.startsWith("url:") ? "" : state.active,
+            active:
+              state.active.startsWith("url:") || state.active.startsWith("file:")
+                ? ""
+                : state.active,
           }),
         );
       }
@@ -492,6 +511,11 @@ export function createChatTabs(
     syncChatFab();
     workActions.hidden = false;
 
+    if (work.file) {
+      renderLocalFileTab(host, work);
+      return;
+    }
+
     await viewer(work.id, {
       v: work.v,
       panel: {
@@ -625,8 +649,448 @@ export function createChatTabs(
     await show();
   }
 
+  function renderLocalFileTab(host: HTMLElement, work: Work) {
+    const filePath = work.file || work.path;
+    const target: MaterialTarget = {
+      path: filePath,
+      name: work.title || filePath.split(/[\\/]/).pop() || "文件",
+      kind: previewKind(filePath),
+    };
+    const inline = doc.createElement("div");
+    inline.className = "pinkie-art-inline";
+    const box = doc.createElement("section");
+    box.className = "pinkie-art-view";
+    box.setAttribute("role", "region");
+    box.setAttribute("aria-label", `${target.name} 预览`);
+
+    const canOpen = artifactCanOpen(ctx.win, target.path);
+    const more = doc.createElement("div");
+    more.className = "pinkie-work-more";
+    more.popover = "auto";
+    more.setAttribute("role", "menu");
+    const actions = doc.createElement("div");
+    actions.className = "pinkie-art-view__actions";
+    const makeMenuBtn = (label: string, run: () => void, extraClass = "") => {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = extraClass ? `pinkie-art-btn ${extraClass}` : "pinkie-art-btn";
+      btn.textContent = label;
+      btn.addEventListener("click", (event) => {
+        event.preventDefault();
+        more.hidePopover?.();
+        run();
+      });
+      return btn;
+    };
+    const saveBtn = makeMenuBtn("保存到下载", () => {
+      void requestActiveMaterialAction(ctx.win, target, "save")
+        .then((result) => {
+          showActiveMaterialToast(ctx.win, {
+            message: `已保存到下载：「${target.name}」`,
+            path: typeof result.path === "string" ? result.path : target.path,
+            actionLabel: ctx.revealLabel(),
+          });
+        })
+        .catch((error: unknown) => {
+          ctx.toast(error instanceof Error ? error.message : "保存文件失败。");
+        });
+    });
+    const revealBtn = makeMenuBtn(ctx.revealLabel(), () => {
+      void Promise.resolve(ctx.revealFile(target.path)).catch(() => {
+        void requestActiveMaterialAction(ctx.win, target, "reveal").catch(() => {});
+      });
+    });
+    const closeTabBtn = makeMenuBtn("关闭标签页", () => close(work.id), "pinkie-art-btn--quiet");
+    actions.append(saveBtn, revealBtn, closeTabBtn);
+    more.append(actions);
+
+    let closed = false;
+    let loadSeq = 0;
+    let loadLife: AbortController | undefined;
+
+    const workBar = createWorkBar({
+      path: target.path,
+      canOpen,
+      onBack: () => {},
+      onForward: () => {},
+      onReload: () => void loadContent(),
+      onOpen: () => {
+        if (canOpen) {
+          void Promise.resolve(ctx.openFile(target.path)).catch(() => {
+            void requestActiveMaterialAction(ctx.win, target, "open-default").catch(() => {});
+          });
+        }
+      },
+      onToggleMenu: (anchor) => {
+        const rect = anchor.getBoundingClientRect();
+        more.style.right = `${Math.max(6, ctx.win.innerWidth - rect.right)}px`;
+        more.style.top = `${rect.bottom + 6}px`;
+        more.togglePopover?.();
+      },
+    });
+    workBar.bar.append(more);
+
+    const body = doc.createElement("div");
+    body.className = "pinkie-art-view__body";
+    const status = doc.createElement("p");
+    status.className = "pinkie-art-status";
+    status.setAttribute("role", "status");
+    box.append(workBar.bar, body, status);
+    inline.append(box);
+    host.prepend(inline);
+
+    disposeViewer = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      loadSeq += 1;
+      loadLife?.abort();
+      inline.remove();
+    };
+
+    const renderFallback = (message: string) => {
+      if (closed) {
+        return;
+      }
+      const ext = extensionOf(target.path).toUpperCase();
+      const boxEl = doc.createElement("div");
+      boxEl.className = "pinkie-art-fallback";
+      boxEl.append(ctx.icon(target.kind === "image" ? "image" : "doc"));
+      const strong = doc.createElement("strong");
+      strong.textContent = target.name;
+      const small = doc.createElement("small");
+      small.textContent = ext || "文件";
+      const p = doc.createElement("p");
+      p.textContent = message;
+      boxEl.append(strong, small, p);
+      const revealFallback = makeMenuBtn(ctx.revealLabel(), () => {
+        void Promise.resolve(ctx.revealFile(target.path)).catch(() => {
+          void requestActiveMaterialAction(ctx.win, target, "reveal").catch(() => {});
+        });
+      });
+      boxEl.append(revealFallback);
+      if (canOpen) {
+        boxEl.append(
+          makeMenuBtn("用默认应用打开", () => {
+            void Promise.resolve(ctx.openFile(target.path)).catch(() => {
+              void requestActiveMaterialAction(ctx.win, target, "open-default").catch(() => {});
+            });
+          }),
+        );
+      }
+      body.replaceChildren(boxEl);
+    };
+
+    const hasMacWorkspaceBridge = () => {
+      const webkit = ctx.win["webkit"] as
+        | { messageHandlers?: { laolaoMaterialPreview?: { postMessage?: unknown } } }
+        | undefined;
+      return typeof webkit?.messageHandlers?.laolaoMaterialPreview?.postMessage === "function";
+    };
+
+    const loadContent = async () => {
+      loadSeq += 1;
+      const seq = loadSeq;
+      loadLife?.abort();
+      loadLife = new AbortController();
+      const signal = loadLife.signal;
+      const isCurrent = () => !closed && seq === loadSeq && host.isConnected && panel === host;
+
+      const loading = doc.createElement("p");
+      loading.className = "pinkie-art-loading";
+      loading.textContent = "正在打开…";
+      body.replaceChildren(loading);
+      body.setAttribute("aria-busy", "true");
+
+      try {
+        if (target.kind === "external") {
+          renderFallback("这类文件在碧琪里还看不了预览。");
+          return;
+        }
+        let result: { url?: string; src?: unknown; ok?: boolean } | null = null;
+        if (hasMacWorkspaceBridge()) {
+          try {
+            const ws = await requestActiveMaterialAction(ctx.win, target, "workspace");
+            if (!isCurrent()) {
+              return;
+            }
+            if (typeof ws.url === "string" && /^clekk-material:\/\/workspace\//i.test(ws.url)) {
+              const frame = doc.createElement("iframe");
+              frame.className = "pinkie-art-frame";
+              frame.title = `${target.name} 预览`;
+              frame.src = ws.url;
+              body.replaceChildren(frame);
+              return;
+            }
+            result = ws;
+          } catch (wsError: unknown) {
+            if (!isCurrent()) {
+              return;
+            }
+            const msg = wsError instanceof Error ? wsError.message : "";
+            if (!/不支持这个文件操作/.test(msg)) {
+              throw wsError;
+            }
+          }
+        }
+        if (!result) {
+          result = await requestActiveMaterialAction(ctx.win, target, "open");
+        }
+        if (!isCurrent()) {
+          return;
+        }
+        const source =
+          (typeof result.url === "string" && result.url) ||
+          (typeof result.src === "string" && result.src) ||
+          "";
+        if (!source) {
+          throw new Error("预览地址为空。");
+        }
+        body.replaceChildren();
+        const documents = artifactOutputPreview(ctx.win) as
+          | {
+              isDocument?: (path: string) => boolean;
+              fromNative?: (
+                hostEl: HTMLElement,
+                item: MaterialTarget,
+                src: string,
+                abortSignal?: AbortSignal,
+              ) => Promise<void>;
+            }
+          | undefined;
+        if (
+          /^data:/i.test(source) &&
+          documents?.isDocument?.(target.path) === true &&
+          typeof documents.fromNative === "function"
+        ) {
+          await documents.fromNative(body, target, source, signal);
+          return;
+        }
+        if (["word", "sheet", "slides"].includes(target.kind)) {
+          renderFallback("此文档暂时无法预览，可以用默认应用打开。");
+          return;
+        }
+        if (target.kind === "image") {
+          const img = doc.createElement("img");
+          img.className = "pinkie-art-view__img";
+          img.alt = target.name;
+          img.src = source;
+          img.addEventListener("error", () => renderFallback("图片损坏或当前环境无法解码。"), {
+            once: true,
+            signal,
+          });
+          body.append(img);
+          void import("./artifact-inspect.ts")
+            .then(({ zoomImage }) => {
+              if (isCurrent() && img.isConnected) {
+                zoomImage(body, img);
+              }
+            })
+            .catch(() => {});
+          return;
+        }
+        if (target.kind === "video" || target.kind === "audio") {
+          const wrap = doc.createElement("div");
+          wrap.className = "pinkie-doc-preview";
+          const media = doc.createElement(target.kind === "video" ? "video" : "audio");
+          media.src = source;
+          media.controls = true;
+          media.preload = "metadata";
+          media.setAttribute("aria-label", target.name);
+          if (target.kind === "video") {
+            media.setAttribute("playsinline", "");
+          }
+          wrap.append(media);
+          body.append(wrap);
+          return;
+        }
+        if (target.kind === "pdf" || target.kind === "html" || target.kind === "text") {
+          const frame = doc.createElement("iframe");
+          frame.className = "pinkie-art-frame";
+          frame.title = `${target.name} 预览`;
+          if (target.kind === "html") {
+            frame.setAttribute("sandbox", "allow-scripts");
+            frame.referrerPolicy = "no-referrer";
+          } else if (target.kind === "text") {
+            frame.setAttribute("sandbox", "");
+          }
+          frame.src = source;
+          body.append(frame);
+          return;
+        }
+        renderFallback("这类文件在碧琪里还看不了预览。");
+      } catch (error: unknown) {
+        if (isCurrent()) {
+          renderFallback(
+            error instanceof Error && error.message ? error.message : "预览没有打开。",
+          );
+        }
+      } finally {
+        if (isCurrent()) {
+          body.removeAttribute("aria-busy");
+        }
+      }
+    };
+
+    void loadContent();
+  }
+
+  function activeWorkspaceRoots(): string[] {
+    const roots: string[] = [];
+    const addRoot = (candidate: unknown) => {
+      const normalized = normalizeLocalPath(candidate);
+      if (normalized && !roots.includes(normalized)) {
+        roots.push(normalized);
+      }
+    };
+    const scopeEl = doc.getElementById("laolao-project-scope");
+    if (scopeEl) {
+      const rawScope = (scopeEl.getAttribute("title") || scopeEl.textContent || "").trim();
+      const marker = "当前项目 · ";
+      if (rawScope.startsWith(marker)) {
+        addRoot(rawScope.slice(marker.length).trim());
+      }
+    }
+    const sidebar = ctx.win["__laolaoSidebar"] as
+      | {
+          state?: {
+            projects?: Record<string, unknown>;
+            projectFolders?: Record<string, unknown>;
+          };
+        }
+      | undefined;
+    const projects = sidebar?.state?.projects;
+    const projectFolders = sidebar?.state?.projectFolders;
+    if (projects && projectFolders) {
+      let session = key;
+      if (!session) {
+        try {
+          session = new URLSearchParams(ctx.win.location?.search ?? "").get("session") ?? "";
+        } catch {
+          session = "";
+        }
+      }
+      if (session) {
+        const matched = Object.keys(projects).find((name) => {
+          const keys = projects[name];
+          return Array.isArray(keys) && keys.includes(session);
+        });
+        if (matched) {
+          addRoot(projectFolders[matched]);
+        }
+      }
+    }
+    const railPath = doc
+      .querySelector(
+        '.chat-workspace-rail:not([data-laolao-fallback-rail="1"]) .chat-workspace-rail__path',
+      )
+      ?.textContent?.trim();
+    if (railPath) {
+      addRoot(railPath);
+    }
+    return roots;
+  }
+
+  function candidatesFromLinkPath(rawPath: string): MaterialTarget[] {
+    let cleaned = rawPath.trim();
+    if (!cleaned) {
+      return [];
+    }
+    if (/^file:/i.test(cleaned)) {
+      try {
+        const pathname = decodeURIComponent(new URL(cleaned).pathname);
+        cleaned = pathname.replace(/^\/([a-z]:[\\/])/i, "$1");
+      } catch {
+        try {
+          cleaned = decodeURIComponent(cleaned);
+        } catch {
+          return [];
+        }
+      }
+    }
+    const direct = targetFromPath(cleaned);
+    if (direct) {
+      return [direct];
+    }
+    return resolveRelativeFileCandidates(cleaned, activeWorkspaceRoots());
+  }
+
+  function findMatchingArtifact(
+    items: Work[],
+    rawPath: string,
+    candidates: MaterialTarget[],
+  ): Work | undefined {
+    const normalizedCandidates = new Set(candidates.map((c) => normalizePath(c.path)));
+    let directNormalized = normalizePath(rawPath);
+    if (/^file:/i.test(rawPath)) {
+      try {
+        directNormalized = normalizePath(decodeURIComponent(rawPath));
+      } catch {
+        directNormalized = "";
+      }
+    }
+    if (directNormalized) {
+      normalizedCandidates.add(directNormalized);
+    }
+    const exact = items.find((entry) => normalizedCandidates.has(normalizePath(entry.path)));
+    if (exact) {
+      return exact;
+    }
+    const cleanRel = rawPath
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^(?:\.\/)+/, "");
+    if (
+      cleanRel &&
+      !cleanRel.includes("://") &&
+      !cleanRel.startsWith("/") &&
+      !/^[a-z]:\//i.test(cleanRel)
+    ) {
+      const suffix = "/" + cleanRel;
+      return items.find((entry) => {
+        const norm = normalizePath(entry.path);
+        return norm === cleanRel || norm.endsWith(suffix);
+      });
+    }
+    return undefined;
+  }
+
+  async function openLocalFile(pathOrTarget: string | MaterialTarget) {
+    if (!sync()) {
+      return;
+    }
+    const target = typeof pathOrTarget === "string" ? targetFromPath(pathOrTarget) : pathOrTarget;
+    if (!target) {
+      return;
+    }
+    const data = cards();
+    if (data.key === key) {
+      const matched = data.items.find(
+        (entry) => normalizePath(entry.path) === normalizePath(target.path),
+      );
+      if (matched) {
+        await open(matched.id);
+        return;
+      }
+    }
+    const id = "file:" + normalizePath(target.path);
+    if (state.active === id && panel) {
+      closeQuickChat();
+      return;
+    }
+    state.add({
+      id,
+      title: target.name,
+      path: target.path,
+      file: target.path,
+    });
+    await show();
+  }
+
   // Window capture precedes the desktop material action menu on document.
-  // Intercept only exact indexed paths in this conversation.
+  // Jump clicked chat file links straight into the chat tab strip (matching
+  // indexed artifacts first, then verified local workspace files).
   const click = (event: MouseEvent) => {
     if (
       event.defaultPrevented ||
@@ -639,7 +1103,14 @@ export function createChatTabs(
       return;
     }
     const target = event.target;
-    if (!(target instanceof Element) || !thread?.contains(target)) {
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const chatMain = thread?.parentElement ?? null;
+    const inChatSurface =
+      Boolean(thread?.contains(target)) ||
+      Boolean(chatMain?.querySelector(".pk-eng-stage")?.contains(target));
+    if (!inChatSurface) {
       return;
     }
     const link = target.closest<HTMLElement>(
@@ -659,25 +1130,50 @@ export function createChatTabs(
       link.dataset.pkAttachmentPath ||
       link.dataset.laolaoMaterialPath ||
       link.getAttribute("href");
-    const data = cards();
-    if (!path || data.key !== key) {
+    if (!path) {
       return;
     }
-    let normalized = normalizePath(path);
-    if (/^file:/i.test(path)) {
-      try {
-        normalized = normalizePath(decodeURIComponent(path));
-      } catch {
+    const candidates = candidatesFromLinkPath(path);
+    const data = cards();
+    if (data.key === key) {
+      const item = findMatchingArtifact(data.items, path, candidates);
+      if (item) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void open(item.id);
         return;
       }
     }
-    const item = data.items.find((entry) => normalizePath(entry.path) === normalized);
-    if (!item) {
+    if (candidates.length === 0 || !hasActiveMaterialBridge(ctx.win)) {
       return;
     }
     event.preventDefault();
     event.stopImmediatePropagation();
-    void open(item.id);
+    const probeId = ++fileProbeSeq;
+    const originSession = key;
+    void (async () => {
+      let lastError = "";
+      for (const candidate of candidates) {
+        if (probeId !== fileProbeSeq || key !== originSession) {
+          return;
+        }
+        try {
+          await requestActiveMaterialAction(ctx.win, candidate, "check");
+          if (probeId === fileProbeSeq && key === originSession) {
+            await openLocalFile(candidate);
+          }
+          return;
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : "";
+          if (!lastError || (/不存在|已移动|已删除|没有找到|原位置/.test(lastError) && msg)) {
+            lastError = msg;
+          }
+        }
+      }
+      if (probeId === fileProbeSeq && key === originSession) {
+        ctx.toast(lastError || "这个文件不存在或无法打开。");
+      }
+    })();
   };
 
   const resize = () => {
@@ -756,7 +1252,22 @@ export function createChatTabs(
     void show(true);
   };
 
+  const openFileTabEvent = (event: Event) => {
+    const detail = (event as CustomEvent<{ path?: unknown }>).detail;
+    const raw = typeof detail?.path === "string" ? detail.path : "";
+    if (!raw || !sync()) {
+      return;
+    }
+    const target = targetFromPath(raw);
+    if (!target) {
+      return;
+    }
+    event.preventDefault();
+    void openLocalFile(target);
+  };
+
   doc.addEventListener("pinkie:workspace-url", website);
+  doc.addEventListener("pinkie:open-file-tab", openFileTabEvent);
   ctx.win.addEventListener("pinkie:forget-work-tabs", forget);
   ctx.win.addEventListener("keydown", keyboard);
   ctx.win.addEventListener("click", click, true);
@@ -799,7 +1310,9 @@ export function createChatTabs(
       paint();
     },
     dispose() {
+      fileProbeSeq += 1;
       doc.removeEventListener("pinkie:workspace-url", website);
+      doc.removeEventListener("pinkie:open-file-tab", openFileTabEvent);
       ctx.win.removeEventListener("pinkie:forget-work-tabs", forget);
       ctx.win.removeEventListener("keydown", keyboard);
       ctx.win.removeEventListener("click", click, true);

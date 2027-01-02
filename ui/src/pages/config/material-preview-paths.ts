@@ -160,9 +160,66 @@ export function pathFromText(value: unknown): string | null {
     return exact;
   }
   const candidate = text.match(
-    /(?:~[\\/]|\/(?:Users|home)\/[^\s/]+\/|[A-Za-z]:[\\/])[^\r\n<>"'`]+/i,
+    /(?:~[\\/]|\/(?:Users|home)\/[^\s/]+\/|\/Volumes\/[^/\r\n<>"'`]+\/|[A-Za-z]:[\\/])[^\r\n<>"'`]+/i,
   )?.[0];
   return normalizePath(candidate);
+}
+
+/** Resolve a relative path (such as `三维实训台/report.js` or
+ *  `技能大赛/备赛记录/T6汇报讲稿_优化版v2.md`) against one or more bound project
+ *  or workspace roots, including stripping a duplicated leading root folder name. */
+export function resolveRelativeFileCandidates(
+  rawPath: unknown,
+  roots: readonly string[],
+): MaterialTarget[] {
+  let clean = String(rawPath ?? "")
+    .trim()
+    .replace(/^[`'"“‘]+|[`'"”’]+$/g, "")
+    .replace(/[.,;:!?，。；：！？）》】]+$/g, "");
+  if (!clean || /[\r\n\t\0]/.test(clean) || clean.includes("://")) {
+    return [];
+  }
+  const absolute = targetFromPath(clean);
+  if (absolute) {
+    return [absolute];
+  }
+  clean = clean.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+  if (!clean) {
+    return [];
+  }
+  const segments = clean.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const targets: MaterialTarget[] = [];
+  const push = (candidatePath: string): void => {
+    if (seen.has(candidatePath)) {
+      return;
+    }
+    const target = targetFromPath(candidatePath);
+    if (!target) {
+      return;
+    }
+    seen.add(candidatePath);
+    targets.push(target);
+  };
+  for (const rawRoot of roots) {
+    const normalizedRoot = normalizePath(rawRoot);
+    if (!normalizedRoot) {
+      continue;
+    }
+    const sep = normalizedRoot.includes("\\") && !normalizedRoot.includes("/") ? "\\" : "/";
+    const rootTrimmed = normalizedRoot.replace(/[\\/]+$/, "");
+    const join = (rel: string): string =>
+      `${rootTrimmed}${sep}${sep === "\\" ? rel.replaceAll("/", "\\") : rel}`;
+    push(join(clean));
+    const rootBase = rootTrimmed.split(/[\\/]/).pop() ?? "";
+    if (rootBase && clean.startsWith(`${rootBase}/`) && clean.length > rootBase.length + 1) {
+      push(join(clean.slice(rootBase.length + 1)));
+    }
+  }
+  return targets;
 }
 
 /** Clamp a remembered panel size to the usable window bounds. */

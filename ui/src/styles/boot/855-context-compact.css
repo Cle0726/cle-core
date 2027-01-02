@@ -419,6 +419,16 @@ html[data-pinkie-night]:not(#_n) .lcv-note {
 .compaction-indicator--complete:not(.laolao-compaction-notice) {
   display: none !important;
 }
+.agent-chat__composer-status-stack:not(
+  :has(
+    .fallback-indicator,
+    .agent-chat__goal,
+    .compaction-indicator--fallback,
+    .compaction-indicator--fallback-cleared
+  )
+) {
+  display: none;
+}
 .pinkie-chat-compaction:empty {
   display: none;
 }
@@ -489,7 +499,7 @@ html[data-pinkie-night]:not(#_n) .lcv-note {
   white-space: nowrap;
 }
 .laolao-compaction-notice__elapsed:not(:empty)::before {
-  content: "\\00b7";
+  content: "\00b7";
   margin-right: 8px;
   opacity: 0.6;
 }

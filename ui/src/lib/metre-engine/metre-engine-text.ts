@@ -9,6 +9,14 @@
 import { toolPurpose } from "../cle-signature/tool-intent.ts";
 import { esc } from "./metre-engine-store.ts";
 
+export type StageItemAttachment = {
+  id?: string;
+  type?: string;
+  name: string;
+  mimeType?: string;
+  sizeBytes?: number;
+};
+
 /** One timeline item of `pinkie.engines.session`'s summary. */
 export type StageItem = {
   id: string;
@@ -16,6 +24,7 @@ export type StageItem = {
   status?: string;
   failed?: boolean;
   text?: string;
+  attachments?: StageItemAttachment[];
   streaming?: boolean;
   startedAt?: string;
   completedAt?: string;
@@ -58,6 +67,17 @@ export type StageChange = {
   counted?: boolean;
 };
 
+export type StageContext = {
+  usedTokens: number;
+  maxTokens?: number | null;
+  percent?: number | null;
+  autoCompactThreshold?: number | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cachedInputTokens?: number;
+};
+
 export type StageSummary = {
   status?: string;
   items: StageItem[];
@@ -65,8 +85,41 @@ export type StageSummary = {
   pending?: unknown[];
   runStartedAt?: string;
   runCompletedAt?: string;
-  thread?: { title?: string; engine?: string; engineName?: string; plan?: boolean };
+  context?: StageContext | null;
+  thread?: {
+    title?: string;
+    engine?: string;
+    engineName?: string;
+    plan?: boolean;
+    modelOptions?: Record<string, string | boolean>;
+  };
 };
+
+export function formatTokens(n: number): string {
+  if (!Number.isFinite(n) || n < 0) {
+    return "0";
+  }
+  if (n >= 1_000_000) {
+    return `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
+  }
+  if (n >= 1000) {
+    return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(Math.round(n));
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+  }
+  return `${Math.round(bytes)} B`;
+}
 
 export const STATUS_WORD: Record<string, string> = {
   idle: "",
@@ -139,9 +192,24 @@ export function inline(text: unknown): string {
         /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
       )
-      // Links to local files in an engine's reply (Antigravity likes
-      // [hello.md](file:///F:/…)): show the name only, no link that cannot open.
-      .replace(/\[([^\]\n]+)\]\((?:file:\/\/\/?|\/)[^)\s]*\)/g, "<code>$1</code>")
+      // Links to local files in an engine's reply (e.g. [hello.md](file:///Volumes/...)):
+      // turn into clickable file buttons carrying the decoded local path (no raw file:// URL).
+      .replace(/\[([^\]\n]+)\]\(((?:file:\/\/\/?|\/)[^)\s]*)\)/g, (_all, label, rawHref) => {
+        let localPath = String(rawHref).replace(/#.*$/, "");
+        if (/^file:/i.test(localPath)) {
+          localPath = localPath.replace(/^file:\/\//i, "");
+        }
+        try {
+          localPath = decodeURIComponent(localPath);
+        } catch {
+          // Keep original when malformed percent-encoding appears.
+        }
+        localPath = localPath.replace(/^\/([A-Za-z]:[\\/])/, "$1");
+        if (!localPath) {
+          return `<code>${label}</code>`;
+        }
+        return `<button type="button" class="markdown-file-link" data-file-path="${esc(localPath)}"><code>${label}</code></button>`;
+      })
   );
 }
 
