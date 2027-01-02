@@ -244,7 +244,7 @@ struct DirectChatTests {
     @Test @MainActor func onlyCompletedComputerTasksAreReportedAsDone() {
         let chat = PinkieDirectChat()
         let cases: [(ComputerResult, String, String)] = [
-            (.stopped, "请求停止", "aborted"), (.offline, "电脑断开", "error"),
+            (.stopped, "已停止", "aborted"), (.offline, "电脑断开", "error"),
             (.failed, "电脑未完成", "error"), (.done, "电脑完成", "final"),
         ]
         for (result, label, ending) in cases {

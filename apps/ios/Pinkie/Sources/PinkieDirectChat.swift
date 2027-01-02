@@ -34,7 +34,7 @@ enum DirectComputer {
 enum ComputerResult: String {
     case done = "电脑完成"
     case replied = "电脑回复"
-    case stopped = "请求停止"
+    case stopped = "已停止"
     case offline = "电脑断开"
     case failed = "电脑未完成"
 

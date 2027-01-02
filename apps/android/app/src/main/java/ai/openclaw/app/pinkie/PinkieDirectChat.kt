@@ -92,7 +92,7 @@ enum class ComputerResult(
 ) {
   DONE("电脑完成", "final"),
   REPLIED("电脑回复", "final"),
-  STOPPED("请求停止", "aborted"),
+  STOPPED("已停止", "aborted"),
   OFFLINE("电脑断开", "error"),
   FAILED("电脑未完成", "error"),
   ;
