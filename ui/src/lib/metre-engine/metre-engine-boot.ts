@@ -226,9 +226,9 @@ export function installMetreEngine(
   }
 
   const reloadNativeHistory = (key: string) => {
-    const pane = doc.querySelector("openclaw-chat-pane") as
-      | (Element & { state?: { sessionKey?: unknown } })
-      | null;
+    const pane = ([...doc.querySelectorAll(".chat-main > *")].find((el) =>
+      el.tagName.endsWith("-CHAT-PANE"),
+    ) ?? null) as (Element & { state?: { sessionKey?: unknown } }) | null;
     const actions = asObject(target["__pinkieMessageActions"]);
     const paneKey = String(pane?.state?.sessionKey || key);
     if (pane && paneKey && typeof actions?.reloadHistory === "function") {

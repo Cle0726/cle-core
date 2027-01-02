@@ -98,7 +98,7 @@ final class PinkieModel {
             return try await self.chatStream(turns, onDelta: onDelta)
         }
         self.directChat.setComputerBridge(
-            isOnline: { [weak self] in self?.connection == .on && self?.chat != nil },
+            availability: { [weak self] in self?.directComputer ?? .offline },
             onDispatch: { [weak self] task in self?.dispatchComputerTask(task) ?? false }
         )
         self.cards.todos = self.todos
@@ -131,9 +131,17 @@ final class PinkieModel {
         }
     }
 
+    private var directComputer: DirectComputer {
+        guard self.connection == .on, let chat = self.chat else { return .offline }
+        if self.activeComputerTask != nil || chat.pendingRunCount > 0 || chat.isSending { return .busy }
+        // send() consumes the computer composer's existing draft, including attachments.
+        if chat.hasDraftToSend { return .draft }
+        return .ready
+    }
+
     @discardableResult
     func dispatchComputerTask(_ task: ComputerTaskRequest) -> Bool {
-        guard self.connection == .on, let chat = self.chat else { return false }
+        guard self.directComputer == .ready, let chat = self.chat else { return false }
         let baseline = chat.messages.last { $0.role.lowercased() == "assistant" }?.id
         self.activeComputerTask = DispatchedComputerTask(
             id: UUID(),
@@ -153,8 +161,9 @@ final class PinkieModel {
             self.activeComputerTask = nil
             self.directChat.appendComputerResult(
                 title: task.title,
-                text: "已停止电脑上的任务。",
-                runKey: "\(task.id.uuidString):stopped"
+                text: "已向电脑请求停止任务。",
+                runKey: "\(task.id.uuidString):stopped",
+                result: .stopped
             )
         }
     }
@@ -191,7 +200,8 @@ final class PinkieModel {
                 self.directChat.appendComputerResult(
                     title: task.title,
                     text: "电脑执行未完成：\(error)",
-                    runKey: "\(task.id.uuidString):error"
+                    runKey: "\(task.id.uuidString):error",
+                    result: .failed
                 )
             }
         }
@@ -571,7 +581,8 @@ final class PinkieModel {
             self.directChat.appendComputerResult(
                 title: task.title,
                 text: "电脑连接断开了，任务暂未拿到结果，等电脑重新连上后再试。",
-                runKey: "\(task.id.uuidString):offline"
+                runKey: "\(task.id.uuidString):offline",
+                result: .offline
             )
         }
         self.cards.clear()

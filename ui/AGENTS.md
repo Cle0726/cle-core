@@ -14,6 +14,10 @@ This directory owns Control UI-specific guidance that should not live in the rep
 - Prioritization report: `pnpm ui:i18n:report [--surface <name>] [--locale <locale>] [--top <n>]` shows current hardcoded-copy focus areas and locale fallback metadata. It is not a drift gate; use `pnpm ui:i18n:check` for that.
 - If locale outputs drift, regenerate them. Do not manually translate or hand-maintain generated locale files by default.
 
+## Performance
+
+- Read「不许变卡」in the root `AGENTS.md` before changing anything here, and run its self-check before pushing.
+
 ## Scope
 
 - Keep UI-specific rules here.

@@ -248,7 +248,13 @@ export function modeLabel(key: unknown): string {
 }
 
 export function titleOf(row: RowTitleFields = {}): string {
-  return String(row.label || row.displayName || row.derivedTitle || "新会话");
+  for (const candidate of [row.label, row.displayName, row.derivedTitle]) {
+    const value = String(candidate || "").trim();
+    if (value && !/^agent:[a-z0-9_-]+:/i.test(value)) {
+      return value;
+    }
+  }
+  return "新会话";
 }
 
 export function isSubagent(row: RowKeyFields | null | undefined): boolean {

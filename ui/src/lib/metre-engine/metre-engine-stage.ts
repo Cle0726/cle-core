@@ -130,7 +130,6 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     dragDepth: 0,
     bannerSig: "",
     dockTopSig: "",
-    dockLeftSig: "",
     dockRightSig: "",
   };
   let fileSeq = 0;
@@ -315,15 +314,17 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
           <div class="pk-eng-files" hidden></div>
           <textarea rows="1" placeholder="要做什么？可拖入或粘贴文件" aria-label="对引擎说"></textarea>
           <div class="pk-eng-input__actions">
-            <input type="file" class="pk-eng-file-input" multiple hidden>
-            <button type="button" class="pk-eng-attach" aria-label="添加文件" data-pinkie-tooltip="添加或拖入图片与文件">＋</button>
             <button type="button" class="pk-eng-mode" aria-pressed="false" data-pinkie-tooltip="引擎正在做的时候：排队＝等这一步做完再说；插话＝马上递给它，不打断">排队</button>
             <button type="button" class="pk-eng-stop" hidden aria-label="停下">${pixel(STOP_MARK, "pk-eng-stop__ic")}</button>
             <button type="button" class="pk-eng-send" aria-label="发送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9"/></svg></button>
           </div>
         </div><div class="pk-eng-send-error" role="alert" hidden></div>
         <div class="pk-eng-controls">
-          <span class="pk-eng-controls__left"></span>
+          <span class="pk-eng-controls__start">
+            <input type="file" class="pk-eng-file-input" multiple hidden>
+            <button type="button" class="pk-eng-attach" aria-label="添加文件" data-pinkie-tooltip="添加或拖入图片与文件">＋</button>
+            <span class="pk-eng-controls__left"></span>
+          </span>
           <span class="pk-eng-controls__right"></span>
         </div>
       </div><div class="pk-eng-drop" hidden><span>松开添加到当前引擎对话</span></div>${DRAWER_HTML}`;
@@ -432,7 +433,6 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     state.nodes.clear();
     state.bannerSig = "";
     state.dockTopSig = "";
-    state.dockLeftSig = "";
     state.dockRightSig = "";
     paintFiles();
     return stage;
@@ -448,7 +448,6 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     state.nodes.clear();
     state.bannerSig = "";
     state.dockTopSig = "";
-    state.dockLeftSig = "";
     state.dockRightSig = "";
     if (ownsRoot) {
       ownsRoot = false;
@@ -908,100 +907,89 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
     const effortOptLabel = reasoning
       ? (reasoning.options.find((o) => o.id === effortVal)?.label ?? "")
       : "";
-    const leftSig = JSON.stringify([
-      p.engine ?? "",
-      store.nameOf(p.engine),
-      p.model ?? "",
-      p.model ? store.modelLabel(p.model) : "",
-      reasoning?.key ?? "",
-      effortVal,
-      effortOptLabel,
-      p.level || "full-access",
-      p.plan === true,
-      Boolean(p.threadId),
-      state.worktree,
-    ]);
-    if (leftSig !== state.dockLeftSig) {
-      state.dockLeftSig = leftSig;
-      // Keep the chooser's actual anchor connected across polls. The menu and
-      // its asynchronous catalog/model submenus are fenced to this node and
-      // session; replacing it would close the chooser or reject a valid click.
-      const existingEngineBtn = left.querySelector<HTMLButtonElement>(
-        ":scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan):not(.pk-eng-chip--effort)",
+    // Keep the chooser's actual anchor connected across polls. The menu and
+    // its asynchronous catalog/model submenus are fenced to this node and
+    // session; replacing it would close the chooser or reject a valid click.
+    const existingEngineBtn = left.querySelector<HTMLButtonElement>(
+      ":scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan):not(.pk-eng-chip--effort)",
+    );
+    const engineBtn = existingEngineBtn ?? h("button", "pk-eng-chip");
+    engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
+    if (!existingEngineBtn) {
+      engineBtn.addEventListener("click", () =>
+        menu.isOpen() ? menu.close() : void menu.open(engineBtn),
       );
-      const engineBtn = existingEngineBtn ?? h("button", "pk-eng-chip");
-      engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(store.nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? store.modelLabel(p.model) : "选模型")}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
-      if (!existingEngineBtn) {
-        engineBtn.addEventListener("click", () =>
-          menu.isOpen() ? menu.close() : void menu.open(engineBtn),
-        );
-      }
-      const effortBtn = reasoning
-        ? (() => {
-            const btn = h(
-              "button",
-              "pk-eng-chip pk-eng-chip--effort",
-              `<span class="pk-eng-chip__name">思考 · ${esc(reasoningLabel(effortVal, effortOptLabel || undefined))}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`,
-            );
-            btn.dataset.pinkieTooltip = "思考等级：调节模型推理深度";
-            btn.addEventListener("click", () =>
-              menu.isOpen() ? menu.close() : menu.openReasoning(btn),
-            );
-            return btn;
-          })()
-        : null;
-      const levelBtn = h(
-        "button",
-        "pk-eng-chip pk-eng-chip--level",
-        `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || "full-access"])}</span>`,
-      );
-      levelBtn.dataset.pinkieTooltip = "放手程度：引擎动手之前要不要先问你";
-      levelBtn.addEventListener("click", () =>
-        menu.isOpen() ? menu.close() : menu.openLevels(levelBtn),
-      );
-      const planBtn = h(
-        "button",
-        "pk-eng-chip pk-eng-chip--plan",
-        '<span class="pk-eng-chip__name">先出方案</span>',
-      );
-      planBtn.setAttribute("aria-pressed", String(p.plan === true));
-      planBtn.dataset.pinkieTooltip = "打开后它先写方案给你看，你点「照这个方案做」才动手";
-      planBtn.addEventListener("click", () => void store.choose({ plan: pref().plan !== true }));
-      // PLAN 3.5 「每个会话独立工作树」: before a conversation is open it can be
-      // started in a fresh git worktree, leaving the current folder alone.
-      const treeBtn = p.threadId
-        ? null
-        : h(
+    }
+    const effortBtn = reasoning
+      ? (() => {
+          const btn = h(
             "button",
-            "pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree",
-            '<span class="pk-eng-chip__name">新工作树</span>',
+            "pk-eng-chip pk-eng-chip--effort",
+            `<span class="pk-eng-chip__name">思考 · ${esc(reasoningLabel(effortVal, effortOptLabel || undefined))}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`,
           );
-      if (treeBtn) {
-        treeBtn.addEventListener("click", () => {
-          state.worktree = !state.worktree;
-          paintDock();
-        });
-        treeBtn.setAttribute("aria-pressed", String(state.worktree));
-        treeBtn.dataset.pinkieTooltip =
-          "打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件";
+          btn.dataset.pinkieTooltip = "思考等级：调节模型推理深度";
+          btn.addEventListener("click", () =>
+            menu.isOpen() ? menu.close() : menu.openReasoning(btn),
+          );
+          return btn;
+        })()
+      : null;
+    const levelBtn = h(
+      "button",
+      "pk-eng-chip pk-eng-chip--level",
+      `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || "full-access"])}</span>`,
+    );
+    levelBtn.dataset.pinkieTooltip = "放手程度：引擎动手之前要不要先问你";
+    levelBtn.addEventListener("click", () =>
+      menu.isOpen() ? menu.close() : menu.openLevels(levelBtn),
+    );
+    const planBtn = h(
+      "button",
+      "pk-eng-chip pk-eng-chip--plan",
+      '<span class="pk-eng-chip__name">先出方案</span>',
+    );
+    planBtn.setAttribute("aria-pressed", String(p.plan === true));
+    planBtn.dataset.pinkieTooltip = "打开后它先写方案给你看，你点「照这个方案做」才动手";
+    planBtn.addEventListener("click", () => void store.choose({ plan: pref().plan !== true }));
+    // PLAN 3.5 「每个会话独立工作树」: before a conversation is open it can be
+    // started in a fresh git worktree, leaving the current folder alone.
+    const treeBtn = p.threadId
+      ? null
+      : h(
+          "button",
+          "pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree",
+          '<span class="pk-eng-chip__name">新工作树</span>',
+        );
+    if (treeBtn) {
+      treeBtn.addEventListener("click", () => {
+        state.worktree = !state.worktree;
+        paintDock();
+      });
+      treeBtn.setAttribute("aria-pressed", String(state.worktree));
+      treeBtn.dataset.pinkieTooltip =
+        "打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件";
+    }
+    // Refresh the remaining controls without disconnecting the engine anchor.
+    // Keep focus on the chip that had it (Esc hands it back to the engine chip).
+    const keepFocus = [...left.children].indexOf(doc.activeElement as Element);
+    for (const child of left.querySelectorAll(":scope > *")) {
+      if (child !== engineBtn) {
+        child.remove();
       }
-      // Refresh the remaining controls without disconnecting the engine anchor.
-      // Keep focus on the chip that had it (Esc hands it back to the engine chip).
-      const keepFocus = [...left.children].indexOf(doc.activeElement as Element);
-      for (const child of left.querySelectorAll(":scope > *")) {
-        if (child !== engineBtn) {
-          child.remove();
-        }
-      }
-      if (engineBtn.parentElement !== left) {
-        left.append(engineBtn);
-      }
-      left.append(...(effortBtn ? [effortBtn] : []), levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
-      if (keepFocus >= 0) {
-        (
-          left.children[Math.min(keepFocus, left.childElementCount - 1)] as HTMLElement | undefined
-        )?.focus?.({ preventScroll: true });
-      }
+    }
+    if (engineBtn.parentElement !== left) {
+      left.append(engineBtn);
+    }
+    left.append(
+      ...(effortBtn ? [effortBtn] : []),
+      levelBtn,
+      planBtn,
+      ...(treeBtn ? [treeBtn] : []),
+    );
+    if (keepFocus >= 0) {
+      (
+        left.children[Math.min(keepFocus, left.childElementCount - 1)] as HTMLElement | undefined
+      )?.focus?.({ preventScroll: true });
     }
     const changes = current?.changes || [];
     const add = changes.reduce((n, c) => n + c.additions, 0);
@@ -1065,7 +1053,12 @@ export function createEngineStage(deps: EngineStageDeps): EngineStage {
         if (ctx) {
           const pct = ctx.percent != null ? Math.max(0, Math.min(100, ctx.percent)) : null;
           const dashOffset = pct != null ? (40.84 * (1 - pct / 100)).toFixed(2) : "28";
-          const tone = pct != null && pct >= 90 ? " pk-eng-chip--ctx-high" : pct != null && pct >= 80 ? " pk-eng-chip--ctx-warn" : "";
+          const tone =
+            pct != null && pct >= 90
+              ? " pk-eng-chip--ctx-high"
+              : pct != null && pct >= 80
+                ? " pk-eng-chip--ctx-warn"
+                : "";
           const label = pct != null ? `${Math.round(pct)}%` : formatTokens(ctx.usedTokens);
           const ctxBtn = h(
             "button",
