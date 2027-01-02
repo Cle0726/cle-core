@@ -27,8 +27,12 @@ struct PhoneEventEditor: UIViewControllerRepresentable {
     @MainActor final class Coordinator: NSObject, EKEventEditViewDelegate {
         let finish: @MainActor (Bool) -> Void
         init(finish: @escaping @MainActor (Bool) -> Void) { self.finish = finish }
-        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
-            self.finish(action == .saved)
+        nonisolated func eventEditViewController(
+            _ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction)
+        {
+            // EventKit's delegate requirement is nonisolated. Only the result crosses to the UI.
+            let saved = action == .saved
+            Task { @MainActor in self.finish(saved) }
         }
     }
 }
