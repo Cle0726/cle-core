@@ -21,6 +21,8 @@ data class SchoolAdapter(
   val url: String = "",
   val note: String = "",
   val by: String = "",
+  /** Optional school-published SSO entry, opened only at the student's request. */
+  val portal: String = "",
 ) {
   /** Pinkie's own scripts ask the system itself; the others read the page that is open. */
   val readsAnywhere: Boolean get() = script.startsWith("PINKIE-")

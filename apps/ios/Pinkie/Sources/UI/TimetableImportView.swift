@@ -352,8 +352,8 @@ struct SchoolSiteView: View {
                 if self.importing.trouble != nil || self.site.unreachable {
                     Button { self.site.retry() } label: { Text("重试").frame(maxWidth: .infinity) }
                         .buttonStyle(MainPill()).disabled(self.site.loading)
-                    if self.site.unreachable, self.school.id == "LZZY", self.site.address == self.adapter.url {
-                        Button("仅浏览官网首页（HTTP）") { self.site.go("http://www.lzpu.edu.cn/") }.buttonStyle(QuietPill())
+                    if self.site.unreachable, self.site.address == self.adapter.url, let portal = self.adapter.portal, portal.hasPrefix("https://") {
+                        Button("教务管理系统（师生）") { self.site.go(portal) }.buttonStyle(QuietPill())
                     }
                 }
                 Toggle(self.adapter.readsByModel ? "自动更新" : "保持登录", isOn: self.$keep)

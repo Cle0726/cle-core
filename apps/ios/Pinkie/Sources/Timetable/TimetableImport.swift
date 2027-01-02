@@ -9,6 +9,8 @@ struct SchoolAdapter: Codable, Hashable, Sendable {
     var url: String
     var note: String
     var by: String
+    /// Optional school-published SSO entry, opened only at the student's request.
+    var portal: String? = nil
     /// Pinkie's own scripts ask the system itself; the others read the page that is open.
     var readsAnywhere: Bool { self.script.hasPrefix("PINKIE-") }
     /// The script for schools Pinkie does not know: the phone's model reads the page.

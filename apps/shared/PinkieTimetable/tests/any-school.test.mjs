@@ -171,6 +171,7 @@ test('browser mode: public homepage → sign-in → SPA dashboard, without form 
   const originals = JSON.parse(fs.readFileSync(path.join(here, '../pinkie.json'), 'utf8'));
   assert.deepEqual(school, originals.find(s => s.id === school.id));
   assert.equal(school.adapters[0].url, 'https://lzpu.edu.cn/');
+  assert.equal(school.adapters[0].portal, 'https://zfjw.lzzy.net/sso/jziotlogin');
   assert.equal(school.adapters[0].script, 'PINKIE-any.js');
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -188,6 +189,50 @@ test('browser mode: public homepage → sign-in → SPA dashboard, without form 
   await page.evaluate(() => window.pinkieFindSchedule());
   await page.waitForTimeout(100);
   assert.deepEqual(events, ['portal', 'qr', 'clear'].map(action => ({action, data: {}})));
+});
+
+test('campus SSO shortcut: a login redirect stays idle until the dashboard, then finds the table in the same tab', async t => {
+  const school = JSON.parse(read('schools.json')).schools.find(s => s.id === 'LZZY');
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [], checks = [];
+  const start = 'https://teach.school.test' + new URL(school.adapters[0].portal).pathname;
+  const login = 'https://auth.school.test/demo';
+  const dashboard = 'https://teach.school.test/student';
+  await page.route('**/*', route => {
+    const url = route.request().url();
+    const html = {
+      [start]: '<script>location.replace("' + login + '")</script>',
+      [login]: '<h1>短信登录</h1><input autocomplete="one-time-code"><a href="' + dashboard + '">模拟登录成功</a>',
+      [dashboard]: '<a href="/kb">我的课表</a>',
+      'https://teach.school.test/kb': TABLE,
+    }[url];
+    return html ? route.fulfill({contentType: 'text/html; charset=utf-8', body: html}) : route.abort();
+  });
+  await page.exposeFunction('hear', raw => {
+    const {action, data, id} = JSON.parse(raw);
+    events.push(action);
+    if (action === 'clear') page.evaluate(script).catch(() => {});
+    if (action === 'read') {
+      checks.push(data.text);
+      page.evaluate(([key, answer]) => window.pinkieTimetableAnswer(key, true, answer), [id, ANSWER]).catch(() => {});
+    }
+  });
+  await page.addInitScript('window.pinkieTimetable = {postMessage: raw => window.hear(raw)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.goto(start);
+  await page.waitForURL(login, {timeout: 5000});
+  await page.waitForFunction(() => window.pinkieSignInRequired, null, {timeout: 5000});
+  assert.equal(page.url(), login);
+  assert.deepEqual(events.filter(action => action !== 'waiting'), ['form']);
+  await page.getByText('模拟登录成功').click();
+  const until = Date.now() + 9000;
+  while (Date.now() < until && !events.includes('check')) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(page.url(), 'https://teach.school.test/kb');
+  assert.ok(events.includes('check'));
+  assert.equal(checks.length, 1);
+  assert.match(checks[0], /高等数学/);
+  assert.doesNotMatch(checks[0], /登录|https?:/);
 });
 
 test('a model chooses only among school menu labels and cannot send the browser to an arbitrary URL', async t => {

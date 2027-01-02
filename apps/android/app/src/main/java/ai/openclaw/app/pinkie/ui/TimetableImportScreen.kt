@@ -453,8 +453,8 @@ private fun SchoolBrowser(
         }
         if (state.trouble != null || page.unreachable) {
           MainPill("重试", enabled = page.progress == 100, modifier = Modifier.fillMaxWidth()) { page.view.reload() }
-          if (page.unreachable && school.id == "LZZY" && page.address == adapter.url) {
-            QuietPill("仅浏览官网首页（HTTP）", modifier = Modifier.fillMaxWidth()) { page.go("http://www.lzpu.edu.cn/") }
+          if (page.unreachable && page.address == adapter.url && adapter.portal.startsWith("https://")) {
+            QuietPill("教务管理系统（师生）", modifier = Modifier.fillMaxWidth()) { page.go(adapter.portal) }
           }
         }
         Column(modifier = Modifier.fillMaxWidth().clip(Radii.cell).background(LocalGlass.current.cell)) {
