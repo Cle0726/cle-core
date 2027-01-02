@@ -139,6 +139,9 @@ class TimetableImport(
   private var knowsSlots = false
   private var who = Asking.Everything
   private var reads = 0
+  private var menus = 0
+  private var proposedStart: String? = null
+  private var proposedSlots = emptyList<TimeSlot>()
   private var reading: Pair<String, Job>? = null
   private var confirmed = false
   private var usesModel = model != null
@@ -162,6 +165,9 @@ class TimetableImport(
     if (school != null) this.school = school
     this.usesModel = (usesModel ?: (model != null)) && model != null
     who = asking
+    table = null
+    proposedStart = null
+    proposedSlots = emptyList()
     notices = emptyList()
     courses = 0
     knowsStart = false
@@ -182,7 +188,9 @@ class TimetableImport(
       }
     val id = (message["id"] as? JsonPrimitive)?.contentOrNull
     val data = message["data"] as? JsonObject ?: return
-    when ((message["action"] as? JsonPrimitive)?.contentOrNull) {
+    val action = (message["action"] as? JsonPrimitive)?.contentOrNull
+    if (usesModel && action !in setOf("toast", "done", "menu", "read", "check", "courses", "slots")) return
+    when (action) {
       "toast" -> tell(data.text("text"))
       "alert" ->
         if (plainTrouble(data.text("text")) != null) {
@@ -202,6 +210,7 @@ class TimetableImport(
       "slots" -> save(id ?: return) { keepSlots(data.text("json")) }
       "config" -> save(id ?: return) { keepConfig(data.text("json")) }
       "seasons" -> save(id ?: return) { keepSeasons(data.text("json")) }
+      "menu" -> menu(id ?: return, data.text("text"))
       "read" -> read(id ?: return, data.text("text"))
       "check" -> check(id ?: return, data)
       "done" -> finish()
@@ -252,14 +261,28 @@ class TimetableImport(
     resolve(id, true, JsonNull)
   }
 
+  // Only a choice among known menu names, not a URL or executable code.
+  private fun menu(
+    id: String,
+    labels: String,
+  ) {
+    val choices = labels.split('|')
+    if (!usesModel || choices.size !in 2..8 || choices.any { it !in schoolMenus }) return resolve(id, true, JsonNull)
+    val key = "菜单：$labels"
+    answers[key]?.takeIf { it in choices }?.let { return resolve(id, true, JsonPrimitive(it)) }
+    if (menus++ >= 2 || reading != null) return resolve(id, true, JsonNull)
+    read(id, key, choices)
+  }
+
   /** The rules the model follows are the app's own; all the page gives is the text to read. */
   private fun read(
     id: String,
     text: String,
+    choices: List<String>? = null,
   ) {
     val model = model ?: return resolve(id, true, JsonNull)
     val print = fingerprint(text)
-    if (watch?.skip(print) == true) return resolve(id, true, JsonNull)
+    if (choices == null && watch?.skip(print) == true) return resolve(id, true, JsonNull)
     val trouble =
       when {
         reading != null -> "正在读上一页"
@@ -273,19 +296,25 @@ class TimetableImport(
     }
     reads++
     confirmed = false
-    table = print
-    _state.value = _state.value.copy(reading = true, trouble = null, message = "找到课表，正在读…")
+    table = print.takeIf { choices == null }
+    _state.value = _state.value.copy(reading = true, trouble = null, message = if (choices == null) "正在读课表…" else "正在找课表…")
     val job =
       model.scope.launch(start = CoroutineStart.LAZY) {
         var why = "等了太久，没有读出来"
         val said =
           try {
-            withTimeoutOrNull(READ_MS) { model.ask(text) }
+            withTimeoutOrNull(if (choices == null) READ_MS else 8_000L) { model.ask(text) }
           } catch (err: PinkieException) {
             why = err.message ?: why
             null
           }
         reading = null
+        if (choices != null) {
+          val selected = said?.let { runCatching { json.decodeFromString(JsonObject.serializer(), it).text("menu") }.getOrNull() }?.takeIf { it in choices }
+          if (selected != null) answers[text] = selected
+          _state.value = _state.value.copy(reading = false)
+          return@launch resolve(id, true, selected?.let(::JsonPrimitive) ?: JsonNull)
+        }
         if (said == null) watch?.failed()
         _state.value = _state.value.copy(reading = false, trouble = (plainTrouble(why) ?: why).takeIf { said == null })
         resolve(id, true, said?.let(::JsonPrimitive) ?: JsonNull)
@@ -299,6 +328,16 @@ class TimetableImport(
     data: JsonObject,
   ) {
     if (model == null) return resolve(id, true, JsonPrimitive(false))
+    proposedStart = parseDate(data.text("semesterStart"))?.toString()
+    val slots = runCatching { json.decodeFromString(ListSerializer(FoundSlot.serializer()), data.text("slots")).toSlots() }.getOrDefault(emptyList())
+    proposedSlots =
+      slots
+        .takeIf { list ->
+          list.size <= 20 &&
+            list.withIndex().all { (i, slot) ->
+              slot.number == i + 1 && slot.start < slot.end && (i == 0 || list[i - 1].end <= slot.start)
+            }
+        }.orEmpty()
     // By itself Pinkie never says yes.
     if (who == Asking.Nothing) {
       val print = table
@@ -380,7 +419,6 @@ class TimetableImport(
       if (courses == 0) {
         _state.value.copy(running = false, question = null)
       } else {
-        // A page the model reads never says when the semester starts; what the user said before still holds.
         val startMissing = !knowsStart && (!usesModel || timetable.semesterStart == null)
         ImportState(finished = true, needsSetup = startMissing || (!knowsSlots && timetable.needsSlots()))
       }
@@ -419,6 +457,8 @@ class TimetableImport(
     val ids = all.map { it.id }.toSet()
     return old.copy(
       school = school,
+      semesterStart = old.semesterStart ?: proposedStart,
+      slots = if (old.slots.isEmpty() && old.seasons.isEmpty() && proposedSlots.size >= kept.maxOf { it.to ?: 0 }) proposedSlots else old.slots,
       courses = all,
       changes = old.changes.filter { it.course in ids },
       totalWeeks = maxOf(old.totalWeeks, all.maxOf { it.weeks.maxOrNull() ?: 0 }),
@@ -435,6 +475,7 @@ class TimetableImport(
   }
 
   private fun keepSlots(text: String) {
+    if (usesModel) return // Already saved atomically with the reviewed courses.
     val slots = json.decodeFromString(ListSerializer(FoundSlot.serializer()), text).toSlots()
     if (slots.isEmpty()) return
     store.update { it.copy(slots = slots, seasons = emptyList()) }

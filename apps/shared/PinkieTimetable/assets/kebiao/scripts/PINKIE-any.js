@@ -80,6 +80,17 @@
 
   const lines = (grid) => grid.map((row) => row.map((text) => text.replace(/\n/g, ' / ')).join(' | ')).join('\n');
 
+  // Extract only an unambiguous, explicitly labelled term start. Never infer it from today's date.
+  function termStart(page) {
+    const dates = new Set();
+    const pattern = /(?:开学日期|学期开始日期|第一周周一|第1周周一)\s*[:：]?\s*(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})(?:日|\b)/g;
+    for (const [, y, m, d] of page.body.innerText.matchAll(pattern)) {
+      const date = new Date(Date.UTC(+y, +m - 1, +d));
+      if (date.getUTCFullYear() === +y && date.getUTCMonth() + 1 === +m && date.getUTCDate() === +d) dates.add(date.toISOString().slice(0, 10));
+    }
+    return dates.size === 1 ? [...dates][0] : '';
+  }
+
   function fromTables(kind) {
     for (const page of pages()) {
       const tables = [...page.querySelectorAll('table')].filter(visible).reverse(); // the inner ones first
@@ -87,8 +98,8 @@
         const week = kind(gridOf(table));
         if (!week) continue;
         // The headings alone are a page still loading, or a term without classes.
-        const filled = week.grid.some((row, y) => y > 0 && row.some((text, x) => (kind === listTable ? text : week.dayAt(y, x) && bare(text).length > 3)));
-        if (filled) return { ...week, text: lines(week.grid) };
+        const filled = week.grid.some((row, y) => y > 0 && row.some((text, x) => (kind === listTable ? text : week.dayAt(y, x) && /[\u3400-\u9fffA-Za-z]{2}/.test(bare(text)))));
+        if (filled) return { ...week, text: lines(week.grid), semesterStart: termStart(page) };
       }
     }
     return null;
@@ -129,10 +140,10 @@
         const day = middle >= left && Math.abs(near.middle - middle) <= gap / 2 + 2 ? near.day : 0;
         return { day, text, from: Math.round(box.top - top), to: Math.round(box.bottom - top) };
       });
-      const classes = placed.filter((one) => one.day && bare(one.text).length > 3);
+      const classes = placed.filter((one) => one.day && /[\u3400-\u9fffA-Za-z]{2}/.test(bare(one.text)));
       if (!classes.length) continue;
       const grid = placed.map((one) => [one.day ? `星期${'一二三四五六日'[one.day - 1]}` : '节次栏', `高度 ${one.from}-${one.to}`, one.text]);
-      return { grid, dayAt: (y) => placed[y].day, text: `下面每行是一个方块：哪一天、在页面上的高度范围、文字。高度和「节次栏」重叠的，就是那几节。\n${lines(grid)}` };
+      return { grid, semesterStart: termStart(page), dayAt: (y) => placed[y].day, text: `下面每行是一个方块：哪一天、在页面上的高度范围、文字。高度和「节次栏」重叠的，就是那几节。\n${lines(grid)}` };
     }
     return null;
   }
@@ -148,7 +159,7 @@
     node.click();
   }
 
-  function findBestDoor(tried) {
+  async function findBestDoor(tried) {
     const timetableDoors = [];
     const portalDoors = [];
     for (const page of pages()) {
@@ -156,24 +167,28 @@
         const name = bare(node.textContent);
         const href = String((node.getAttribute && node.getAttribute('href')) || '');
         const onclick = String((node.getAttribute && node.getAttribute('onclick')) || '');
-        if (name.length > 20) continue;
+        if (!name || name.length > 20 || !visible(node)) continue;
+        if (/退出|注销|删除|修改|绑定|提交|购买|缴费|打印|导出|下载|分享|预约|申请|退课|选课|评教|反馈|登录/.test(name)) continue;
+        const control = node.closest('a, button, [role=menuitem], [role=link], [role=tab], [onclick]') || node;
+        if (control.matches('a[download], button[type=submit], form button:not([type])')) continue;
+        if (control.tagName === 'A' && !/^https?:$/.test(control.protocol) && control.hasAttribute('href')) continue;
         if (name && [...node.children].some((child) => bare(child.textContent) === name)) continue;
         if (name.length <= 14 && /课表|课程表/.test(name) && !/教室|教师|班级|全校|专业|调停?课|打印|导出|设置|空闲|推荐/.test(name)) {
           if (!tried.includes(name)) {
-            timetableDoors.push({ node, name, key: name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1), announce: false });
+            timetableDoors.push({ node: control, name, key: name, rank: (/我的|个人|学生|本学期/.test(name) ? 0 : 2) + (visible(node) ? 0 : 1), announce: false });
           }
           continue;
         }
         if (/退出|注销|修改密码|忘记密码|绑定|换绑|账号管理|个人资料|安全设置|成绩|考务|选课|评教|教材|教室|教师|班级|打印|导出|下载|帮助|反馈/.test(name)) continue;
         const isAcademic = /教务系统|教务管理|教学管理|综合教务|本科教务|研究生教务|教务处|教务平台/.test(name)
           || (node.tagName === 'A' && name.length > 0 && /(?:\/jwglxt|\/xtgl\/|jwxt|zfjw|jwgl|kbcx|xskbcx)/i.test(`${href} ${onclick}`));
-        const isPortal = /信息门户|融合门户|网上办事大厅|办事大厅|服务大厅|一站式|智慧校园|应用中心|我的应用|全部应用|学生服务|教学服务|综合服务|校园门户/.test(name)
+        const isPortal = /信息查询|教学信息|学业服务|学习中心|信息门户|融合门户|网上办事大厅|办事大厅|服务大厅|一站式|智慧校园|应用中心|我的应用|全部应用|学生服务|教学服务|综合服务|校园门户/.test(name)
           || (node.tagName === 'A' && name.length > 0 && /ehall/i.test(href));
         if (!isAcademic && !isPortal) continue;
         const key = `${location.pathname}|${name || href}`;
         if (tried.includes(key)) continue;
         portalDoors.push({
-          node,
+          node: control,
           name: name || '教务系统',
           key,
           rank: (isAcademic ? 10 : 12) + (visible(node) ? 0 : 1),
@@ -183,12 +198,21 @@
     }
     const list = timetableDoors.length ? timetableDoors : portalDoors;
     list.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
+    // A model may rank only neutral, visible school menu labels. No selectors, URLs or executable answers.
+    if (!timetableDoors.length && list.length > 1) {
+      const choices = [...new Set(list.map(hit => hit.name).filter(name =>
+        /^(信息查询|教学信息|学业服务|学习中心|应用中心|我的应用|全部应用|学生服务|教学服务|综合服务|校园门户|信息门户|智慧校园|教务系统|教学管理|教务管理)$/.test(name)))].sort();
+      if (choices.length >= 2 && choices.length <= 8 && !list.some(hit => /^教务系统$/.test(hit.name))) {
+        const chosen = await ask.chooseMenu(choices);
+        if (choices.includes(chosen)) return list.find(hit => hit.name === chosen) || null;
+      }
+    }
     return list[0] || null;
   }
 
   function findMenuToggle() {
     const menus = JSON.parse(sessionStorage.getItem('pinkieMenus') || '[]');
-    if (menus.includes(location.href)) return null;
+    if (menus.includes(location.pathname)) return null;
     const candidates = [];
     for (const node of document.querySelectorAll('button, a, [role=button], i, span, div')) {
       if (!visible(node)) continue;
@@ -207,7 +231,7 @@
     }
     candidates.sort((a, b) => a.left - b.left);
     if (!candidates.length) return null;
-    sessionStorage.setItem('pinkieMenus', JSON.stringify([...menus, location.href]));
+    sessionStorage.setItem('pinkieMenus', JSON.stringify([...menus, location.pathname]));
     return candidates[0].node;
   }
 
@@ -215,8 +239,8 @@
   async function door() {
     const tried = JSON.parse(sessionStorage.getItem('pinkieDoors') || '[]');
     if (tried.length >= 8) return false;
-    const hit = findBestDoor(tried);
-    if (hit) {
+    const hit = await findBestDoor(tried);
+    if (hit && hit.node.isConnected && visible(hit.node) && !window.pinkieSignInRequired) {
       sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, hit.key]));
       if (hit.announce) bridge.showToast(`正在进入「${hit.name}」…`);
       clickDoor(hit.node);
@@ -226,8 +250,8 @@
     if (toggle) {
       toggle.click();
       await wait(450);
-      const revealed = findBestDoor(tried);
-      if (revealed) {
+      const revealed = await findBestDoor(tried);
+      if (revealed && revealed.node.isConnected && visible(revealed.node) && !window.pinkieSignInRequired) {
         sessionStorage.setItem('pinkieDoors', JSON.stringify([...tried, revealed.key]));
         if (revealed.announce) bridge.showToast(`正在进入「${revealed.name}」…`);
         clickDoor(revealed.node);
@@ -278,6 +302,8 @@
       }
       return where.get(name);
     };
+    const times = new Set((week.text.match(/(?:^|[^\d])(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/g) || []).map(t => clock(t.replace(/^\D/, ''))));
+    const onPage = (start, end) => times.has(start) && times.has(end) && end > start;
     const courses = [];
     let doubtful = 0;
     for (const one of Array.isArray(said.courses) ? said.courses : []) {
@@ -286,7 +312,7 @@
       const start = clock(one.start), end = clock(one.end);
       const days = name && daysOf(bare(name));
       const timed = from >= 1 && to >= from && to <= 20;
-      if (!days || !(day >= 1 && day <= 7) || (days.size && !days.has(day)) || !(timed || (start && end))) {
+      if (!days || !(day >= 1 && day <= 7) || (days.size && !days.has(day)) || !(timed || onPage(start, end))) {
         doubtful++;
         continue;
       }
@@ -295,7 +321,7 @@
       courses.push(timed ? { ...course, startSection: from, endSection: to } : { ...course, isCustomTime: true, customStartTime: start, customEndTime: end });
     }
     const slots = (Array.isArray(said.slots) ? said.slots : []).map((slot) => ({ number: Number(slot.number), startTime: clock(slot.start), endTime: clock(slot.end) }))
-      .filter((slot) => slot.number > 0 && slot.startTime && slot.endTime > slot.startTime && week.text.includes(slot.startTime.replace(/^0/, '')));
+      .filter((slot) => slot.number > 0 && onPage(slot.startTime, slot.endTime));
     return { courses, slots, doubtful };
   }
 
@@ -309,6 +335,7 @@
   let quiet = 0;
   bridge.showToast('正在找课表…');
   for (;;) {
+    if (window.pinkieSignInRequired) { window.pinkieLooking = false; return; }
     const week = look();
     if (week && week.text !== refused) {
       // Boxes slide in and rows arrive one by one: read only what has stopped changing.
@@ -317,7 +344,7 @@
       if (!again || again.text !== week.text) continue;
       refused = week.text;
       bridge.showToast('找到课表，正在读…');
-      const answer = await ask.readTimetable(week.text);
+      const answer = await ask.readTimetable(week.semesterStart ? '学期开始日期：' + week.semesterStart + '\n' + week.text : week.text);
       // Pinkie says why, and offers another try.
       if (answer === null) continue;
       let found;
@@ -332,14 +359,17 @@
       }
       found.courses.sort((a, b) => a.day - b.day || (a.startSection || 0) - (b.startSection || 0));
       const extra = found.doubtful ? `\n\n另有 ${found.doubtful} 条和网页对不上，没有放进来。` : '';
-      const good = await ask.confirmTimetable(`读到 ${found.courses.length} 节课，核对一下`, found.courses.map(plain).join('\n') + extra, '存下来', found.courses);
+      const last = Math.max(0, ...found.courses.map((course) => course.endSection || 0));
+      const complete = last && found.slots.length >= last && found.slots.every((slot, i) =>
+        slot.number === i + 1 && (!i || slot.startTime >= found.slots[i - 1].endTime));
+      const slots = complete ? found.slots : [];
+      const good = await ask.confirmTimetable(`读到 ${found.courses.length} 节课，核对一下`, found.courses.map(plain).join('\n') + extra, '存下来', found.courses, slots, week.semesterStart);
       if (!good) {
         bridge.showToast('没有保存。换一页，或重新打开课表再试');
         continue;
       }
       await ask.saveImportedCourses(found.courses);
-      const last = Math.max(0, ...found.courses.map((course) => course.endSection || 0));
-      if (found.slots.length >= last && last && found.slots.every((slot, i) => slot.number === i + 1)) await ask.savePresetTimeSlots(found.slots);
+      if (slots.length) await ask.savePresetTimeSlots(slots);
       sessionStorage.removeItem('pinkieDoors');
       sessionStorage.removeItem('pinkieMenus');
       sessionStorage.removeItem('pinkiePortals');

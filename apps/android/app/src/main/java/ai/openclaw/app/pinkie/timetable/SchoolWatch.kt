@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -185,8 +186,13 @@ class SchoolWatch(
         .map { listOf(it.name, it.day, it.from, it.to, it.start, it.weeks, it.room) }
         .toSet()
     }
-    if (classes(old) == classes(proposed)) return memory.read(print)
-    if (old.courses.isEmpty() && proposed.courses.isNotEmpty()) {
+    if (classes(old) == classes(proposed)) {
+      if (old.semesterStart != proposed.semesterStart || old.slots != proposed.slots) {
+        store.update { it.copy(semesterStart = proposed.semesterStart, slots = proposed.slots) }
+      }
+      return memory.read(print)
+    }
+    if (classes(old).isEmpty() && classes(proposed).isNotEmpty()) {
       store.update { proposed }
       memory.read(print)
       settle(read = true)
@@ -209,7 +215,10 @@ class SchoolWatch(
     onNotices: (List<String>) -> Unit,
   ): Visit {
     val scripts = SchoolScripts(app.assets)
-    val adapter = scripts.schools().firstNotNullOfOrNull { one -> one.adapters.firstOrNull { it.script == last.script } } ?: return Visit.Nothing
+    val source = scripts.schools().firstOrNull { it.id == last.id } ?: return Visit.Nothing
+    val adapter = source.adapters.firstOrNull { it.script == last.script } ?: return Visit.Nothing
+    val browser = adapter.readsByModel
+    if (browser && (!memory.keep || last.address.isEmpty())) return Visit.Nothing
     val ended = CompletableDeferred<Visit>()
     val page = openSchoolPage { SchoolPage(app) { ended.complete(Visit.Nothing) } } ?: return Visit.Nothing
     val signIn = SchoolVisit(memory)
@@ -218,7 +227,7 @@ class SchoolWatch(
     val watch =
       object : TableWatch {
         override fun skip(table: String): Boolean {
-          if (memory.knows(table)) return ended.complete(Visit.Same).let { true }
+          if (old.courses.any { !it.mine } && memory.knows(table)) return ended.complete(Visit.Same).let { true }
           if (System.currentTimeMillis() - memory.failedAt < REST_MS) return ended.complete(Visit.Nothing).let { true }
           return false
         }
@@ -232,12 +241,22 @@ class SchoolWatch(
           table: String,
           timetable: Timetable,
         ) {
-          consider(old, table, timetable)
-          ended.complete(Visit.Same)
+          if (ended.isCompleted || memory.last != last || store.state.value != old || !memory.keep) {
+            ended.complete(Visit.Nothing)
+            return
+          }
+          try {
+            consider(old, table, timetable)
+            val target = schoolRoute(page.view.url.orEmpty())
+            if (target.isNotBlank()) memory.last = last.copy(page = target, answers = answers.toMap())
+            ended.complete(Visit.Same)
+          } catch (_: IOException) {
+            ended.complete(Visit.Nothing)
+          }
         }
       }
     val model = if (adapter.readsByModel) TableReading.model(app, reading) else null
-    val importing = TimetableImport(school, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
+    val importing = TimetableImport(school.ifBlank { source.name }, store, answers, model, watch) { page.view.evaluateJavascript(it, null) }
     // The script for any page of the system need not be at the page the user was on; a page read by the model does.
     var there = last.page.isBlank() || (adapter.readsAnywhere && !adapter.readsByModel)
     var redirectedSso = false
@@ -248,7 +267,24 @@ class SchoolWatch(
       page.view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY))
       page.view.layout(0, 0, 1080, 2000)
       page.view.onResume()
-      page.listen(scripts.signIn()) { origin, message ->
+      page.listen(scripts.signIn(browser)) { origin, message ->
+        if (browser) {
+          if (ended.isCompleted || page.failing || !memory.keep || memory.last != last) return@listen
+          val action = pageSays(message)
+          if (action == "form" || action == "qr") {
+            ended.complete(Visit.SignIn)
+            return@listen
+          }
+          val host = hostOfUrl(origin) ?: return@listen
+          if (host != hostOfUrl(page.view.url.orEmpty()) || host != hostOfUrl(last.page.ifBlank { last.address })) return@listen
+          if (action == "clear" || action == "portal") {
+            importing.begin(TimetableImport.Asking.Nothing)
+            page.view.evaluateJavascript(scripts.runnable(adapter), null)
+          } else {
+            importing.receive(message)
+          }
+          return@listen
+        }
         importing.receive(message)
         signIn.receive(origin, message)?.let { page.view.evaluateJavascript(it, null) }
         val currentAddress = page.address
@@ -294,7 +330,7 @@ class SchoolWatch(
         }
       }
       if (last.desktop) page.switchAgent()
-      page.go(last.address)
+      page.go(if (browser) last.page.ifBlank { last.address } else last.address)
       return withWatch(importing, ended)
     } finally {
       reading.cancel()

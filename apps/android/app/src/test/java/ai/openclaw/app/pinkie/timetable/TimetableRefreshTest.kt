@@ -122,6 +122,72 @@ class TimetableRefreshTest {
     assertTrue(memory.knows("c"))
   }
 
+  @Test
+  fun browserRecallNeverReplaysLoginParameters() {
+    val old = LastSchool("LZZY", "PINKIE-zhengfang.js", "http://old.invalid", "http://old.invalid/login")
+    assertEquals(LastSchool("LZZY", "PINKIE-any.js", "https://lzpu.edu.cn/"), old.forRefresh())
+    val route = LastSchool("any_jiaowu", "PINKIE-any.js", "https://school.test/login?code=example", "https://teach.school.test/index.html?ticket=example#/kb")
+    assertEquals("https://school.test/", route.forRefresh().address)
+    assertEquals("https://teach.school.test/index.html#/kb", route.forRefresh().page)
+    assertEquals("", schoolRoute("https://user:pass@school.test/"))
+    assertEquals("", schoolRoute("https://cn.bing.com/search?q=school"))
+  }
+
+  @Test
+  fun onlyRecognisedChoicesAreReused() =
+    runTest {
+      var asked = 0
+      val importing =
+        importing(store()) {
+          asked++
+          """{"menu":"教学服务"}"""
+        }
+      importing.begin()
+      importing.send("menu", mapOf("text" to "教学服务|https://unrelated.invalid"))
+      repeat(2) {
+        importing.send("menu", mapOf("text" to "应用中心|教学服务"))
+        runCurrent()
+        assertEquals("true, \"教学服务\"", answered)
+      }
+      assertEquals(1, asked)
+    }
+
+  @Test
+  fun proposalAlreadySchedulesClassesAndNextWeekWithoutWriting() =
+    runTest {
+      val store = store()
+      var proposal: Timetable? = null
+      val watch =
+        object : TableWatch {
+          override fun skip(table: String) = false
+
+          override fun failed() = Unit
+
+          override fun proposed(
+            table: String,
+            timetable: Timetable,
+          ) {
+            proposal = timetable
+          }
+        }
+      val importing = importing(store, watch) { "{}" }
+      importing.begin(TimetableImport.Asking.Nothing)
+      importing.send("read", mapOf("text" to "高数"))
+      runCurrent()
+      importing.send(
+        "check",
+        mapOf(
+          "courses" to """[{"name":"高数","day":1,"startSection":1,"endSection":1,"weeks":[1,2]}]""",
+          "slots" to """[{"number":1,"startTime":"08:00","endTime":"08:45"}]""",
+          "semesterStart" to "2027-03-01",
+        ),
+      )
+      assertTrue(store.courses.isEmpty())
+      val table = requireNotNull(proposal)
+      assertEquals(monday.atTime(7, 40), table.nextReminder(monday.atTime(7, 0)))
+      assertEquals("2027-03-08", table.weekAhead(monday.plusDays(5))?.week)
+    }
+
   // Reading with the model.
 
   private fun store() = TimetableStore(File(folder.root, "timetable.json")) {}

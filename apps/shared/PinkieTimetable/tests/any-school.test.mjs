@@ -16,14 +16,14 @@ let browser;
 before(async () => { browser = await chromium.launch(process.env.BROWSER_CHANNEL ? {channel: process.env.BROWSER_CHANNEL} : {}); });
 after(() => browser?.close());
 
-async function visit(t, pages, {answer, agree = true, ms = 9000, until = 'done'} = {}) {
+async function visit(t, pages, {answer, menu = () => null, agree = true, ms = 9000, until = 'done'} = {}) {
   const page = await browser.newPage({viewport: {width: 1000, height: 900}});
   t.after(() => page.close());
   const said = [], waiting = [];
   await page.exposeFunction('hear', raw => {
     const {action, id, data} = JSON.parse(raw);
     said.push({action, ...data});
-    const reply = action === 'read' ? answer(data.text) : action === 'check' ? agree : true;
+    const reply = action === 'menu' ? menu(data.text) : action === 'read' ? answer(data.text) : action === 'check' ? agree : true;
     if (id) waiting.push(page.evaluate(([i, v]) => window.pinkieTimetableAnswer(i, true, v), [id, reply]).catch(() => {}));
   });
   await page.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hear(m)};');
@@ -163,4 +163,58 @@ test('PINKIE-zhengfang on an SSO landing page opens collapsed menu or asks nativ
   await page2.evaluate(zfScript);
   assert.ok(events2.some(e => e.action === 'needPortal'), JSON.stringify(events2));
   assert.ok(!events2.some(e => e.action === 'toast' && e.data?.text === '请打开教务系统'));
+});
+
+test('browser mode: public homepage → sign-in → SPA dashboard, without form contents or duplicate starts', async t => {
+  const schools = JSON.parse(read('schools.json')).schools;
+  const school = schools.find(s => s.id === 'LZZY');
+  const originals = JSON.parse(fs.readFileSync(path.join(here, '../pinkie.json'), 'utf8'));
+  assert.deepEqual(school, originals.find(s => s.id === school.id));
+  assert.equal(school.adapters[0].url, 'https://lzpu.edu.cn/');
+  assert.equal(school.adapters[0].script, 'PINKIE-any.js');
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const events = [];
+  await page.exposeFunction('hear', raw => events.push(JSON.parse(raw)));
+  await page.addInitScript('window.pinkieTimetable = {postMessage: m => window.hear(m)};');
+  await page.addInitScript(read('portal-session.js'));
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<main>官网首页<a>教务系统</a></main>'}));
+  await page.goto(school.adapters[0].url);
+  await page.evaluate(() => { document.body.innerHTML = '<div class="qrcode">扫码登录</div><input type="tel" value="not-for-bridge">'; });
+  await page.waitForFunction(() => window.pinkieSignInRequired);
+  await page.evaluate(() => window.pinkieFindSchedule());
+  await page.evaluate(() => { document.body.innerHTML = '<div>安全退出</div><a>教学服务</a>'; });
+  await page.waitForFunction(() => !window.pinkieSignInRequired);
+  await page.evaluate(() => window.pinkieFindSchedule());
+  await page.waitForTimeout(100);
+  assert.deepEqual(events, ['portal', 'qr', 'clear'].map(action => ({action, data: {}})));
+});
+
+test('a model chooses only among school menu labels and cannot send the browser to an arbitrary URL', async t => {
+  const pages = {
+    '/': '<a href="/apps?ticket=private">应用中心</a><a href="/study">教学服务</a><button>注销</button><a href="/delete">删除课表</a>',
+    '/study': '<a href="/table">我的课表</a>', '/table': TABLE, '/apps': TABLE,
+  };
+  const seen = await visit(t, pages, {menu: labels => {
+    assert.equal(labels, '应用中心|教学服务');
+    return '教学服务';
+  }, answer: () => ANSWER});
+  assert.equal(new URL(seen.page.url()).pathname, '/table');
+  assert.equal(seen.courses.length, 2);
+  const rejected = await visit(t, pages, {menu: () => 'https://unrelated.invalid/', answer: () => ANSWER});
+  assert.equal(new URL(rejected.page.url()).pathname, '/apps');
+});
+
+test('the background proposal already has a validated term, times, and even a two-character course', async t => {
+  const short = '<table>' + HEAD + '<tr><td>第一节 8:00-8:45</td><td>高数</td></tr></table>';
+  const model = end => JSON.stringify({courses: [{name: '高数', day: 1, from: 1, to: 1}], slots: [{number: 1, start: '08:00', end}]});
+  const seen = await visit(t, {'/': '<div>开学日期：2027年3月1日</div>' + short},
+    {answer: () => model('08:45'), agree: false, until: 'check'});
+  assert.equal(seen.check.semesterStart, '2027-03-01');
+  assert.deepEqual(JSON.parse(seen.check.slots), [{number: 1, startTime: '08:00', endTime: '08:45'}]);
+  assert.equal(seen.courses, null);
+  const bad = await visit(t, {'/': '<div>开学日期：2027年2月30日</div>' + short},
+    {answer: () => model('08:59'), agree: false, until: 'check'});
+  assert.equal(bad.check.semesterStart, '');
+  assert.deepEqual(JSON.parse(bad.check.slots), []);
 });

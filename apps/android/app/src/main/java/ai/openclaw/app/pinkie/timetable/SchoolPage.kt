@@ -157,6 +157,7 @@ class SchoolPage(
         ) {
           // Only a finished load takes the cover off, so that the error page never shows while trying again.
           unreachable = failing
+          if (!failing) afterLoad?.let { view.evaluateJavascript(it, null) }
           // The sign-in is worth keeping even if the app is closed a moment later.
           CookieManager.getInstance().flush()
         }
@@ -173,12 +174,18 @@ class SchoolPage(
   }
 
   @SuppressLint("RequiresFeature")
+  private var afterLoad: String? = null
+
   fun listen(
     everyPage: String,
     onMessage: (origin: String, message: String) -> Unit,
   ) {
     if (listens) WebViewCompat.addWebMessageListener(view, "pinkieTimetable", setOf("*")) { _, message, origin, isMainFrame, _ -> if (isMainFrame) onMessage(origin.toString(), message.data.orEmpty()) }
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(view, everyPage, setOf("*"))
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      WebViewCompat.addDocumentStartJavaScript(view, everyPage, setOf("*"))
+    } else {
+      afterLoad = everyPage
+    }
   }
 
   fun recordSchoolEntrance(urlString: String) {

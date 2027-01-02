@@ -56,7 +56,7 @@ class SchoolScripts(
   fun tableRules(): String = read("read-table.txt")
 
   /** Runs in every page of a school's site. */
-  fun signIn(): String = read("signin.js")
+  fun signIn(browser: Boolean = false): String = read(if (browser) "portal-session.js" else "signin.js")
 
   private fun read(path: String): String = assets.open("kebiao/$path").bufferedReader().use { it.readText() }
 }
