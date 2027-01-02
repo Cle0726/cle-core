@@ -3,6 +3,11 @@ import Testing
 @testable import Pinkie
 
 struct LocalNoticeTests {
+    @Test func aReplyIsNotProofThatAFileWasDelivered() {
+        #expect(ComputerResult.forReply(" 文档未确认：没有提交。") == .failed)
+        #expect(ComputerResult.forReply("请先核对。") == .replied)
+    }
+
     @Test func boundsAndStrictDecoding() throws {
         #expect(try LocalNotice.decode(Data("\u{feff}通知\n".utf8)) == "通知")
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -85,9 +85,16 @@ enum class ComputerResult(
   val ending: String,
 ) {
   DONE("电脑完成", "final"),
+  REPLIED("电脑回复", "final"),
   STOPPED("请求停止", "aborted"),
   OFFLINE("电脑断开", "error"),
   FAILED("电脑未完成", "error"),
+  ;
+
+  companion object {
+    // Text alone is not evidence that an action succeeded.
+    fun forReply(text: String): ComputerResult = if (text.trimStart().startsWith("文档未确认：")) FAILED else REPLIED
+  }
 }
 
 data class DirectRunEnding(

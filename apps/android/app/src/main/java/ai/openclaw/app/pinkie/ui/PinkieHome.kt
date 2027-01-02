@@ -13,6 +13,7 @@ import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkieSharedDraft
 import ai.openclaw.app.pinkie.RoomSupport
+import ai.openclaw.app.pinkie.submitComputerTask
 import ai.openclaw.app.pinkie.todoForNotice
 import ai.openclaw.app.ui.chat.friendlySessionName
 import ai.openclaw.app.ui.chat.isSelectableChatSession
@@ -59,11 +60,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,6 +99,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 // Only UI reads stop when the activity is hidden. The gateway and background
 // reminders (including approval cards) have their own lifetimes.
@@ -224,43 +229,70 @@ internal fun HomeScreen(
     }
   }
 
-  LaunchedEffect(chat, connection.isConnected) {
+  val dispatchScope = rememberCoroutineScope()
+  DisposableEffect(chat, viewModel) {
     chat.setComputerBridge(
       availability = {
         when {
-          !viewModel.gatewayConnectionDisplay.value.isConnected -> DirectComputer.OFFLINE
+          !viewModel.gatewayConnectionDisplay.value.isConnected || !viewModel.chatHealthOk.value -> DirectComputer.OFFLINE
           activeComputerTask != null || viewModel.pendingRunCount.value > 0 -> DirectComputer.BUSY
           else -> DirectComputer.READY
         }
       },
       onDispatch = { task ->
-        if (activeComputerTask != null || viewModel.pendingRunCount.value > 0 || !viewModel.gatewayConnectionDisplay.value.isConnected) {
+        if (activeComputerTask != null || viewModel.pendingRunCount.value > 0 ||
+          !viewModel.gatewayConnectionDisplay.value.isConnected || !viewModel.chatHealthOk.value
+        ) {
           false
         } else {
           val baseline =
             viewModel.chatMessages.value
-              .lastOrNull { it.role.equals("assistant", ignoreCase = true) }
+              .lastOrNull { it.role.equals("assistant", ignoreCase = true) && showsSomething(it) }
               ?.id
           val taskId =
             java.util.UUID
               .randomUUID()
               .toString()
+          val room = viewModel.chatSessionKey.value
           activeComputerTask =
             DispatchedComputerTask(
               id = taskId,
               title = task.title,
+              sessionKey = room,
               startedAtMs = System.currentTimeMillis(),
               baselineAssistantId = baseline,
             )
-          viewModel.sendChat(message = task.prompt, thinking = "", attachments = emptyList())
+          dispatchScope.launch {
+            yield()
+            if (activeComputerTask?.id != taskId) return@launch
+            val problem =
+              submitComputerTask(
+                expectedRoom = room,
+                activeRoom = viewModel.chatSessionKey.value,
+                ready = viewModel.gatewayConnectionDisplay.value.isConnected && viewModel.chatHealthOk.value && viewModel.pendingRunCount.value == 0,
+              ) {
+                viewModel.sendChatKeeping(task.prompt, emptyList(), taskId)
+              }
+            val current = activeComputerTask?.takeIf { it.id == taskId } ?: return@launch
+            if (problem != null) {
+              activeComputerTask = null
+              chat.appendComputerResult(task.title, problem, "$taskId:delivery", ComputerResult.FAILED)
+            } else {
+              activeComputerTask = current.copy(accepted = true)
+            }
+          }
           true
         }
       },
     )
+    onDispose { chat.setComputerBridge(availability = { DirectComputer.OFFLINE }, onDispatch = { false }) }
   }
-  LaunchedEffect(connection.isConnected, activeComputerTask) {
+  LaunchedEffect(connection.isConnected, chatSessionKey, activeComputerTask) {
     val task = activeComputerTask ?: return@LaunchedEffect
-    if (!connection.isConnected) {
+    if (task.sessionKey != chatSessionKey) {
+      activeComputerTask = null
+      chat.appendComputerResult(task.title, "已切换对话，请在原电脑对话查看结果。", "${task.id}:room", ComputerResult.FAILED)
+    } else if (!connection.isConnected) {
       activeComputerTask = null
       chat.appendComputerResult(
         title = task.title,
@@ -270,17 +302,19 @@ internal fun HomeScreen(
       )
     }
   }
-  LaunchedEffect(running, chatMessages.size, chatError, activeComputerTask) {
+  LaunchedEffect(running, chatMessages, chatError, activeComputerTask, chatSessionKey) {
     val task = activeComputerTask ?: return@LaunchedEffect
+    if (task.sessionKey != chatSessionKey || !connection.isConnected) return@LaunchedEffect
     if (running > 0) {
       if (!task.sawRunning) activeComputerTask = task.copy(sawRunning = true)
       return@LaunchedEffect
     }
+    if (!task.accepted) return@LaunchedEffect
     val assistants = chatMessages.filter { it.role.equals("assistant", ignoreCase = true) && showsSomething(it) }
     val finished =
       if (task.baselineAssistantId != null) {
         val idx = assistants.indexOfLast { it.id == task.baselineAssistantId }
-        if (idx >= 0) assistants.drop(idx + 1).lastOrNull() else assistants.lastOrNull()
+        if (idx >= 0) assistants.drop(idx + 1).lastOrNull() else null
       } else {
         assistants.lastOrNull()
       }
@@ -293,13 +327,15 @@ internal fun HomeScreen(
         .orEmpty()
     if (finished != null && reply.isNotEmpty()) {
       activeComputerTask = null
-      chat.appendComputerResult(title = task.title, text = reply, runKey = "${task.id}:${finished.id}")
+      chat.appendComputerResult(task.title, reply, "${task.id}:${finished.id}", ComputerResult.forReply(reply))
       if (connection.isConnected) app.pinkiePlan.refresh(chatSessionKey)
-    } else if (task.sawRunning) {
+    } else {
+      // The terminal event can arrive before the transcript has refreshed.
+      delay(if (task.sawRunning) 3_000L else 15_000L)
+      if (activeComputerTask?.id != task.id || viewModel.pendingRunCount.value > 0) return@LaunchedEffect
       activeComputerTask = null
-      if (!chatError.isNullOrBlank()) {
-        chat.appendComputerResult(title = task.title, text = "电脑执行未完成：$chatError", runKey = "${task.id}:error", result = ComputerResult.FAILED)
-      }
+      val note = if (chatError.isNullOrBlank()) "暂未拿到回复，请查看原电脑对话。没有自动重发。" else "电脑执行未完成，请查看原电脑对话。"
+      chat.appendComputerResult(task.title, note, "${task.id}:error", ComputerResult.FAILED)
     }
   }
   LaunchedEffect(tools, chatSessionKey, connection.isConnected, directMode) {
@@ -399,8 +435,8 @@ internal fun HomeScreen(
             onResolveApproval = { id, decision -> viewModel.resolveExecApproval(id, decision) },
             onOpenScreen = { fullScreen = true },
             onStopComputerTask = {
-              viewModel.abortChat()
               activeComputerTask?.let { task ->
+                if (viewModel.chatSessionKey.value == task.sessionKey) viewModel.abortChat()
                 activeComputerTask = null
                 chat.appendComputerResult(title = task.title, text = "已向电脑请求停止任务。", runKey = "${task.id}:stopped", result = ComputerResult.STOPPED)
               }

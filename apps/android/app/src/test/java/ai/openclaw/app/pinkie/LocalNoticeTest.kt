@@ -14,6 +14,12 @@ import java.time.ZoneOffset
 
 class LocalNoticeTest {
   @Test
+  fun aReplyIsNotProofThatAFileWasDelivered() {
+    assertEquals(ComputerResult.FAILED, ComputerResult.forReply(" 文档未确认：没有提交。"))
+    assertEquals(ComputerResult.REPLIED, ComputerResult.forReply("请先核对。"))
+  }
+
+  @Test
   fun limitsBeforeDecodingAndRejectsBinaryData() {
     assertEquals("通知", LocalNotice.read("\uFEFF通知\n".byteInputStream()))
     assertEquals(LocalNotice.LIMIT, LocalNotice.read("a".repeat(LocalNotice.LIMIT).byteInputStream()).length)

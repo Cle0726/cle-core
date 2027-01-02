@@ -185,6 +185,8 @@ struct HomeView: View {
         .onChange(of: self.model.chat?.messages.count) {
             self.model.reconcileComputerTask()
         }
+        .onChange(of: self.model.chat?.sessionKey) { self.model.reconcileComputerTask() }
+        .onChange(of: self.model.chat?.unsentDraft) { self.model.reconcileComputerTask() }
         .onChange(of: self.model.chat?.pendingToolCalls) { oldCalls, newCalls in
             guard let chat = self.model.chat else { return }
             let calls = newCalls ?? []
