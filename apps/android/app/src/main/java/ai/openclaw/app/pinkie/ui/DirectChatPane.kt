@@ -2,9 +2,10 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
-import ai.openclaw.app.pinkie.ComputerPaper
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.DispatchedComputerTask
+import ai.openclaw.app.pinkie.PaperEntry
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
 import ai.openclaw.app.pinkie.PinkieWorkPlan
@@ -76,16 +77,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-internal data class DispatchedComputerTask(
-  val id: String,
-  val title: String,
-  val sessionKey: String,
-  val startedAtMs: Long,
-  val baselineAssistantId: String?,
-  val accepted: Boolean = false,
-  val sawRunning: Boolean = false,
-)
-
 /** Primary phone conversation with instant local history plus live computer-task progress and cards. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -121,10 +112,12 @@ internal fun DirectChatPane(
   var reading by remember { mutableStateOf(false) }
   val shared by app.pinkieShare.pending.collectAsState()
 
-  LaunchedEffect(shared, state.sending) {
+  val readingFile by app.directChat.local.reading
+    .collectAsState()
+  LaunchedEffect(shared, readingFile) {
     val arrived = shared ?: return@LaunchedEffect
     if (arrived.external && arrived.files.isEmpty() && arrived.text.isNotBlank()) {
-      if (!state.sending && app.directChat.send(arrived.text, timetable, shared = true)) app.pinkieShare.consume(arrived)
+      if (readingFile == null && app.directChat.send(arrived.text, timetable, shared = true)) app.pinkieShare.consume(arrived)
       return@LaunchedEffect
     }
     app.pinkieShare.consume(arrived)
@@ -138,7 +131,7 @@ internal fun DirectChatPane(
 
   val listState = rememberLazyListState()
   flights.AnchorSends(listState)
-  val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null
+  val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null || readingFile != null
   val isEmpty = state.messages.isEmpty() && !hasLive
   val shownPlan = activePlan?.takeIf { it.items.isNotEmpty() && (activeTask != null || state.messages.lastOrNull()?.fromComputer == true) }
   val waitingCount = if (computerConnected) approvals.size + cards.size else 0
@@ -157,7 +150,7 @@ internal fun DirectChatPane(
     if (ending.state == "error") haptics.performHapticFeedback(sendFailurePulse)
   }
 
-  LaunchedEffect(state.messages.size, state.streamingText?.length, activeTask?.id, shownPlan) {
+  LaunchedEffect(state.messages.size, state.streamingText?.length, activeTask?.id, shownPlan, readingFile) {
     if (!reading && !isEmpty) {
       runCatching { listState.scrollToItem(0) }
     }
@@ -201,6 +194,15 @@ internal fun DirectChatPane(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
+            if (readingFile != null) {
+              item(key = "file-worker") {
+                Row(Modifier.fillMaxWidth().letterPaper().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  CircularProgressIndicator(Modifier.size(14.dp), color = stationeryRose(), strokeWidth = 2.dp)
+                  Text("正在阅读", Modifier.weight(1f), color = LocalGlass.current.ink, fontFamily = songti)
+                  TextButton(onClick = app.directChat.local::cancel) { Text("停止", color = LocalGlass.current.inkSoft) }
+                }
+              }
+            }
             if (activeTask != null) {
               item(key = "computer-task:${activeTask.id}") {
                 if (shownPlan != null) {
@@ -226,7 +228,7 @@ internal fun DirectChatPane(
               item(key = msg.id) {
                 val flight = flights[msg.id]
                 Box(if (needsRoom && flight == null) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier) {
-                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null) {
+                  DirectMessageRow(msg, flight, if (msg.id == broken) brokenDetail(state.error) else null, app.directChat::sendRevision) {
                     if (app.directChat.retry(msg.id, timetable)) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                   }
                 }
@@ -285,7 +287,7 @@ internal fun DirectChatPane(
         }
       }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending || activeTask != null || waitingCount > 0, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending || readingFile != null || activeTask != null || waitingCount > 0, onSchedule) {
         DirectComposer(
           input = input,
           flights = flights,
@@ -314,6 +316,7 @@ private fun DirectMessageRow(
   message: DirectChatMessage,
   flight: Flight?,
   detail: String?,
+  onRevise: (PaperEntry, String) -> String?,
   retry: () -> Unit,
 ) {
   val mine = message.role.equals("user", ignoreCase = true)
@@ -331,16 +334,23 @@ private fun DirectMessageRow(
     }
   } else {
     val paper = remember(message) { message.computerPaper() }
-    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(paper)
+    if (paper == null) ReplySlot(message.text, streaming = false) else ComputerPaperRow(PaperEntry(message.id, paper), onRevise)
   }
 }
 
 @Composable
-private fun ComputerPaperRow(paper: ComputerPaper) {
+internal fun ComputerPaperRow(
+  entry: PaperEntry,
+  onRevise: (PaperEntry, String) -> String?,
+  embedded: Boolean = false,
+) {
+  val paper = entry.paper
   val ink = LocalGlass.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  var expanded by remember(paper) { mutableStateOf(false) }
+  var expanded by remember(entry) { mutableStateOf(embedded) }
+  var editing by remember(entry) { mutableStateOf(false) }
+  var change by remember(entry) { mutableStateOf("") }
   var note by remember(paper) { mutableStateOf<String?>(null) }
   var saving by remember(paper) { mutableStateOf(false) }
   val save =
@@ -365,30 +375,56 @@ private fun ComputerPaperRow(paper: ComputerPaper) {
       }
     }
   Column(
-    Modifier
+    (if (embedded) Modifier else Modifier.letterPaper())
       .fillMaxWidth()
-      .letterPaper()
       .animateContentSize(Motion.travel())
       .padding(horizontal = 16.dp, vertical = 8.dp),
   ) {
-    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(paper.name, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink, modifier = Modifier.weight(1f))
-      Text("TXT", style = MaterialTheme.typography.labelSmall, color = ink.inkSoft)
-      Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, if (expanded) "收起正文" else "展开正文", tint = ink.inkSoft)
+    if (!embedded) {
+      Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(paper.name, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink, modifier = Modifier.weight(1f))
+        Text("TXT", style = MaterialTheme.typography.labelSmall, color = ink.inkSoft)
+        Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, if (expanded) "收起正文" else "展开正文", tint = ink.inkSoft)
+      }
     }
     if (expanded) {
       SelectionContainer { Text(paper.content.trimEnd(), fontFamily = songti, color = ink.ink) }
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(note.orEmpty(), style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
-        TextButton(enabled = !saving, onClick = {
+      if (editing) {
+        GlassField(change, {
+          change = it
           note = null
-          try {
-            save.launch(paper.name + ".txt")
-          } catch (_: android.content.ActivityNotFoundException) {
-            note = "无法选择位置"
-          }
-        }) { Text("保存副本", color = ink.primary) }
+        }, "想怎么改？", Modifier.fillMaxWidth().padding(top = 12.dp))
+        Text("正文和要求 · 电脑与在线模型", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+          TextButton(onClick = {
+            editing = false
+            note = null
+          }) { Text("取消", color = ink.inkSoft) }
+          TextButton(enabled = change.isNotBlank(), onClick = {
+            note = onRevise(entry, change)
+            if (note == null) {
+              editing = false
+              change = ""
+            }
+          }) { Text("发送给电脑", color = ink.primary) }
+        }
+      } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+          TextButton(enabled = !saving, onClick = {
+            editing = true
+            note = null
+          }) { Text("改一版", color = ink.primary) }
+          TextButton(enabled = !saving, onClick = {
+            note = null
+            try {
+              save.launch(paper.name + ".txt")
+            } catch (_: android.content.ActivityNotFoundException) {
+              note = "无法选择位置"
+            }
+          }) { Text("保存副本", color = ink.primary) }
+        }
       }
+      note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ink.inkSoft) }
     } else {
       Text(paper.content.trimEnd(), modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(bottom = 8.dp), fontFamily = songti, color = ink.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

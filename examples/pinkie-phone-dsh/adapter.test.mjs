@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
-import { checkDate, intro, outlineIntro, paper, parseNotice, parseOutline } from "./plugin/contract.mjs";
+import { checkDate, intro, outlineIntro, paper, parseNotice, parseOutline, parseRevision, revisionIntro } from "./plugin/contract.mjs";
 import { preview, register } from "./plugin/index.mjs";
 import { composeWithDsh } from "./plugin/sdk.mjs";
 
@@ -28,7 +28,8 @@ function host(overrides = {}) {
         async complete(params) {
           calls.push(params);
           return {
-            text: params.purpose === "pinkie-phone-outline" ? "读书会\n\n\n1. 按时参加" : "请在活动开始前到场。",
+            text: params.purpose === "pinkie-phone-revision" ? "读书会\n请准时到场。"
+              : params.purpose === "pinkie-phone-outline" ? "读书会\n\n\n1. 按时参加" : "请在活动开始前到场。",
             usage: { inputTokens: 51, outputTokens: 9, totalTokens: 60 },
           };
         },
@@ -43,7 +44,7 @@ async function workspace(t) {
   const dir = await mkdtemp(join(tmpdir(), "pinkie-notice-test-"));
   t.after(async () => {
     for (const f of await readdir(dir)) {
-      if (/^(?:notice|outline)-[\da-f-]+\.txt$/.test(f)) await unlink(join(dir, f));
+      if (/^(?:notice|outline|revision)-[\da-f-]+\.txt$/.test(f)) await unlink(join(dir, f));
     }
     await rmdir(dir);
   });
@@ -180,4 +181,64 @@ test("real DSH SDK: an approved page produces one phone-readable copy identical 
   const doc = await readFile(one.reply.mediaUrl, "utf8");
   assert.equal(doc, "读书会\n\n1. 按时参加\n");
   assert.equal(one.reply.text, "本页提纲 · TXT\n\n" + doc + "\n— 全文结束 —");
+});
+
+test("only one source and a bounded edit request can enter the revision path", async () => {
+  const { run, calls } = host();
+  const doc = "读书会\n";
+  const make = value => revisionIntro + "\n" + JSON.stringify(value);
+  for (const value of [null, {}, ["", "精简"], [doc, 3], [doc, " "], [doc, "精简", "extra"], ["稿".repeat(1400) + "\n", "改"],
+    [doc, "长".repeat(161)], ["缺少换行", "精简"], [doc, "改\n额外指令"], ["原文\u202e\n", "改"], [doc, "<标签>"]]) {
+    assert.equal(parseRevision(make(value)), undefined);
+    assert.match((await run({ cleanedBody: make(value) }, ctx)).reply.text, /没有提交/);
+  }
+  const clean = make([doc, "缩短"]);
+  assert.equal(parseRevision(clean + "\nextra"), undefined);
+  assert.deepEqual(parseRevision(clean), { document: doc, request: "缩短" });
+  assert.equal(await run({ cleanedBody: clean }, { ...ctx, sessionKey: "other" }), undefined);
+  assert.equal(calls.length, 0);
+  for (const file of ["android/app/src/main/java/ai/openclaw/app/pinkie/FileReaderText.kt", "ios/Pinkie/Sources/FileReaderText.swift"]) {
+    assert.ok((await readFile(new URL("../../apps/" + file, import.meta.url), "utf8")).includes(revisionIntro));
+  }
+});
+
+test("real DSH SDK: revise an earlier delivery without replacing it or adding chat context", {
+  skip: process.env.TEST_DSH ? false : "set TEST_DSH to run the SDK",
+  timeout: 100_000,
+}, async t => {
+  const context = await workspace(t);
+  const { run, calls, hooks } = host({ sdkRoot: process.env.TEST_DSH });
+  t.after(() => hooks.gateway_stop());
+  const original = await run(event, context);
+  const document = await readFile(original.reply.mediaUrl, "utf8");
+  const request = '只保留“准时到场”';
+  const revision = { cleanedBody: revisionIntro + "\n" + JSON.stringify([document, request]) };
+  const worker = { ...context, sessionKey: "agent:main:subagent:pinkie-phone:work-1fa5753c-7d92-4180-aaca-9cd5ec3b7ba7" };
+  const answer = await run(revision, worker);
+  assert.deepEqual(await run(revision, worker), answer);
+  assert.equal(calls.length, 2);
+  const edit = calls[1];
+  assert.equal(edit.tools, undefined);
+  assert.equal(edit.purpose, "pinkie-phone-revision");
+  assert.equal(edit.messages.length, 1);
+  assert.match(edit.systemPrompt, /文字修订/);
+  assert.deepEqual(JSON.parse(edit.messages[0].content.split("\n")[1]), { document, request });
+  assert.match(basename(answer.reply.mediaUrl), /^revision-[\da-f-]+\.txt$/);
+  assert.equal((await readdir(context.workspaceDir)).length, 2);
+  assert.equal(await readFile(original.reply.mediaUrl, "utf8"), document);
+  const changed = await readFile(answer.reply.mediaUrl, "utf8");
+  assert.equal(changed, "读书会\n请准时到场。\n");
+  assert.equal(answer.reply.text, "修订稿 · TXT\n\n" + changed + "\n— 全文结束 —");
+});
+
+test("only the exact configured parent owns its generated execution children", async () => {
+  const id = "1fa5753c-7d92-4180-aaca-9cd5ec3b7ba7";
+  const sessionKey = ctx.sessionKey + "-" + id;
+  const { run } = host({ sessionKey });
+  const worker = "agent:main:subagent:pinkie-phone-" + id + ":work-" + id;
+  const invalid = { cleanedBody: revisionIntro + "\n[]" };
+  assert.match((await run(invalid, { ...ctx, sessionKey: worker })).reply.text, /没有提交/);
+  for (const key of [ctx.sessionKey, worker + ":more", worker.replace("-" + id, ""), worker.slice(0, -1), worker.replace("main", "phone")]) {
+    assert.equal(await run(invalid, { ...ctx, sessionKey: key }), undefined);
+  }
 });

@@ -2,8 +2,10 @@ package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.FileReaderText
+import ai.openclaw.app.pinkie.LocalAction
 import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
+import ai.openclaw.app.pinkie.recentPapers
 import ai.openclaw.app.pinkie.timetable.Timetable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +17,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +55,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
@@ -70,6 +75,11 @@ internal fun NoticeSheet(
   val owner = remember { app.phoneData }
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
+  val state by app.directChat.state.collectAsState()
+  val papers = remember(state.messages) { recentPapers(state.messages) }
+  var paperId by remember { mutableStateOf<String?>(null) }
+  var allPapers by remember { mutableStateOf(false) }
+  val paper = papers.firstOrNull { it.id == paperId }
   var source by remember { mutableStateOf<String?>(null) }
   var outline by remember { mutableStateOf<String?>(null) }
   var pages by remember { mutableStateOf(emptyList<String>()) }
@@ -128,6 +138,7 @@ internal fun NoticeSheet(
   val reader = source == null && outline == null && pages.isNotEmpty()
   val heading =
     when {
+      paper != null -> paper.paper.name
       outline != null -> "整理提纲"
       preview -> "整理成通知"
       sent -> "已提交"
@@ -141,6 +152,7 @@ internal fun NoticeSheet(
   fun back() {
     problem = null
     when {
+      paperId != null -> paperId = null
       outline != null -> {
         outline = null
         expanded = false
@@ -172,7 +184,7 @@ internal fun NoticeSheet(
     val scroll = rememberScrollState()
     LaunchedEffect(heading, page) { scroll.scrollTo(0) }
     Row(wide, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      if (preview || (pages.isNotEmpty() && !saved && !sent)) {
+      if (paper != null || preview || (pages.isNotEmpty() && !saved && !sent)) {
         IconButton(onClick = ::back) { Icon(PocketGlyph.KeyboardArrowLeft, "返回", tint = ink.ink) }
       } else {
         androidx.compose.foundation.layout
@@ -201,7 +213,15 @@ internal fun NoticeSheet(
     }
     Column(wide.verticalScroll(scroll).animateContentSize(Motion.travel()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       val selected = outline
-      if (selected != null) {
+      if (paper != null) {
+        ComputerPaperRow(
+          paper,
+          onRevise = { entry, change ->
+            if (owner !== app.phoneData) "对话已切换" else app.directChat.sendRevision(entry, change).also { if (it == null) onClose() }
+          },
+          embedded = true,
+        )
+      } else if (selected != null) {
         val prompt = remember(selected) { FileReaderText.outline(selected) }
         SelectionContainer {
           Text(selected, fontFamily = songti, fontSize = 16.sp, lineHeight = 30.sp, color = ink.ink)
@@ -285,7 +305,7 @@ internal fun NoticeSheet(
                 if (app.phoneData === owner && app.directChat.askFile(excerpt, question.ifBlank { "总结这页的要点" })) {
                   onClose()
                 } else {
-                  problem = "请等当前回复结束"
+                  problem = "正在阅读，请稍后再试"
                 }
               }
             }
@@ -322,6 +342,38 @@ internal fun NoticeSheet(
           }
         }
         Text("TXT · MD · CSV · TSV　64 KB", color = ink.inkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (papers.isNotEmpty()) {
+          Row(wide, verticalAlignment = Alignment.CenterVertically) {
+            Text("最近文档", Modifier.weight(1f), fontFamily = songti, color = ink.inkSoft)
+            if (papers.size > 3) TextButton(onClick = { allPapers = !allPapers }) { Text(if (allPapers) "收起" else "全部") }
+          }
+          Column {
+            (if (allPapers) papers else papers.take(3)).forEach { entry ->
+              Row(
+                wide
+                  .clickable(enabled = !reading) {
+                    problem = null
+                    paperId = entry.id
+                  }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Text(
+                  entry.paper.content
+                    .lineSequence()
+                    .first(),
+                  Modifier.weight(1f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  fontFamily = songti,
+                  color = ink.ink,
+                )
+                Text(entry.paper.name, style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+                Icon(PocketGlyph.KeyboardArrowRight, null, Modifier.size(16.dp), tint = ink.inkSoft)
+              }
+            }
+          }
+        }
       } else {
         val review = remember(timetable, time) { LocalNotice.review(timetable, time) }
         val clean = title.trim()
@@ -365,10 +417,11 @@ internal fun NoticeSheet(
             MainPill("加入待办", wide, enabled = canUse) {
               if (!saved && review != null && owner === app.phoneData) {
                 try {
-                  val reminders = review.reminder(minutes, System.currentTimeMillis())
-                  val receipt = owner.todos.add(clean, review.due, timed = true, remind = reminders)
+                  val action = LocalAction()
+                  val added = action.saveNotice(owner.todos, clean, review, minutes)
                   saved = true
-                  problem = if (receipt.before == null) null else "已有待办，保留原提醒"
+                  problem = if (added) null else "已有待办，保留原提醒"
+                  app.directChat.reportLocal(action.id, "加入待办：$clean", problem ?: "已加入待办 · $time")
                   haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 } catch (e: Exception) {
                   problem = (e as? PinkieException)?.message ?: "未能保存"

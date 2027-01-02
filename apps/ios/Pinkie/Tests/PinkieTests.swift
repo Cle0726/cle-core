@@ -867,6 +867,21 @@ struct PlanAndMobileUXTests {
         #expect(toolStatusLabel(name: "plan_update", args: nil) == "正在更新计划")
     }
 
+    @Test func phoneWorkerPlanMatchesTheWireUUIDRegardlessOfClockSkew() async {
+        let id = "ABCDEF10-0000-4000-8000-000000000000"
+        let room = "agent:main:subagent:pinkie-phone:work-" + id.lowercased()
+        let pc = FakeComputer()
+        pc.answers["pinkie.plan.get"] = """
+        {"plan":{"sessionKey":"\(room)","runId":"\(id.lowercased())","updatedAt":1,"items":[{"text":"整理"}]}}
+        """
+        let store = PinkieWorkPlanStore(request: pc.request)
+        store.beginDirectTask(sessionKey: room, id: id, startedAt: 1000)
+        await store.refresh(sessionKey: room)
+        #expect(store.directPlan(taskKey: id)?.items.first?.text == "整理")
+        #expect(store.directPlan(taskKey: id + ":worker", settledAt: 1200) != nil)
+        #expect(store.directPlan(taskKey: "other") == nil)
+    }
+
     @Test func noPreviousPlanOnFreshDispatchOrLateReceipt() async {
         let room = "agent:main:pinkie-phone"
         func snapshot(_ stamp: Int64, room: String = "agent:main:pinkie-phone") -> String {
