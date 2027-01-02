@@ -123,15 +123,22 @@ final class PinkieDirectChat {
         guard !clean.isEmpty else { return }
         if !runKey.isEmpty, self.messages.contains(where: { $0.runKey == runKey }) { return }
         let body = title.isEmpty ? clean : "【\(result.rawValue) · \(title)】\n\(clean)"
-        self.messages.append(DirectChatMessage(
+        let receipt = DirectChatMessage(
             id: UUID().uuidString,
             role: "assistant",
             text: body,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
             fromComputer: true,
             runKey: runKey
-        ))
-        self.recordEnding(result.ending)
+        )
+        // Streaming, interruption recovery and retry all use the last user row.
+        // A background receipt belongs above that open turn, not in its reply slot.
+        if (self.sending || self.canRetry), self.messages.last?.role == "user" {
+            self.messages.insert(receipt, at: self.messages.count - 1)
+        } else {
+            self.messages.append(receipt)
+            self.recordEnding(result.ending)
+        }
         self.persist()
     }
 

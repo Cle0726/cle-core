@@ -304,4 +304,28 @@ struct DirectChatTests {
         }
         #expect(calls == 0)
     }
+
+    @Test @MainActor func computerReceiptDoesNotStealPhoneRetryOrInterruptRecovery() async {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chat = PinkieDirectChat(file: file)
+        chat.bind(username: "a")
+        #expect(chat.send("几点下课？", timetable: Timetable()))
+        chat.appendComputerResult(title: "报告", text: "第一份", runKey: "1")
+        let restored = PinkieDirectChat(file: file)
+        restored.bind(username: "a")
+        #expect(restored.canRetry)
+        #expect(restored.messages.last?.text == "几点下课？")
+
+        // The default test transport fails. A second receipt must not hide the retry either.
+        await chat.waitForIdle()
+        #expect(chat.canRetry)
+        chat.appendComputerResult(title: "报告", text: "第二份", runKey: "2")
+        #expect(chat.canRetry)
+        #expect(chat.messages.filter { $0.fromComputer == true }.allSatisfy { $0.failed != true })
+        chat.setTransport { turns, _ in turns.last?.content == "几点下课？" ? "两点。" : "错位" }
+        #expect(chat.retry(timetable: Timetable()))
+        await chat.waitForIdle()
+        #expect(chat.messages.map(\.text) == ["【电脑完成 · 报告】\n第一份", "【电脑完成 · 报告】\n第二份", "几点下课？", "两点。"])
+    }
 }
