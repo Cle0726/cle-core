@@ -18,8 +18,17 @@
   height: 100%;
 }
 
-.dashboard-header:has(> .pinkie-tabs) > .laolao-usage,
-.chat-pane__header:has(> .pinkie-tabs) > .laolao-usage {
+.dashboard-header:has(> .pinkie-tabs) > .laolao-usage {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.dashboard-header:has(> .pinkie-tabs)
+  > .laolao-usage
+  > .laolao-usage__chip:not(.laolao-usage__chip--runtime):not(.laolao-usage__chip--cost) {
+  display: none;
+}
+.dashboard-header:has(> .pinkie-tabs .pinkie-tab:nth-of-type(2)) > .laolao-usage,
+.chat-pane__header:has(> .pinkie-tabs .pinkie-tab:nth-of-type(2)) > .laolao-usage {
   display: none;
 }
 
