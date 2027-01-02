@@ -1,18 +1,33 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.NodeApp
+import ai.openclaw.app.pinkie.FileReaderText
 import ai.openclaw.app.pinkie.LocalNotice
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.timetable.Timetable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,8 +39,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,17 +69,29 @@ internal fun NoticeSheet(
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
   var source by remember { mutableStateOf<String?>(null) }
+  var pages by remember { mutableStateOf(emptyList<String>()) }
+  var needle by remember { mutableStateOf("") }
+  var page by remember { mutableIntStateOf(0) }
+  var question by remember { mutableStateOf("") }
   var problem by remember { mutableStateOf<String?>(null) }
   var title by remember { mutableStateOf("") }
   var time by remember { mutableStateOf("") }
   var minutes by remember { mutableIntStateOf(30) }
   var saved by remember { mutableStateOf(false) }
   var sent by remember { mutableStateOf(false) }
+  var asking by remember { mutableStateOf(false) }
+  var searching by remember { mutableStateOf(false) }
+  var expanded by remember { mutableStateOf(false) }
   var preview by remember { mutableStateOf(false) }
   LaunchedEffect(app.phoneData) { if (app.phoneData !== owner) onClose() }
 
   fun opened(text: String) {
     if (app.phoneData !== owner) return
+    pages = FileReaderText.pages(text)
+    problem = null
+  }
+
+  fun reviewPage(text: String) {
     source = text
     // A one-line notice can contain the entire private body. Never prefill it as a title.
     val first = text.substringBefore('\n', "").trim()
@@ -85,92 +122,229 @@ internal fun NoticeSheet(
       }
     }
 
-  GlassSheet(behind, onClose, if (source == null) "常用工具" else "核对通知", letter = true) {
+  val reader = source == null && pages.isNotEmpty()
+  val heading =
+    when {
+      preview -> "整理成通知"
+      sent -> "已提交"
+      saved -> "待办"
+      source != null -> "日程"
+      reader -> "读文件"
+      else -> "打开"
+    }
+  val haptics = LocalHapticFeedback.current
+
+  fun back() {
+    problem = null
+    when {
+      preview -> {
+        preview = false
+        expanded = false
+      }
+      saved || sent -> onClose()
+      source != null -> source = null
+      asking -> asking = false
+      searching -> {
+        searching = false
+        needle = ""
+        page = 0
+      }
+      else -> {
+        pages = emptyList()
+        page = 0
+        question = ""
+      }
+    }
+  }
+
+  // This letter supplies its own compact heading and inline navigation.
+  GlassSheet(behind, onClose, "", letter = true) {
     val wide = Modifier.fillMaxWidth()
     val ink = LocalGlass.current
-    Column(wide.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      val text = source
-      if (text == null) {
-        Text("选一份通知，核对开始时间和课表。原文只在手机上读取。", color = ink.ink)
-        MainPill("选择手机文件", wide, busy = reading) {
-          try {
-            picker.launch(arrayOf("text/plain", "text/markdown"))
-          } catch (_: android.content.ActivityNotFoundException) {
-            problem = "找不到文件选择器，请把通知粘贴到聊天输入框。"
-          }
-        }
-        QuietPill("用输入框里的通知", wide, enabled = !reading && draft.isNotBlank()) {
-          if (draft.toByteArray().size > LocalNotice.LIMIT) {
-            problem = "请只粘贴 64 KB 以内的通知片段。"
+    val scroll = rememberScrollState()
+    LaunchedEffect(heading, page) { scroll.scrollTo(0) }
+    Row(wide, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      if (preview || (pages.isNotEmpty() && !saved && !sent)) {
+        IconButton(onClick = ::back) { Icon(PocketGlyph.KeyboardArrowLeft, "返回", tint = ink.ink) }
+      } else {
+        androidx.compose.foundation.layout
+          .Spacer(Modifier.size(48.dp))
+      }
+      Text(heading, fontFamily = songti, fontWeight = FontWeight.SemiBold, color = ink.ink)
+      if (reader) {
+        IconButton(onClick = {
+          searching = !searching
+          needle = ""
+          page = 0
+          problem = null
+        }) {
+          if (searching) {
+            Icon(PocketGlyph.Close, "收起查找", tint = ink.inkSoft)
           } else {
-            opened(draft.trim())
+            Canvas(Modifier.size(21.dp).semantics { contentDescription = "查找" }) {
+              drawCircle(ink.inkSoft, 6.dp.toPx(), Offset(9.dp.toPx(), 9.dp.toPx()), style = Stroke(1.6.dp.toPx()))
+              drawLine(ink.inkSoft, Offset(13.dp.toPx(), 13.dp.toPx()), Offset(19.dp.toPx(), 19.dp.toPx()), 1.6.dp.toPx())
+            }
           }
         }
-        Text("支持 UTF-8 文本，最多 64 KB。图片和其他文件可从电脑对话发送。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+      } else {
+        IconButton(onClick = onClose) { Icon(PocketGlyph.Close, "关闭", tint = ink.inkSoft) }
+      }
+    }
+    Column(wide.verticalScroll(scroll).animateContentSize(Motion.travel()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      if (reader) {
+        val matches = remember(pages, needle) { pages.indices.filter { pages[it].contains(needle.trim(), ignoreCase = true) } }
+        if (searching) {
+          GlassField(needle, {
+            needle = it.take(80)
+            page = 0
+            problem = null
+          }, "查找")
+        }
+        val index = matches.getOrNull(page)
+        if (index == null) {
+          Text("没有匹配项", color = ink.inkSoft)
+        } else {
+          val excerpt = pages[index]
+
+          fun flip(delta: Int) {
+            if (page + delta !in matches.indices) return
+            page += delta
+            problem = null
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+          AnimatedContent(
+            targetState = index,
+            transitionSpec = {
+              val direction = if (targetState > initialState) 1 else -1
+              (slideInHorizontally(Motion.travel()) { direction * it / 8 } + fadeIn(Motion.fade())) togetherWith fadeOut(Motion.fade())
+            },
+            label = "read page",
+          ) { number ->
+            val content = pages.getOrNull(number).orEmpty()
+            val first = content.substringBefore('\n', "").trim().takeIf { number == 0 && it.length in 1..24 }
+            SelectionContainer {
+              Column(
+                wide.padding(horizontal = 4.dp, vertical = 10.dp).pointerInput(index, needle) {
+                  var drag = 0f
+                  detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onDragEnd = { if (kotlin.math.abs(drag) > 56.dp.toPx()) flip(if (drag < 0) 1 else -1) },
+                  ) { _, amount -> drag += amount }
+                },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                if (first != null) Text(first, fontFamily = songti, fontSize = 24.sp, color = ink.ink)
+                Text(if (first == null) content else content.substringAfter('\n'), fontFamily = songti, fontSize = 16.sp, lineHeight = 30.sp, color = ink.ink)
+              }
+            }
+          }
+          if (pages.size > 1) {
+            Row(wide, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+              IconButton(onClick = { flip(-1) }, enabled = page > 0) { Icon(PocketGlyph.KeyboardArrowLeft, "上一页") }
+              Text("${index + 1}  /  ${pages.size}", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+              IconButton(onClick = { flip(1) }, enabled = page < matches.lastIndex) { Icon(PocketGlyph.KeyboardArrowRight, "下一页") }
+            }
+          }
+          if (asking) {
+            Row(wide, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+              GlassField(question, { if (it.length <= 200) question = it }, "问碧琪…", Modifier.weight(1f))
+              MainPill(if (question.isBlank()) "总结本页" else "发送", enabled = excerpt.isNotBlank()) {
+                if (app.phoneData === owner && app.directChat.askFile(excerpt, question.ifBlank { "总结这页的要点" })) {
+                  onClose()
+                } else {
+                  problem = "请等当前回复结束"
+                }
+              }
+            }
+            Text("本页发给在线模型 · 问答保留在聊天", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+          } else {
+            Row(wide, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              QuietPill("核对日程", Modifier.weight(1f)) { reviewPage(excerpt) }
+              MainPill("问碧琪", Modifier.weight(1f)) { asking = true }
+            }
+          }
+        }
+      } else if (source == null) {
+        MainPill("选择文件", wide, busy = reading) {
+          try {
+            picker.launch(arrayOf("text/plain", "text/markdown", "text/csv", "text/tab-separated-values"))
+          } catch (_: android.content.ActivityNotFoundException) {
+            problem = "无法选文件，可用输入框文字"
+          }
+        }
+        if (draft.isNotBlank()) {
+          QuietPill("使用输入框文字", wide, enabled = !reading) {
+            if (draft.toByteArray().size > LocalNotice.LIMIT) problem = "文字超过 64 KB" else opened(draft.trim())
+          }
+        }
+        Text("TXT · MD · CSV · TSV　64 KB", color = ink.inkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
       } else {
         val review = remember(timetable, time) { LocalNotice.review(timetable, time) }
         val clean = title.trim()
         val canUse = review != null && clean.isNotBlank() && clean.length <= 80
-        val locked = saved || sent || preview
-        Column(wide.letterPaper(airmail = true).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(text.take(500), maxLines = 5, color = ink.inkSoft, style = MaterialTheme.typography.bodySmall)
-          Text(review?.check ?: "请填写开始时间，例如 2027-09-08 15:00", color = ink.ink)
-        }
-        if (locked) {
-          Text("$clean · $time", color = ink.ink)
-        } else {
-          GlassField(title, { title = it.take(80) }, "活动名称")
-          GlassField(time, { time = it }, "年-月-日 时:分（本地时间）")
-        }
-        if (saved) {
-          Text("已保存，可在「待办」中查看或修改。", color = ink.ink)
-        } else if (!preview) {
-          Row(wide, horizontalArrangement = Arrangement.SpaceBetween) {
-            for (m in listOf(0, 10, 30, 60)) {
-              TextButton(onClick = { minutes = m }) {
-                val label = if (m == 0) "不提醒" else "$m 分"
-                Text(if (m == minutes) "✓ $label" else label)
-              }
-            }
+        if (preview) {
+          Text(clean, fontFamily = songti, fontSize = 24.sp, color = ink.ink)
+          Text(time, color = ink.inkSoft)
+          TextButton(onClick = { expanded = !expanded }, modifier = wide) {
+            Text("查看发送内容", Modifier.weight(1f))
+            Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, null)
           }
-          Text("只核对开始时刻。保存的待办会按现有设置同步。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
-          MainPill(if (minutes == 0) "确认加入待办" else "确认添加 · 提前 $minutes 分钟提醒", wide, enabled = canUse) {
-            if (!saved && review != null && owner === app.phoneData) {
-              try {
-                val reminders = review.reminder(minutes, System.currentTimeMillis())
-                val receipt = owner.todos.add(clean, review.due, timed = true, remind = reminders)
-                saved = true
-                problem = if (receipt.before == null) null else "已有同名同时间的待办，沿用原提醒，没有重复添加。"
-              } catch (e: Exception) {
-                problem = (e as? PinkieException)?.message ?: "没有保存，请稍后再试。"
-              }
-            }
-          }
-        }
-        if (sent) {
-          Text("已请求电脑整理，回到聊天看进度。", color = ink.ink)
-        } else if (preview) {
-          Text("只发送以下内容，不附原文或课表：", color = ink.inkSoft)
-          Text(LocalNotice.brief(clean, time), color = ink.ink)
-          MainPill("发送给电脑", wide) {
+          if (expanded) Text(LocalNotice.brief(clean, time), color = ink.inkSoft)
+          MainPill("发送给电脑", wide, enabled = canUse) {
             if (!sent && owner === app.phoneData) {
               problem = app.directChat.sendNotice(clean, time)
               sent = problem == null
+              if (sent) preview = false
             }
           }
-          QuietPill("返回", wide) {
-            preview = false
-            problem = null
-          }
         } else {
-          QuietPill("交给电脑整理文档…", wide, enabled = canUse) {
-            preview = true
-            problem = null
+          if (sent || saved) {
+            Text(if (sent) "已请求整理" else "已加入待办", color = ink.ok, fontSize = 20.sp)
+            Text("$clean · $time", color = ink.ink)
+            MainPill("完成", wide, onClick = onClose)
+          } else {
+            GlassField(title, { title = it.take(80) }, "活动名称")
+            GlassField(time, { time = it }, "年-月-日 时:分")
+            Text(review?.check ?: "例如 2027-09-08 15:00", color = if (review?.check == "开始时无课") ink.ok else ink.inkSoft)
+            Text("提前提醒", color = ink.inkSoft, style = MaterialTheme.typography.bodySmall)
+            Row(wide.background(ink.cell, CircleShape), horizontalArrangement = Arrangement.SpaceEvenly) {
+              for (m in listOf(0, 10, 30, 60)) {
+                TextButton(onClick = {
+                  if (minutes != m) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  minutes = m
+                  problem = null
+                }, modifier = Modifier.weight(1f).background(if (m == minutes) ink.picked else androidx.compose.ui.graphics.Color.Transparent, CircleShape)) {
+                  Text(if (m == 0) "无" else "$m 分", color = if (m == minutes) ink.primary else ink.inkSoft)
+                }
+              }
+            }
+            MainPill("加入待办", wide, enabled = canUse) {
+              if (!saved && review != null && owner === app.phoneData) {
+                try {
+                  val reminders = review.reminder(minutes, System.currentTimeMillis())
+                  val receipt = owner.todos.add(clean, review.due, timed = true, remind = reminders)
+                  saved = true
+                  problem = if (receipt.before == null) null else "已有待办，保留原提醒"
+                  haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                } catch (e: Exception) {
+                  problem = (e as? PinkieException)?.message ?: "未能保存"
+                }
+              }
+            }
+          }
+          if (!sent) {
+            TextButton(onClick = {
+              preview = true
+              problem = null
+            }, modifier = wide, enabled = canUse) {
+              Icon(PocketGlyph.DesktopWindows, null, Modifier.size(18.dp))
+              Text("电脑整理成文档", Modifier.padding(start = 8.dp))
+            }
           }
         }
       }
       problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-      QuietPill(if (saved || sent) "完成" else "取消", wide, onClick = onClose)
     }
   }
 }

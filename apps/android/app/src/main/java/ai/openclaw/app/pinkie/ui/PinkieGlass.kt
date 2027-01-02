@@ -566,7 +566,7 @@ internal fun GlassSheet(
         .glass(behind, Radii.sheet)
         .padding(18.dp),
     ) {
-      if (title != page) {
+      if (title.isNotEmpty() && title != page) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.ink)
         Spacer(Modifier.size(12.dp))
       }
@@ -635,7 +635,7 @@ internal fun GlassSheet(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(18.dp),
       ) {
-        SheetHead(title)
+        if (title.isNotEmpty()) SheetHead(title)
         content()
       }
     }
@@ -769,9 +769,9 @@ private fun GrowingSheet(
               alpha = if (preview == null) ((at - 0.3f) / 0.55f).coerceIn(0f, 1f) else (at / 0.5f).coerceIn(0f, 1f)
             }.padding(18.dp),
       ) {
-        if (letter) {
+        if (letter && title.isNotEmpty()) {
           Text(title, Modifier.padding(vertical = Space.S), fontFamily = songti, color = colors.primary, style = MaterialTheme.typography.labelLarge)
-        } else {
+        } else if (title.isNotEmpty()) {
           SheetHead(title)
         }
         CompositionLocalProvider(LocalGrowFrom provides null) { content() }

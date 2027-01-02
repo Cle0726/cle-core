@@ -3,6 +3,16 @@ import Testing
 @testable import Pinkie
 
 struct LocalNoticeTests {
+    @Test func relativeTimesRollOverButAmbiguousNoticesStayBlank() throws {
+        let today = try #require(Day(year: 2027, month: 12, day: 31))
+        #expect(LocalNotice.suggest("明天下午三点半到场", today: today) == "2028-01-01 15:30")
+        #expect(LocalNotice.suggest("后天下午两点05分", today: today) == "2028-01-02 14:05")
+        #expect(LocalNotice.suggest("今天上午9点", today: today) == "2027-12-31 09:00")
+        for text in ["今天或明天上午9点", "明天上午十点或十一点", "明天 2027-12-31 10:00", "大后天15:00", "明天3点一刻"] {
+            #expect(LocalNotice.suggest(text, today: today).isEmpty)
+        }
+    }
+
     @Test func aReplyIsNotProofThatAFileWasDelivered() {
         #expect(ComputerResult.forReply(" 文档未确认：没有提交。") == .failed)
         #expect(ComputerResult.forReply("请先核对。") == .replied)
@@ -34,8 +44,8 @@ struct LocalNoticeTests {
         let course = Course(id: "art", name: "设计史", day: 3, start: "13:00", end: "14:00")
         let table = Timetable(semesterStart: "2027-09-06", courses: [course])
         #expect(LocalNotice.review(table, "2027-09-08 13:00")?.check == "开始时有课：设计史")
-        #expect(LocalNotice.review(table, "2027-09-08 14:00")?.check == "活动开始时没有排课。")
-        #expect(LocalNotice.review(table, "2027-01-01 12:00")?.check.contains("自行核对") == true)
+        #expect(LocalNotice.review(table, "2027-09-08 14:00")?.check == "开始时无课")
+        #expect(LocalNotice.review(table, "2027-01-01 12:00")?.check.contains("当前学期") == true)
         #expect(LocalNotice.review(Timetable(), "2027-09-08 14:00")?.check.contains("无法核对") == true)
         let review = NoticeReview(due: 3600000, check: "")
         #expect(try review.reminder(30, now: 0) == [1800000])

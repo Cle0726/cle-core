@@ -10,9 +10,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 class LocalNoticeTest {
+  @Test
+  fun relativeTimesRollOverButAmbiguousNoticesStayBlank() {
+    val today = LocalDate.of(2027, 12, 31)
+    assertEquals("2028-01-01 15:30", LocalNotice.suggest("明天下午三点半到场", today))
+    assertEquals("2028-01-02 14:05", LocalNotice.suggest("后天下午两点05分", today))
+    assertEquals("2027-12-31 09:00", LocalNotice.suggest("今天上午9点", today))
+    for (ambiguous in listOf("今天或明天上午9点", "明天上午十点或十一点", "明天 2027-12-31 10:00", "大后天15:00", "明天3点一刻")) {
+      assertEquals("", LocalNotice.suggest(ambiguous, today))
+    }
+  }
+
   @Test
   fun aReplyIsNotProofThatAFileWasDelivered() {
     assertEquals(ComputerResult.FAILED, ComputerResult.forReply(" 文档未确认：没有提交。"))
@@ -46,8 +58,8 @@ class LocalNoticeTest {
 
     fun check(at: String): String = requireNotNull(LocalNotice.review(table, at, ZoneOffset.UTC)).check
     assertEquals("开始时有课：设计史", check("2027-09-08 13:00"))
-    assertEquals("活动开始时没有排课。", check("2027-09-08 14:00"))
-    assertTrue(check("2027-01-01 12:00").contains("自行核对"))
+    assertEquals("开始时无课", check("2027-09-08 14:00"))
+    assertTrue(check("2027-01-01 12:00").contains("当前学期"))
     val empty = requireNotNull(LocalNotice.review(Timetable(), "2027-09-08 14:00"))
     assertTrue(empty.check.contains("无法核对"))
   }

@@ -32,20 +32,37 @@ enum LocalNotice {
         return clean
     }
 
-    static func suggest(_ text: String) -> String {
-        func captures(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+    static func suggest(_ text: String, today: Day = Day(Date())) -> String {
+        func captures(_ pattern: String) -> [[String]] {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
             let hits = re.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            guard hits.count == 1, let hit = hits.first else { return nil }
-            return (1..<hit.numberOfRanges).map { i in
-                guard let range = Range(hit.range(at: i), in: text) else { return "" }
-                return String(text[range])
+            return hits.prefix(2).map { hit in
+                (1..<hit.numberOfRanges).map { i in
+                    guard let range = Range(hit.range(at: i), in: text) else { return "" }
+                    return String(text[range])
+                }
             }
         }
-        guard let d = captures(#"(?<![0-9])([0-9]{4})[-/.年]([0-9]{1,2})[-/.月]([0-9]{1,2})日?(?![0-9])"#),
-              let t = captures(#"(?<![0-9])(?:(上午|下午|晚上|中午)\s*)?([0-9]{1,2})[:：]([0-9]{2})(?![0-9])"#),
-              let y = Int(d[0]), let m = Int(d[1]), let day = Int(d[2]), let date = Day(year: y, month: m, day: day),
-              var hour = Int(t[1]), let minute = Int(t[2]), hour < 24, minute < 60 else { return "" }
+        let absolute = captures(#"(?<![0-9])([0-9]{4})[-/.年]([0-9]{1,2})[-/.月]([0-9]{1,2})日?(?![0-9])"#)
+        let days = captures(#"(今天|明天|(?<!大)后天)"#)
+        guard absolute.count + days.count == 1 else { return "" }
+        let date: Day
+        if let d = absolute.first {
+            guard let y = Int(d[0]), let m = Int(d[1]), let day = Int(d[2]),
+                  let explicit = Day(year: y, month: m, day: day) else { return "" }
+            date = explicit
+        } else {
+            guard let name = days.first?.first, let offset = ["今天", "明天", "后天"].firstIndex(of: name) else { return "" }
+            date = today + offset
+        }
+        let times = captures(
+            #"(?<![0-9零一二两三四五六七八九十])(?:(上午|下午|晚上|中午)\s*)?([0-9]{1,2}|十[一二]?|[一二两三四五六七八九])"# +
+            #"(?:[:：]([0-9]{2})|点(半|[0-9]{1,2}分)?(?![零一二两三四五六七八九十半]))(?![0-9])"#)
+        let hours = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
+        guard times.count == 1, let t = times.first,
+              var hour = Int(t[1]) ?? hours.firstIndex(of: t[1] == "两" ? "二" : t[1]), hour < 24 else { return "" }
+        let minute = t[3] == "半" ? 30 : (Int(t[2]) ?? Int(t[3].dropLast()) ?? 0)
+        guard minute < 60 else { return "" }
         switch t[0] {
         case "": break
         case "上午": guard (1...11).contains(hour) else { return "" }
@@ -70,13 +87,13 @@ enum LocalNotice {
         if !conflicts.isEmpty {
             check = "开始时有课：" + conflicts.map(\.course.name).joined(separator: "、")
         } else if timetable.courses.isEmpty {
-            check = "还没有导入课表，无法核对。"
+            check = "未导入课表，无法核对"
         } else if week < 1 || week > timetable.totalWeeks {
-            check = "不在当前学期内，请自行核对。"
+            check = "不在当前学期内"
         } else if lessons.contains(where: { ($0.start ?? 1440) >= ($0.end ?? 0) }) {
-            check = "有课程时间不完整，请自行核对。"
+            check = "课程时间不完整"
         } else {
-            check = "活动开始时没有排课。"
+            check = "开始时无课"
         }
         return NoticeReview(due: due, check: check)
     }
