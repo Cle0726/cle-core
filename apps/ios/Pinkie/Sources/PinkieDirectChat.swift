@@ -441,8 +441,30 @@ func buildDirectSystemPrompt(
         lines.append("手机课表：已导入 \(timetable.courses.count) 门课程，\(remind)。")
         lines.append(contentsOf: formatDirectLessons(label: "今天", day: today, lessons: todayLessons))
         lines.append(contentsOf: formatDirectLessons(label: "明天", day: tomorrow, lessons: tomorrowLessons))
+        if let week {
+            lines.append(contentsOf: formatDirectWeekLessons(label: "本周课表", weekNumber: week, days: timetable.days(of: week), timetable: timetable))
+            lines.append(contentsOf: formatDirectWeekLessons(label: "下周课表", weekNumber: week + 1, days: timetable.days(of: week + 1), timetable: timetable))
+        }
+        lines.append(contentsOf: formatDirectTermOverview(timetable: timetable))
+        lines.append("以上为手机已同步的完整课表。回答今天、明天、本周、下周或任意周次课程时请直接据此回答；若某天或某周写明「无课」，就直接明确告知用户当前课表显示无课（并说明碧琪每天会自动检查教务更新，有新排课或调课会第一时间同步提醒），绝不要说没法确认，也不要让用户截图课表。")
     }
     return lines.joined(separator: "\n")
+}
+
+private func formatDirectLessonInline(_ lesson: Lesson) -> String {
+    let time: String
+    if let start = lesson.start, let end = lesson.end {
+        time = "\(clock(start))-\(clock(end))"
+    } else if let start = lesson.start {
+        time = clock(start)
+    } else if let from = lesson.from, let to = lesson.to {
+        time = "第\(from)-\(to)节"
+    } else {
+        time = "时间未定"
+    }
+    let room = lesson.room.isEmpty ? "" : " · \(lesson.room)"
+    let teacher = lesson.course.teacher.isEmpty ? "" : "（\(lesson.course.teacher)）"
+    return "\(time) \(lesson.course.name)\(room)\(teacher)"
 }
 
 private func formatDirectLessons(label: String, day: Day, lessons: [Lesson]) -> [String] {
@@ -453,19 +475,70 @@ private func formatDirectLessons(label: String, day: Day, lessons: [Lesson]) -> 
     }
     var rows = ["\(label)（\(parts.month!)月\(parts.day!)日 \(weekday)）："]
     for lesson in lessons {
+        rows.append("- \(formatDirectLessonInline(lesson))")
+    }
+    return rows
+}
+
+private func formatDirectWeekLessons(label: String, weekNumber: Int, days: [Day], timetable: Timetable) -> [String] {
+    guard let first = days.first?.parts, let last = days.last?.parts else { return [] }
+    let range = "\(first.month!)月\(first.day!)日-\(last.month!)月\(last.day!)日"
+    let scheduledDays = days.compactMap { day -> (Day, [Lesson], [Lesson])? in
+        let lessons = timetable.lessons(on: day)
+        let off = timetable.cancelled(on: day)
+        return (lessons.isEmpty && off.isEmpty) ? nil : (day, lessons, off)
+    }
+    if scheduledDays.isEmpty {
+        let reason = weekNumber > timetable.totalWeeks ? "超出本学期第\(timetable.totalWeeks)周范围" : "当前课表未排课"
+        return ["\(label)（第\(weekNumber)周，\(range)）：无课（\(reason)）"]
+    }
+    var rows = ["\(label)（第\(weekNumber)周，\(range)）："]
+    for (day, lessons, off) in scheduledDays {
+        let parts = day.parts
+        let weekday = directDayLabels[day.weekday - 1]
+        if !lessons.isEmpty {
+            let line = lessons.map(formatDirectLessonInline).joined(separator: "；")
+            rows.append("- \(parts.month!)月\(parts.day!)日 \(weekday)：\(line)")
+        }
+        if !off.isEmpty {
+            let names = off.map(\.course.name).joined(separator: "、")
+            rows.append("- \(parts.month!)月\(parts.day!)日 \(weekday) 停课：\(names)")
+        }
+    }
+    return rows
+}
+
+private func formatDirectTermOverview(timetable: Timetable) -> [String] {
+    let scheduledWeeks = Set(timetable.courses.flatMap(\.weeks)).sorted()
+    let startPart = timetable.semesterStart.map { "，开学参考日 \($0)" } ?? "，未设开学日期"
+    let weekPart = scheduledWeeks.isEmpty ? "，全部课程按每周排课" : "，有课周次：第\(weeksText(scheduledWeeks))周"
+    var rows = ["学期排课范围：共 \(timetable.totalWeeks) 周\(startPart)\(weekPart)。"]
+    let slotsByNumber = Dictionary(timetable.slots.map { ($0.number, $0) }, uniquingKeysWith: { _, latest in latest })
+    let ordered = timetable.courses.sorted { lhs, rhs in
+        (lhs.day, lhs.from ?? Int.max, lhs.start ?? "", lhs.name) < (rhs.day, rhs.from ?? Int.max, rhs.start ?? "", rhs.name)
+    }
+    let shown = ordered.prefix(80)
+    let suffix = ordered.count > shown.count ? "，展示前 \(shown.count) 条" : ""
+    rows.append("全部排课（共 \(ordered.count) 条\(suffix)）：")
+    for course in shown {
+        let day = directDayLabels[min(max(course.day - 1, 0), 6)]
+        let startMin = minutes(course.start ?? course.from.flatMap { slotsByNumber[$0]?.start })
+        let endMin = minutes(course.end ?? (course.to ?? course.from).flatMap { slotsByNumber[$0]?.end })
         let time: String
-        if let start = lesson.start, let end = lesson.end {
-            time = "\(clock(start))-\(clock(end))"
-        } else if let start = lesson.start {
-            time = clock(start)
-        } else if let from = lesson.from, let to = lesson.to {
+        if let startMin, let endMin {
+            time = "\(clock(startMin))-\(clock(endMin))"
+        } else if let startMin {
+            time = clock(startMin)
+        } else if let from = course.from, let to = course.to {
             time = "第\(from)-\(to)节"
+        } else if let from = course.from {
+            time = "第\(from)节"
         } else {
             time = "时间未定"
         }
-        let room = lesson.room.isEmpty ? "" : " · \(lesson.room)"
-        let teacher = lesson.course.teacher.isEmpty ? "" : "（\(lesson.course.teacher)）"
-        rows.append("- \(time) \(lesson.course.name)\(room)\(teacher)")
+        let room = course.room.isEmpty ? "" : " · \(course.room)"
+        let weeks = course.weeks.isEmpty ? "每周" : "第\(weeksText(course.weeks))周"
+        rows.append("- \(day) \(time) \(course.name)\(room)（\(weeks)）")
     }
     return rows
 }
