@@ -28,6 +28,25 @@ struct FileReaderTextTests {
         #expect(throws: PinkieProblem.self) { try LocalAction().calendar(title: "过期", review: review, now: 5000) }
     }
 
+    @MainActor @Test func dshChecksStatusOnceWhenTheConnectionSurvivesALostReply() async throws {
+        let pc = FakeComputer()
+        let child = PhoneWorker(parent: "agent:main:pinkie-phone", request: pc.request)
+        let id = child.id.uuidString.lowercased()
+        let job = DshJob(ticket: DshTicket(id: id, host: "one", title: "文稿"), resume: false)
+        let answer = jsonText(["engine": "dsh", "status": "done", "runId": id, "text": "新稿"])
+        let request: PinkieRequest = { method, params, _ in
+            pc.asked.append(method)
+            guard method == "pinkie.dsh.status" else { throw PinkieProblem(text: "未收到响应") }
+            let fields = try JSONDecoder().decode([String: String].self, from: Data(params.utf8))
+            #expect(fields == ["runId": id])
+            return Data(answer.utf8)
+        }
+        let task = ComputerTaskRequest(title: "整理文稿", prompt: "写文稿", engine: "draft")
+        let receipt = try await job.run(child: child, task: task, request: request) { _ in }
+        #expect(pc.asked == ["pinkie.dsh.submit", "pinkie.dsh.status"])
+        #expect(receipt.text == "新稿" && !receipt.pending)
+    }
+
     @MainActor @Test func dshReopensOnlyTheOriginalReceiptWithoutResubmitting() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

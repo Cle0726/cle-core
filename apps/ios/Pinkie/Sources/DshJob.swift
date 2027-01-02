@@ -29,6 +29,7 @@ struct DshJob {
         let failed = "未能生成文稿，请检查电脑的 DSH 执行端。"
         var submit = !self.resume
         var stopped = false
+        var recovered = false
         progress(self.resume ? "正在取回文稿" : "正在派发")
         do {
             for _ in 0...64 {
@@ -43,7 +44,19 @@ struct DshJob {
                     }
                     params = jsonText(["runId": self.ticket.id, "sessionKey": child.key, "kind": kind, "message": task.prompt])
                 }
-                let data = try await request("pinkie.dsh." + method, params, 10)
+                let data: Data
+                do {
+                    data = try await request("pinkie.dsh." + method, params, 10)
+                } catch let problem as PinkieProblem where problem.code == nil && !recovered {
+                    // A missing response is not a rejected request. Only check the original ID.
+                    try Task.checkCancellation()
+                    recovered = true
+                    submit = false
+                    if cancel { stopped = true }
+                    progress("正在核对进度")
+                    try await Task.sleep(for: .milliseconds(450))
+                    continue
+                }
                 try Task.checkCancellation()
                 submit = false
                 if cancel { stopped = true }

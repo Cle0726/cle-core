@@ -1,5 +1,6 @@
 package ai.openclaw.app.pinkie
 
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -48,6 +49,7 @@ internal class DshJob(
     val failed = WorkReceipt("未能生成文稿，请检查电脑的 DSH 执行端。", ComputerResult.FAILED)
     var submit = !resume
     var stopped = false
+    var recovered = false
     progress(if (resume) "正在取回文稿" else "正在派发")
     try {
       for (attempt in 0..64) {
@@ -71,7 +73,19 @@ internal class DshJob(
           } else {
             ref
           }
-        val raw = request("pinkie.dsh.$method", params, 10_000)
+        val raw =
+          try {
+            request("pinkie.dsh.$method", params, 10_000)
+          } catch (_: GatewayRequestOutcomeUnknown) {
+            // The socket may still be alive. Reconcile once; never resend a possibly applied write.
+            if (recovered) return unknown
+            recovered = true
+            submit = false
+            if (cancel) stopped = true
+            progress("正在核对进度")
+            delay(450)
+            continue
+          }
         submit = false
         if (cancel) stopped = true
         val row = Json.parseToJsonElement(raw).jsonObject

@@ -1,6 +1,7 @@
 package ai.openclaw.app.pinkie
 
 import ai.openclaw.app.chat.ChatSendOutcome
+import ai.openclaw.app.gateway.GatewayRequestOutcomeUnknown
 import ai.openclaw.app.gateway.GatewayRequestRejected
 import ai.openclaw.app.gateway.GatewaySession
 import kotlinx.coroutines.runBlocking
@@ -79,6 +80,26 @@ class ComputerHandoffTest {
       assertTrue(!reopened.receiveDsh(ticket, WorkReceipt("迟到", ComputerResult.REPLIED)))
       file.delete()
       dir.delete()
+    }
+
+  @Test
+  fun aLostResponseOnAnOpenConnectionGetsOneReadOnlyRecovery() =
+    runTest {
+      for (outage in listOf(false, true)) {
+        val calls = mutableListOf<String>()
+        val worker = PhoneWorker("agent:main:pinkie-phone") { _, _, _ -> error("no chat.send") }
+        val job = DshJob(DshTicket(worker.id, "host", "文稿"), false)
+        val receipt =
+          job.run(worker, ComputerTaskRequest("整理文稿", "写文稿", "draft"), { method, raw, _ ->
+            calls += method
+            if (calls.size == 1 || outage) throw GatewayRequestOutcomeUnknown("request timeout")
+            assertEquals("""{"runId":"${worker.id}"}""", raw)
+            """{"engine":"dsh","runId":"${worker.id}","status":"done","text":"新稿"}"""
+          }) {}
+        assertEquals(listOf("pinkie.dsh.submit", "pinkie.dsh.status"), calls)
+        assertEquals(outage, receipt.pending)
+        if (!outage) assertEquals(ComputerResult.REPLIED, receipt.result)
+      }
     }
 
   @Test
