@@ -1,9 +1,14 @@
 package ai.openclaw.app.pinkie.ui
 
+import ai.openclaw.app.GatewayExecApprovalSummary
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.pinkie.DirectChatMessage
 import ai.openclaw.app.pinkie.DirectChatState
+import ai.openclaw.app.pinkie.PinkieCard
+import ai.openclaw.app.pinkie.PinkieCards
+import ai.openclaw.app.pinkie.PinkieWorkPlan
 import ai.openclaw.app.pinkie.timetable.Timetable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,8 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
@@ -49,12 +57,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.util.UUID
 
-/** Standalone phone conversation that works with zero computer paired or online. */
+internal data class DispatchedComputerTask(
+  val id: String,
+  val title: String,
+  val startedAtMs: Long,
+  val baselineAssistantId: String?,
+  val sawRunning: Boolean = false,
+)
+
+/** Primary phone conversation with instant local history plus live computer-task progress and cards. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DirectChatPane(
@@ -64,6 +81,18 @@ internal fun DirectChatPane(
   timetable: Timetable,
   behind: HazeState,
   notice: @Composable () -> Unit = {},
+  cards: List<PinkieCard> = emptyList(),
+  answers: PinkieCards = app.pinkieCards,
+  approvals: List<GatewayExecApprovalSummary> = emptyList(),
+  activePlan: PinkieWorkPlan? = null,
+  computerConnected: Boolean = false,
+  activeTask: DispatchedComputerTask? = null,
+  computerStatus: String? = null,
+  openedCard: String? = null,
+  onOpenCard: (PinkieCard, GrowFrom) -> Unit = { _, _ -> },
+  onResolveApproval: (String, String) -> Unit = { _, _ -> },
+  onOpenScreen: () -> Unit = {},
+  onStopComputerTask: () -> Unit = {},
   onSchedule: () -> Unit,
   onComputers: () -> Unit,
   schedule: @Composable () -> Unit,
@@ -93,8 +122,10 @@ internal fun DirectChatPane(
 
   val listState = rememberLazyListState()
   flights.AnchorSends(listState)
-  val hasLive = state.sending || !state.streamingText.isNullOrBlank()
+  val hasLive = state.sending || !state.streamingText.isNullOrBlank() || activeTask != null
   val isEmpty = state.messages.isEmpty() && !hasLive
+  val shownPlan = activePlan?.takeIf { it.items.isNotEmpty() && (activeTask != null || state.messages.lastOrNull()?.fromComputer == true) }
+  val waitingCount = if (computerConnected) approvals.size + cards.size else 0
   // When a reverse list fits on screen its top edge is fixed. Animating reverse
   // offsets in that case moves old rows down as the composer shrinks, then back up.
   val needsRoom = android.animation.ValueAnimator.areAnimatorsEnabled() && (listState.canScrollForward || listState.canScrollBackward)
@@ -110,7 +141,7 @@ internal fun DirectChatPane(
     if (ending.state == "error") haptics.performHapticFeedback(sendFailurePulse)
   }
 
-  LaunchedEffect(state.messages.size, state.streamingText?.length) {
+  LaunchedEffect(state.messages.size, state.streamingText?.length, activeTask?.id, shownPlan) {
     if (!reading && !isEmpty) {
       runCatching { listState.scrollToItem(0) }
     }
@@ -154,11 +185,27 @@ internal fun DirectChatPane(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = Space.M),
           ) {
+            if (activeTask != null) {
+              item(key = "computer-task:${activeTask.id}") {
+                ComputerTaskProgressCard(
+                  task = activeTask,
+                  status = computerStatus,
+                  onOpenScreen = onOpenScreen,
+                  onStop = onStopComputerTask,
+                )
+              }
+              if (shownPlan != null) {
+                item(key = "direct-plan-live") {
+                  MobilePlanCard(shownPlan, running = true)
+                }
+              }
+            }
             val broken = state.messages.lastOrNull { it.failed }?.id
+            val lastComputerIndex = state.messages.lastIndex.takeIf { it >= 0 && state.messages[it].fromComputer }
             for (i in state.messages.indices.reversed()) {
               val msg = state.messages[i]
-              if (msg.role == "assistant" && state.messages.getOrNull(i - 1)?.role == "user") continue
-              val answer = state.messages.getOrNull(i + 1)?.takeIf { msg.role == "user" && it.role == "assistant" }
+              if (msg.role == "assistant" && !msg.fromComputer && state.messages.getOrNull(i - 1)?.role == "user") continue
+              val answer = state.messages.getOrNull(i + 1)?.takeIf { msg.role == "user" && it.role == "assistant" && !it.fromComputer }
               if (state.replyingTo == msg.id || answer != null) {
                 item(key = "reply:${msg.id}") {
                   ReplySlot(answer?.text ?: state.streamingText, streaming = answer == null, flight = flights[msg.id])
@@ -172,6 +219,11 @@ internal fun DirectChatPane(
                   }
                 }
               }
+              if (activeTask == null && shownPlan != null && i == lastComputerIndex) {
+                item(key = "direct-plan-done") {
+                  MobilePlanCard(shownPlan, running = false)
+                }
+              }
             }
           }
           TopFade(top, listState.canScrollForward, Modifier.align(Alignment.TopCenter))
@@ -179,9 +231,10 @@ internal fun DirectChatPane(
           if (isEmpty) {
             DirectEmptyStage(
               hasTimetable = timetable.courses.isNotEmpty(),
+              computerConnected = computerConnected,
               onPrompt = sendPrompt,
               onSchedule = onSchedule,
-              onComputers = onComputers,
+              onComputers = if (computerConnected) onOpenScreen else onComputers,
               modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp).padding(bottom = bottomDp),
             )
           }
@@ -201,10 +254,26 @@ internal fun DirectChatPane(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      Arrival((waitingCount - 1).takeIf { it > 0 }, Modifier.onPage(HomeTab.CHAT)) { more ->
+        Text("还有 $more 件等你", style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkSoft)
+      }
       val shownError = attachNote ?: state.error?.takeUnless { state.messages.any { it.failed } }
       Arrival(shownError?.takeIf { it.isNotBlank() }, Modifier.onPage(HomeTab.CHAT)) { ReturnedLetter(it) }
+      if (computerConnected) {
+        val command = approvals.firstOrNull()
+        val waitingCard = command?.let { Waiting(it.id, command = it) } ?: cards.firstOrNull()?.let { Waiting(it.id, card = it) }
+        Arrival(waitingCard, Modifier.onPage(HomeTab.CHAT), identity = Waiting::id) { shown ->
+          val asked = shown.command
+          val card = shown.card
+          if (asked != null) {
+            CommandCard(asked, behind) { onResolveApproval(asked.id, it) }
+          } else if (card != null) {
+            CardPreview(answers, card, behind, onOpen = { onOpenCard(card, it) }, opened = openedCard == card.id)
+          }
+        }
+      }
       notice()
-      RibbonDock(behind, "direct-phone", reading, touch, state.sending, onSchedule) {
+      RibbonDock(behind, "direct-phone", reading, touch, state.sending || activeTask != null || waitingCount > 0, onSchedule) {
         DirectComposer(
           input = input,
           flights = flights,
@@ -252,10 +321,71 @@ private fun DirectMessageRow(
   }
 }
 
+@Composable
+private fun ComputerTaskProgressCard(
+  task: DispatchedComputerTask,
+  status: String?,
+  onOpenScreen: () -> Unit,
+  onStop: () -> Unit,
+) {
+  val colors = LocalGlass.current
+  val accent = MaterialTheme.colorScheme.primary
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .letterPaper()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)
+      Text(
+        "电脑正在执行：${task.title}",
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    if (!status.isNullOrBlank()) {
+      Text(status, style = MaterialTheme.typography.bodySmall, color = colors.inkSoft, maxLines = 2)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(
+        "看电脑",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = accent,
+        modifier =
+          Modifier
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.12f))
+            .clickable(onClick = onOpenScreen)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+      )
+      Text(
+        "停止",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.inkSoft,
+        modifier =
+          Modifier
+            .clip(CircleShape)
+            .background(colors.fill)
+            .clickable(onClick = onStop)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+      )
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DirectEmptyStage(
   hasTimetable: Boolean,
+  computerConnected: Boolean,
   onPrompt: (String) -> Unit,
   onSchedule: () -> Unit,
   onComputers: () -> Unit,
@@ -268,7 +398,7 @@ private fun DirectEmptyStage(
     verticalArrangement = Arrangement.spacedBy(Space.XL),
   ) {
     Text(
-      "手机上直接聊",
+      if (computerConnected) "直接和碧琪聊，电脑任务会自动派发" else "手机上直接聊，后台自动连电脑",
       fontFamily = songti,
       fontWeight = FontWeight.Bold,
       style = MaterialTheme.typography.titleLarge,
@@ -285,7 +415,7 @@ private fun DirectEmptyStage(
         QuickChip("导入课表") { onSchedule() }
       }
       QuickChip("帮我理一下今天的待办") { onPrompt("帮我理一下今天的待办计划吧") }
-      QuickChip("连接电脑") { onComputers() }
+      QuickChip(if (computerConnected) "看电脑屏幕" else "连接电脑") { onComputers() }
     }
   }
 }

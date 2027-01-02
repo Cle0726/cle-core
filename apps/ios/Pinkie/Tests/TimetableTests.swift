@@ -237,4 +237,43 @@ struct TimetableImportTests {
         #expect(!SchoolSite.isSearchEngine("https://jwxt.demo.edu.cn/login"))
         #expect(!SchoolSite.isSearchEngine("http://127.0.0.1:28765/other/"))
     }
+
+    @Test func ssoRootDomainMatchingAndPortalDiscovery() {
+        #expect(SchoolSite.rootDomain(of: "authserver.demo.edu.cn") == "demo.edu.cn")
+        #expect(SchoolSite.rootDomain(of: "zfjw.demo.net") == "demo.net")
+        #expect(SchoolSite.rootDomain(of: "127.0.0.1") == nil)
+        #expect(SchoolSite.rootDomain(of: "cn.bing.com") == nil)
+        #expect(SchoolSite.rootDomain(of: "edu.cn") == nil)
+
+        #expect(SchoolSite.isSSOLanding("https://authserver.demo.net/personalInfo/personCenter/index.html"))
+        #expect(SchoolSite.isSSOLanding("https://ids.demo.edu.cn/authserver/login"))
+        #expect(!SchoolSite.isSSOLanding("http://zfjw.demo.net/xtgl/index_initMenu.html"))
+        #expect(!SchoolSite.isSSOLanding("http://127.0.0.1:28765/jwglxt/xtgl/index_initMenu.html"))
+
+        let candidates = SchoolSite.portalCandidates(for: "https://authserver.demo.edu.cn/personalInfo/personCenter/index.html")
+        #expect(candidates.contains("https://jwxt.demo.edu.cn/"))
+        #expect(candidates.contains("https://zfjw.demo.edu.cn/"))
+        #expect(!candidates.contains("https://authserver.demo.edu.cn/"))
+
+        let demoNet = School(id: "demo_net", name: "测试理工学院", initial: "C", adapters: [
+            SchoolAdapter(name: "教务系统", script: "PINKIE-zhengfang.js", url: "http://zfjw.demo.net/xtgl/index_initMenu.html", note: "", by: "Pinkie"),
+        ])
+        let matchedByRoot = SchoolScripts.matchAdapter(for: "https://authserver.demo.net/personalInfo/personCenter/index.html", in: [demoNet])
+        #expect(matchedByRoot?.school.id == "demo_net")
+        #expect(matchedByRoot?.adapter.url == "http://zfjw.demo.net/xtgl/index_initMenu.html")
+
+        // Ambiguous root domains shared across multiple schools must never guess.
+        let dupA = School(id: "a", name: "甲校", initial: "J", adapters: [SchoolAdapter(name: "教务", script: "a.js", url: "https://a.shared.edu.cn/", note: "", by: "t")])
+        let dupB = School(id: "b", name: "乙校", initial: "Y", adapters: [SchoolAdapter(name: "教务", script: "b.js", url: "https://b.shared.edu.cn/", note: "", by: "t")])
+        #expect(SchoolScripts.matchAdapter(for: "https://authserver.shared.edu.cn/", in: [dupA, dupB]) == nil)
+
+        // Switching from model-based browser import to a matched script saves directly without waiting for review.
+        let store = TimetableStore(file: self.file) { _ in }
+        let importing = TimetableImport(school: "其他学校", store: store, model: { _ in "{}" })
+        importing.begin(.onlyNew, school: "测试理工学院", usesModel: false)
+        importing.receive(self.message("courses", self.classes))
+        importing.receive(self.message("done"))
+        #expect(store.timetable.school == "测试理工学院")
+        #expect(store.timetable.courses.map(\.name) == ["高数", "实验"])
+    }
 }

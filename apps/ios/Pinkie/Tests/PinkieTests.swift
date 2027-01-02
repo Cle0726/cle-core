@@ -552,10 +552,42 @@ struct ScreenTests {
 
     @Test func inputsReadTheWayTheComputerExpects() {
         let at = ScreenPoint(x: 0.25, y: 0.5)
+        let to = ScreenPoint(x: 0.75, y: 0.25)
         #expect(PinkieInput.click(at, double: true).json == #"{"button":"left","count":2,"kind":"click","x":0.25,"y":0.5}"#)
+        #expect(PinkieInput.move(at).json == #"{"kind":"move","x":0.25,"y":0.5}"#)
+        #expect(PinkieInput.drag(from: at, to: to).json == #"{"kind":"drag","x":0.25,"x2":0.75,"y":0.5,"y2":0.25}"#)
         #expect(PinkieInput.scroll(at, dx: 3, dy: -72)?.json == #"{"amount":3,"direction":"down","kind":"scroll","x":0.25,"y":0.5}"#)
         #expect(PinkieInput.scroll(at, dx: 3, dy: 5) == nil)
         #expect(PinkieInput.keys("ctrl+c").json == #"{"keys":"ctrl+c","kind":"key"}"#)
+    }
+
+    @Test func cursorMapsToViewAndMovesWithinScreenBounds() throws {
+        let map = ScreenMapper(view: CGSize(width: 400, height: 800), picture: CGSize(width: 1600, height: 800))
+        let center = try #require(map.viewPoint(ScreenPoint(x: 0.5, y: 0.5)))
+        #expect(abs(center.x - 200) < 1e-6)
+        #expect(abs(center.y - 400) < 1e-6)
+        let moved = map.moveCursor(ScreenPoint(x: 0.5, y: 0.5), by: CGSize(width: 100, height: -50), sensitivity: 1.0)
+        #expect(abs(moved.x - 0.75) < 1e-6)
+        #expect(abs(moved.y - 0.25) < 1e-6)
+        let clamped = map.moveCursor(ScreenPoint(x: 0.9, y: 0.1), by: CGSize(width: 900, height: -900))
+        #expect(clamped == ScreenPoint(x: 1, y: 0))
+    }
+
+    @MainActor @Test func inputQueueCoalescesMovesAndPrioritizesClicks() async {
+        let queue = PinkieInputQueue()
+        queue.enqueueMove(ScreenPoint(x: 0.1, y: 0.1))
+        queue.enqueueMove(ScreenPoint(x: 0.6, y: 0.7))
+        let click = PinkieInput.click(ScreenPoint(x: 0.6, y: 0.7))
+        queue.enqueue(click)
+        let first = await queue.next()
+        #expect(first == click)
+        queue.enqueueMove(ScreenPoint(x: 0.2, y: 0.3))
+        queue.enqueueMove(ScreenPoint(x: 0.8, y: 0.9))
+        let second = await queue.next()
+        #expect(second == PinkieInput.move(ScreenPoint(x: 0.8, y: 0.9)))
+        queue.finish()
+        let end = await queue.next()
+        #expect(end == nil)
     }
 
     @MainActor @Test func takingOverShowsWhoIsInControl() async throws {
@@ -795,5 +827,78 @@ struct FeelTests {
         #expect(!showsStop(pendingRuns: 0, nothingToSend: true))
         #expect(!showsStop(pendingRuns: 1, nothingToSend: false))
         #expect(showsStop(pendingRuns: 1, nothingToSend: true))
+    }
+}
+
+@MainActor
+struct PlanAndMobileUXTests {
+    private func message(_ role: String, _ text: String) -> OpenClawChatMessage {
+        OpenClawChatMessage(
+            role: role,
+            content: [OpenClawChatMessageContent(type: "text", text: text, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil)],
+            timestamp: 1)
+    }
+
+    @Test func visibleChatMessagesCollapsesAdjacentDuplicateAssistantRepliesOnly() {
+        let rows = [
+            self.message("user", "今天星期几?"),
+            self.message("assistant", "星期五，2027 年 1 月 1 日，元旦。"),
+            self.message("assistant", "星期五，2027 年 1 月 1 日，元旦。"),
+            self.message("user", "再说一遍"),
+            self.message("assistant", "星期五，2027 年 1 月 1 日，元旦。"),
+        ]
+        let visible = visibleChatMessages(rows)
+        #expect(visible.count == 4)
+        #expect(visible.filter { $0.role == "assistant" }.count == 2)
+    }
+
+    @Test func planInsertionIndexPlacesCardBeforeLiveTailOrFinalReply() {
+        let rows = [self.message("user", "帮我整理"), self.message("assistant", "整理好了")]
+        #expect(planInsertionIndex(rows: rows, hasPlan: false, hasLiveTail: false) == nil)
+        #expect(planInsertionIndex(rows: rows, hasPlan: true, hasLiveTail: true) == 2)
+        #expect(planInsertionIndex(rows: rows, hasPlan: true, hasLiveTail: false) == 1)
+        let pendingUserOnly = [self.message("user", "帮我整理")]
+        #expect(planInsertionIndex(rows: pendingUserOnly, hasPlan: true, hasLiveTail: false) == 1)
+    }
+
+    @Test func toolStatusLabelReadsPinkieStatusAndPlanUpdate() {
+        #expect(toolLabel("plan_update") == "正在更新计划")
+        #expect(toolStatusLabel(name: "exec", args: ["pinkieStatus": "正在核对下周课表"]) == "正在核对下周课表")
+        #expect(toolStatusLabel(name: "plan_update", args: nil) == "正在更新计划")
+    }
+
+    @Test func planStoreFetchesParsesLiveArgsAndHandlesUnsupportedGateway() async throws {
+        let pc = FakeComputer()
+        pc.answers["pinkie.plan.get"] = """
+        {"plan":{"title":"整理课表","explanation":"同步并核对下周安排","items":[
+          {"id":"1","text":"读取教务课表","status":"completed"},
+          {"id":"2","text":"同步到电脑端","status":"in_progress"}
+        ],"sessionKey":"agent:main:pinkie-phone"}}
+        """
+        let store = PinkieWorkPlanStore(request: pc.request)
+        await store.refresh(sessionKey: "agent:main:pinkie-phone")
+        let plan = try #require(store.plan)
+        #expect(plan.title == "整理课表")
+        #expect(plan.doneCount == 1 && plan.totalCount == 2 && !plan.isFinished)
+
+        let live = try #require(PinkieWorkPlan.fromToolArgs([
+            "title": "整理课表",
+            "items": [
+                ["id": "1", "text": "读取教务课表", "status": "completed"],
+                ["id": "2", "text": "同步到电脑端", "status": "completed"],
+            ],
+        ], sessionKey: "agent:main:pinkie-phone"))
+        #expect(live.isFinished)
+        #expect(live.headline.contains("2 项都完成了"))
+
+        store.select(sessionKey: "agent:main:other")
+        #expect(store.plan == nil)
+
+        let oldGateway = PinkieWorkPlanStore { _, _, _ in
+            throw PinkieProblem(text: "unknown method: pinkie.plan.get", code: "INVALID_REQUEST")
+        }
+        await oldGateway.refresh(sessionKey: "agent:main:pinkie-phone")
+        #expect(oldGateway.supported == false)
+        #expect(oldGateway.plan == nil)
     }
 }

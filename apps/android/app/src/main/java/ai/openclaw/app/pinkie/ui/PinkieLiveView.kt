@@ -3,11 +3,13 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.pinkie.PinkieException
 import ai.openclaw.app.pinkie.PinkieFrame
 import ai.openclaw.app.pinkie.PinkieInput
+import ai.openclaw.app.pinkie.PinkieInputQueue
 import ai.openclaw.app.pinkie.PinkieLiveScreen
 import ai.openclaw.app.pinkie.PinkieLiveState
 import ai.openclaw.app.pinkie.PinkiePictureQuality
 import ai.openclaw.app.pinkie.PinkieViewSize
 import ai.openclaw.app.pinkie.ScreenMapper
+import ai.openclaw.app.pinkie.ScreenPoint
 import ai.openclaw.app.ui.OpenClawSystemBarAppearance
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -81,8 +83,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,7 +112,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -352,15 +357,27 @@ internal fun LiveFullScreen(
   }
   LaunchedEffect(Unit) { if (takeOnOpen && !mine && state.available) action.run { live.takeOver() } }
   val take = rememberPoke { action.run { if (mine) live.handBack() else live.takeOver() } }
-  // Taps and scrolls go out one after another, in the order they were made.
-  val inputs = remember { Channel<PinkieInput>(Channel.UNLIMITED) }
+  // Actions go out strictly in order; mouse moves coalesce so slides stay responsive.
+  val inputs = remember { PinkieInputQueue() }
+  DisposableEffect(inputs) { onDispose { inputs.close() } }
   var failure by remember { mutableStateOf<String?>(null) }
   var focus by remember(state.control != null) { mutableStateOf(false) }
+  var trackpad by remember { mutableStateOf(true) }
+  var cursor by remember { mutableStateOf(ScreenPoint(0.5, 0.5)) }
+  var dragOrigin by remember { mutableStateOf<ScreenPoint?>(null) }
   // Zoomed close in, the picture is asked for again, sharper.
   var zoomed by remember { mutableStateOf(false) }
+  LaunchedEffect(mine) {
+    dragOrigin = null
+    if (mine) {
+      cursor = ScreenPoint(0.5, 0.5)
+      inputs.enqueueMove(cursor)
+    }
+  }
   LaunchedEffect(live, focus, zoomed) { live.followScreen(PinkieViewSize.FULL, focus = focus, zoomed = zoomed) }
   LaunchedEffect(live) {
-    for (input in inputs) {
+    while (true) {
+      val input = inputs.next() ?: break
       failure =
         try {
           live.send(input)
@@ -411,8 +428,13 @@ internal fun LiveFullScreen(
       ScreenPicture(
         live = live,
         mine = mine,
+        trackpad = trackpad,
+        cursor = cursor,
+        dragOrigin = dragOrigin,
         working = state.working != null,
-        onInput = { inputs.trySend(it) },
+        onCursorChange = { cursor = it },
+        onMove = { inputs.enqueueMove(it) },
+        onInput = { inputs.enqueue(it) },
         onZoom = { zoomed = PinkiePictureQuality.closeUp(zoomed, it) },
         modifier = Modifier.padding(horizontal = if (wide) 56.dp else 0.dp).fillMaxSize().hazeSource(behind),
       )
@@ -522,18 +544,124 @@ internal fun LiveFullScreen(
       ) {
         val words = action.problem ?: failure ?: problem ?: if (state.available) null else "这台电脑没有开放画面。"
         if (words != null) Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.glass(behind, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp))
+        if (mine && !keyboard) {
+          MouseControlBar(
+            behind = behind,
+            trackpad = trackpad,
+            dragging = dragOrigin != null,
+            onToggleMode = {
+              trackpad = !trackpad
+              dragOrigin = null
+            },
+            onLeftClick = { inputs.enqueue(PinkieInput.click(cursor)) },
+            onDoubleClick = { inputs.enqueue(PinkieInput.click(cursor, double = true)) },
+            onRightClick = { inputs.enqueue(PinkieInput.click(cursor, PinkieInput.Button.RIGHT)) },
+            onDragToggle = {
+              val start = dragOrigin
+              if (start == null) {
+                dragOrigin = cursor
+              } else {
+                dragOrigin = null
+                inputs.enqueue(PinkieInput.drag(start, cursor))
+              }
+            },
+            onScrollUp = { PinkieInput.scroll(cursor, 0f, 120f)?.let { inputs.enqueue(it) } },
+            onScrollDown = { PinkieInput.scroll(cursor, 0f, -120f)?.let { inputs.enqueue(it) } },
+          )
+        }
         if (!wide) toggleKeys()
-        if (mine && keyboard) KeyPanel(behind) { inputs.trySend(it) }
+        if (mine && keyboard) KeyPanel(behind) { inputs.enqueue(it) }
       }
     }
   }
 }
 
 @Composable
+private fun MouseControlBar(
+  behind: HazeState,
+  trackpad: Boolean,
+  dragging: Boolean,
+  onToggleMode: () -> Unit,
+  onLeftClick: () -> Unit,
+  onDoubleClick: () -> Unit,
+  onRightClick: () -> Unit,
+  onDragToggle: () -> Unit,
+  onScrollUp: () -> Unit,
+  onScrollDown: () -> Unit,
+) {
+  val accentColor = accent()
+  Row(
+    modifier = Modifier.glass(behind, CircleShape).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    @Composable
+    fun actionChip(
+      label: String,
+      highlighted: Boolean = false,
+      onClick: () -> Unit,
+    ) {
+      TextButton(
+        onClick = onClick,
+        modifier = Modifier.clip(CircleShape).background(if (highlighted) accentColor else Color.White.copy(alpha = 0.14f)),
+        contentPadding =
+          androidx.compose.foundation.layout
+            .PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+      ) { Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge) }
+    }
+    actionChip(if (trackpad) "鼠标·触控板" else "直点屏幕", highlighted = trackpad, onClick = onToggleMode)
+    actionChip("左键", onClick = onLeftClick)
+    actionChip("双击", onClick = onDoubleClick)
+    actionChip("右键", onClick = onRightClick)
+    actionChip(if (dragging) "松开拖放" else "拖放", highlighted = dragging, onClick = onDragToggle)
+    actionChip("↑滚", onClick = onScrollUp)
+    actionChip("↓滚", onClick = onScrollDown)
+  }
+}
+
+private fun DrawScope.drawMousePointer(
+  tip: Offset,
+  dragStart: Offset?,
+  accentColor: Color,
+) {
+  if (dragStart != null) {
+    drawLine(
+      color = accentColor,
+      start = dragStart,
+      end = tip,
+      strokeWidth = 2.dp.toPx(),
+      pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+    )
+    drawCircle(color = accentColor, radius = 5.dp.toPx(), center = dragStart)
+  }
+  val sx = 22.dp.toPx() / 22f
+  val sy = 26.dp.toPx() / 26f
+  val arrow =
+    Path().apply {
+      moveTo(tip.x, tip.y)
+      lineTo(tip.x, tip.y + 21f * sy)
+      lineTo(tip.x + 5.5f * sx, tip.y + 16.5f * sy)
+      lineTo(tip.x + 9.8f * sx, tip.y + 24.8f * sy)
+      lineTo(tip.x + 13.2f * sx, tip.y + 23.2f * sy)
+      lineTo(tip.x + 9.0f * sx, tip.y + 15.0f * sy)
+      lineTo(tip.x + 16.8f * sx, tip.y + 15.0f * sy)
+      close()
+    }
+  drawPath(arrow, color = Color.Black.copy(alpha = 0.45f), style = Stroke(width = 4.5.dp.toPx(), join = StrokeJoin.Round))
+  drawPath(arrow, color = accentColor)
+  drawPath(arrow, color = Color.White, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round))
+}
+
+@Composable
 private fun ScreenPicture(
   live: PinkieLiveScreen,
   mine: Boolean,
+  trackpad: Boolean,
+  cursor: ScreenPoint,
+  dragOrigin: ScreenPoint?,
   working: Boolean,
+  onCursorChange: (ScreenPoint) -> Unit,
+  onMove: (ScreenPoint) -> Unit,
   onInput: (PinkieInput) -> Unit,
   onZoom: (Float) -> Unit,
   modifier: Modifier = Modifier,
@@ -550,6 +678,10 @@ private fun ScreenPicture(
   var zoom by remember { mutableStateOf(1f) }
   var pan by remember { mutableStateOf(Offset.Zero) }
   val inControl by rememberUpdatedState(mine && frame?.desktop == true)
+  val isTrackpad by rememberUpdatedState(trackpad)
+  val currentCursor by rememberUpdatedState(cursor)
+  val setCursor by rememberUpdatedState(onCursorChange)
+  val sendMove by rememberUpdatedState(onMove)
   val send by rememberUpdatedState(onInput)
   val zoomedTo by rememberUpdatedState(onZoom)
   LaunchedEffect(Unit) { snapshotFlow { zoom }.collect { zoomedTo(it) } }
@@ -559,6 +691,7 @@ private fun ScreenPicture(
   fun mapper() = ScreenMapper(box.width.toFloat(), box.height.toFloat(), latest?.width ?: 0, latest?.height ?: 0, zoom, pan.x, pan.y)
 
   fun point(at: Offset) = mapper().toScreen(at.x, at.y)
+  val cursorAccent = accent()
   Box(
     modifier =
       modifier
@@ -568,11 +701,18 @@ private fun ScreenPicture(
           val shown = frame?.takeIf { it.width > 0 && it.height > 0 }
           if (shown != null && zoom <= 1.02f && (mine || working)) {
             val fit = minOf(size.width / shown.width, size.height / shown.height)
-            val picture = Size(shown.width * fit, shown.height * fit)
-            val corner = Offset((size.width - picture.width) / 2, (size.height - picture.height) / 2)
+            val pictureSize = Size(shown.width * fit, shown.height * fit)
+            val corner = Offset((size.width - pictureSize.width) / 2, (size.height - pictureSize.height) / 2)
             val line = 3.dp.toPx()
-            val color = if (mine) Color.White.copy(alpha = edge) else accent().copy(alpha = pulse)
-            drawRect(color, topLeft = corner, size = picture, style = Stroke(line))
+            val color = if (mine) Color.White.copy(alpha = edge) else cursorAccent.copy(alpha = pulse)
+            drawRect(color, topLeft = corner, size = pictureSize, style = Stroke(line))
+          }
+          if (inControl) {
+            val map = mapper()
+            map.toView(cursor)?.let { (cx, cy) ->
+              val dragTip = dragOrigin?.let { map.toView(it) }?.let { (dx, dy) -> Offset(dx, dy) }
+              drawMousePointer(Offset(cx, cy), dragTip, cursorAccent)
+            }
           }
         }.onSizeChanged {
           box = it
@@ -585,6 +725,7 @@ private fun ScreenPicture(
             var moving = false
             var travelled = Offset.Zero
             var scrolled = Offset.Zero
+            var activeCursor = currentCursor
             do {
               val event = awaitPointerEvent()
               val by = event.calculatePan()
@@ -592,12 +733,20 @@ private fun ScreenPicture(
               travelled += by
               if (fingers > 1 || travelled.getDistance() > viewConfiguration.touchSlop) moving = true
               if (moving) {
-                if (fingers > 1 || zoom > 1.02f || !inControl) {
+                if (fingers > 1) {
+                  zoom = (zoom * event.calculateZoom()).coerceIn(1f, MAX_ZOOM)
+                  pan += by
+                  mapper().clamped().let { pan = Offset(it.panX, it.panY) }
+                } else if (inControl && isTrackpad) {
+                  activeCursor = mapper().moveCursor(activeCursor, by.x, by.y)
+                  setCursor(activeCursor)
+                  sendMove(activeCursor)
+                } else if (zoom > 1.02f || !inControl) {
                   zoom = (zoom * event.calculateZoom()).coerceIn(1f, MAX_ZOOM)
                   pan += by
                   mapper().clamped().let { pan = Offset(it.panX, it.panY) }
                 } else {
-                  // Taken over and not zoomed: a swipe scrolls what is under the finger.
+                  // Direct mode and not zoomed: a swipe scrolls what is under the finger.
                   scrolled += by
                   if (scrolled.getDistance() >= SCROLL_STEP_PX) {
                     point(event.calculateCentroid())?.let { at -> PinkieInput.scroll(at, scrolled.x, scrolled.y)?.let(send) }
@@ -607,14 +756,39 @@ private fun ScreenPicture(
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
               }
             } while (event.changes.any { it.pressed })
+            if (moving && inControl && isTrackpad) {
+              sendMove(activeCursor)
+            }
           }
         }.pointerInput(live, mine) {
           if (mine) {
             detectTapGestures(
-              onPress = { at -> taps.finger(origin + at) },
-              onTap = { at -> point(at)?.let { send(PinkieInput.click(it)) } },
-              onDoubleTap = { at -> point(at)?.let { send(PinkieInput.click(it, double = true)) } },
-              onLongPress = { at -> point(at)?.let { send(PinkieInput.click(it, PinkieInput.Button.RIGHT)) } },
+              onTap = { at ->
+                if (!inControl) return@detectTapGestures
+                if (isTrackpad) {
+                  mapper().toView(currentCursor)?.let { (cx, cy) -> taps.finger(origin + Offset(cx, cy)) }
+                  send(PinkieInput.click(currentCursor))
+                } else {
+                  point(at)?.let { hit ->
+                    taps.finger(origin + at)
+                    setCursor(hit)
+                    send(PinkieInput.click(hit))
+                  }
+                }
+              },
+              onLongPress = { at ->
+                if (!inControl) return@detectTapGestures
+                if (isTrackpad) {
+                  mapper().toView(currentCursor)?.let { (cx, cy) -> taps.finger(origin + Offset(cx, cy)) }
+                  send(PinkieInput.click(currentCursor, PinkieInput.Button.RIGHT))
+                } else {
+                  point(at)?.let { hit ->
+                    taps.finger(origin + at)
+                    setCursor(hit)
+                    send(PinkieInput.click(hit, PinkieInput.Button.RIGHT))
+                  }
+                }
+              },
             )
           } else {
             detectTapGestures(

@@ -110,3 +110,57 @@ test('a page without a timetable: no wrong doors, no model, and the user is told
   assert.equal(new URL(seen.page.url()).pathname, '/');
   assert.ok(seen.toasts.some(text => /打开有课表的那一页/.test(text)));
 });
+
+test('SSO account page with collapsed hamburger menu auto-expands into academic portal and extracts timetable', async t => {
+  const seen = await visit(t, {
+    '/': `<header style="display:flex;align-items:center;height:48px">
+      <button id="menu-toggle" class="hamburger" aria-label="菜单" style="width:36px;height:36px" onclick="document.getElementById('drawer').style.display='block'">☰</button>
+    </header>
+    <div id="drawer" style="display:none"><a href="/portal">教务系统</a></div>
+    <main><h1>账号管理</h1><p>手机号绑定</p></main>`,
+    '/portal': '<nav><a href="/kb">我的课表</a></nav>',
+    '/kb': TABLE,
+  }, {answer: () => ANSWER, ms: 12_000});
+  assert.equal(seen.courses?.length, 2, JSON.stringify(seen.toasts));
+});
+
+test('PINKIE-zhengfang on an SSO landing page opens collapsed menu or asks native for portal instead of stopping immediately', async t => {
+  const zfScript = `${read('bridge.js')}\n(function(){\n${read('scripts/PINKIE-zhengfang.js')}\n})();`;
+
+  // Case 1: SSO landing page with hidden menu link to Zhengfang navigates into it.
+  const page1 = await browser.newPage({viewport: {width: 400, height: 800}});
+  t.after(() => page1.close());
+  const events1 = [];
+  await page1.exposeFunction('hearZf1', raw => events1.push(JSON.parse(raw)));
+  await page1.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hearZf1(m)};');
+  await page1.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/personalInfo/personCenter/index.html') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!DOCTYPE html>
+        <header><button class="menu-btn" aria-label="菜单" style="width:36px;height:36px" onclick="document.getElementById('nav').style.display='block'">☰</button></header>
+        <div id="nav" style="display:none"><a href="/jwglxt/xtgl/index_initMenu.html">教务系统</a></div>`});
+    }
+    if (u.pathname === '/jwglxt/xtgl/index_initMenu.html') {
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><div>已进入教务系统</div>'});
+    }
+    return route.fulfill({status: 404, body: ''});
+  });
+  await page1.goto('http://authserver.demo.edu.cn/personalInfo/personCenter/index.html');
+  await Promise.all([
+    page1.waitForURL('**/jwglxt/xtgl/index_initMenu.html', {timeout: 5000}),
+    page1.evaluate(zfScript),
+  ]);
+  assert.ok(events1.some(e => e.action === 'toast' && /教务系统/.test(e.data?.text || '')));
+
+  // Case 2: SSO landing page without any portal link asks native via needPortal.
+  const page2 = await browser.newPage({viewport: {width: 400, height: 800}});
+  t.after(() => page2.close());
+  const events2 = [];
+  await page2.exposeFunction('hearZf2', raw => events2.push(JSON.parse(raw)));
+  await page2.addInitScript('if (window.top === window) window.pinkieTimetable = {postMessage: m => window.hearZf2(m)};');
+  await page2.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><main><h1>账号管理</h1><button>更换绑定</button></main>'}));
+  await page2.goto('http://authserver.demo.edu.cn/personalInfo/personCenter/index.html');
+  await page2.evaluate(zfScript);
+  assert.ok(events2.some(e => e.action === 'needPortal'), JSON.stringify(events2));
+  assert.ok(!events2.some(e => e.action === 'toast' && e.data?.text === '请打开教务系统'));
+});

@@ -72,6 +72,8 @@ enum InkState: String, CaseIterable, Sendable {
     func delayMs(from shown: Self) -> Int {
         if self == shown || self.endingMs > 0 || self == .control || self == .waiting { return 0 }
         if self == .reply && shown == .thinking { return 0 }
+        if shown == .name && self.busy { return 0 }
+        if shown.endingMs > 0 && self == .thinking { return 0 }
         if self == .offline { return 450 }
         if shown == .offline || shown == .control || shown == .waiting || shown.endingMs > 0 { return 165 }
         if self == .name { return 320 }

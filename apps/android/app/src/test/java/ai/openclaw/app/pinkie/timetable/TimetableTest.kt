@@ -113,4 +113,43 @@ class TimetableTest {
     assertEquals("08:00 · 教三 201", lesson.reminderTitle())
     assertEquals("高等数学 · 张老师", lesson.reminderText())
   }
+
+  @Test
+  fun matchesSchoolByRootDomainAndDetectsSsoLandings() {
+    assertEquals("demo.edu.cn", rootDomainOf("authserver.demo.edu.cn"))
+    assertEquals("demo.net", rootDomainOf("zfjw.demo.net"))
+    assertNull(rootDomainOf("127.0.0.1"))
+    assertNull(rootDomainOf("cn.bing.com"))
+    assertNull(rootDomainOf("edu.cn"))
+
+    assertTrue(isSsoLandingUrl("https://authserver.demo.net/personalInfo/personCenter/index.html"))
+    assertTrue(isSsoLandingUrl("https://ids.demo.edu.cn/authserver/login"))
+    assertTrue(!isSsoLandingUrl("http://zfjw.demo.net/xtgl/index_initMenu.html"))
+    assertTrue(!isSsoLandingUrl("http://127.0.0.1:28765/jwglxt/xtgl/index_initMenu.html"))
+
+    val candidates = portalCandidatesFor("https://authserver.demo.edu.cn/personalInfo/personCenter/index.html")
+    assertTrue("https://jwxt.demo.edu.cn/" in candidates)
+    assertTrue("https://zfjw.demo.edu.cn/" in candidates)
+    assertTrue("https://authserver.demo.edu.cn/" !in candidates)
+
+    assertTrue(looksLikeSchoolUrl("jwxt.demo.edu.cn"))
+    assertTrue(!looksLikeSchoolUrl("清华大学"))
+    assertTrue(isSearchEngineUrl("https://cn.bing.com/search?q=demo"))
+    assertTrue(resolveSchoolInput("清华大学")?.first?.startsWith("https://cn.bing.com/search?q=") == true)
+
+    val demoNet =
+      School(
+        id = "demo_net",
+        name = "测试理工学院",
+        initial = "C",
+        adapters = listOf(SchoolAdapter(name = "教务系统", script = "PINKIE-zhengfang.js", url = "http://zfjw.demo.net/xtgl/index_initMenu.html")),
+      )
+    val matched = listOf(demoNet).matchAdapter("https://authserver.demo.net/personalInfo/personCenter/index.html")
+    assertEquals("demo_net", matched?.first?.id)
+    assertEquals("http://zfjw.demo.net/xtgl/index_initMenu.html", matched?.second?.url)
+
+    val dupA = School(id = "a", name = "甲校", initial = "J", adapters = listOf(SchoolAdapter(name = "教务", script = "a.js", url = "https://a.shared.edu.cn/")))
+    val dupB = School(id = "b", name = "乙校", initial = "Y", adapters = listOf(SchoolAdapter(name = "教务", script = "b.js", url = "https://b.shared.edu.cn/")))
+    assertNull(listOf(dupA, dupB).matchAdapter("https://authserver.shared.edu.cn/"))
+  }
 }

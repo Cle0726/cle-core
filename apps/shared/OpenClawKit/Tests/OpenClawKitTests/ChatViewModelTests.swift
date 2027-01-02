@@ -7648,4 +7648,124 @@ struct ChatViewModelSessionManagementTests {
         let archivedRows = await vm.fetchSessionList(search: nil, archived: true)
         #expect(archivedRows.isEmpty)
     }
+
+    @Test func `chat final text-only message reconciles with thinking plus text history without duplicating`() async throws {
+        let userText = "今天星期几?"
+        let replyText = "星期五，2027年1月1日，元旦。"
+        let thinkingAndTextHistory = AnyCodable([
+            "role": "assistant",
+            "content": [
+                ["type": "thinking", "thinking": "先看今天日期"],
+                ["type": "text", "text": replyText],
+            ],
+            "timestamp": 2_000.0,
+        ])
+        let persistedUserWithoutIdempotency = chatTextMessage(
+            role: "user",
+            text: userText,
+            timestamp: 1_000.0,
+            idempotencyKey: nil)
+        let (transport, vm) = await makeViewModel(
+            historyResponses: [
+                historyPayload(messages: []),
+                historyPayload(messages: [persistedUserWithoutIdempotency, thinkingAndTextHistory]),
+            ])
+        try await loadAndWaitBootstrap(vm: vm)
+
+        await sendUserMessage(vm, text: userText)
+        let runId = try await waitForLastSentRunId(transport)
+        try await waitUntil("run pending") { await MainActor.run { vm.pendingRunCount == 1 } }
+
+        // Gateway emits chat.final with text-only content and a different timestamp,
+        // while session.message and chat.history carry [thinking, text].
+        transport.emit(
+            .chat(
+                OpenClawChatEventPayload(
+                    runId: runId,
+                    sessionKey: "main",
+                    state: "final",
+                    message: chatTextMessage(role: "assistant", text: replyText, timestamp: 2_500.0),
+                    errorMessage: nil)))
+        transport.emit(
+            .sessionMessage(
+                OpenClawSessionMessageEventPayload(
+                    sessionKey: "main",
+                    message: OpenClawChatMessage(
+                        role: "assistant",
+                        content: [
+                            OpenClawChatMessageContent(type: "thinking", text: nil, thinking: "先看今天日期", thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil),
+                            OpenClawChatMessageContent(type: "text", text: replyText, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil),
+                        ],
+                        timestamp: 2_000.0),
+                    messageId: "msg-canon-1",
+                    messageSeq: 2)))
+
+        try await waitUntil("history refresh reconciled") {
+            await MainActor.run { vm.pendingRunCount == 0 && !vm.isLoading }
+        }
+        let assistantTexts = await MainActor.run {
+            vm.messages
+                .filter { $0.role.lowercased() == "assistant" }
+                .compactMap { msg in msg.content.compactMap(\.text).joined(separator: "\n") }
+        }
+        #expect(assistantTexts == [replyText])
+    }
+
+    @Test func `sessionMessage thinking plus text arriving before chat final text-only does not duplicate`() async throws {
+        let userText = "看看下周什么课"
+        let replyText = "课表还没同步过来，请先在课表里同步。"
+        let thinkingAndTextHistory = AnyCodable([
+            "role": "assistant",
+            "content": [
+                ["type": "thinking", "thinking": "检查课表"],
+                ["type": "text", "text": replyText],
+            ],
+            "timestamp": 3_000.0,
+        ])
+        let (transport, vm) = await makeViewModel(
+            historyResponses: [
+                historyPayload(messages: []),
+                historyPayload(messages: [
+                    chatTextMessage(role: "user", text: userText, timestamp: 1_500.0),
+                    thinkingAndTextHistory,
+                ]),
+            ])
+        try await loadAndWaitBootstrap(vm: vm)
+
+        await sendUserMessage(vm, text: userText)
+        let runId = try await waitForLastSentRunId(transport)
+        try await waitUntil("run pending") { await MainActor.run { vm.pendingRunCount == 1 } }
+
+        transport.emit(
+            .sessionMessage(
+                OpenClawSessionMessageEventPayload(
+                    sessionKey: "main",
+                    message: OpenClawChatMessage(
+                        role: "assistant",
+                        content: [
+                            OpenClawChatMessageContent(type: "thinking", text: nil, thinking: "检查课表", thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil),
+                            OpenClawChatMessageContent(type: "text", text: replyText, thinking: nil, thinkingSignature: nil, mimeType: nil, fileName: nil, content: nil, id: nil, name: nil, arguments: nil),
+                        ],
+                        timestamp: 3_000.0),
+                    messageId: "msg-canon-2",
+                    messageSeq: 2)))
+        transport.emit(
+            .chat(
+                OpenClawChatEventPayload(
+                    runId: runId,
+                    sessionKey: "main",
+                    state: "final",
+                    message: chatTextMessage(role: "assistant", text: replyText, timestamp: 3_400.0),
+                    errorMessage: nil)))
+
+        try await waitUntil("history refresh reconciled") {
+            await MainActor.run { vm.pendingRunCount == 0 && !vm.isLoading }
+        }
+        let assistantTexts = await MainActor.run {
+            vm.messages
+                .filter { $0.role.lowercased() == "assistant" }
+                .compactMap { msg in msg.content.compactMap(\.text).joined(separator: "\n") }
+        }
+        #expect(assistantTexts == [replyText])
+    }
 }

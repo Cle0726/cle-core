@@ -105,6 +105,9 @@
     tellNotices: function (value) {
       send('notices', { json: json(value) });
     },
+    needPortal: function (url) {
+      send('needPortal', { url: text(url || location.href) });
+    },
     notifyTaskCompletion: function () {
       send('done');
     },

@@ -1,7 +1,9 @@
 package ai.openclaw.app.pinkie
 
+import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.ArrayDeque
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -33,6 +35,8 @@ class PinkieInput private constructor(
       button: Button = Button.LEFT,
       double: Boolean = false,
     ) = of("click", "x" to at.x, "y" to at.y, "button" to button.name.lowercase(), "count" to if (double) 2 else 1)
+
+    fun move(at: ScreenPoint) = of("move", "x" to at.x, "y" to at.y)
 
     fun drag(
       from: ScreenPoint,
@@ -96,6 +100,27 @@ data class ScreenMapper(
     return ScreenPoint(nx.toDouble(), ny.toDouble())
   }
 
+  /** Maps normalized computer coordinates back into view pixels for drawing the virtual mouse cursor. */
+  fun toView(at: ScreenPoint): Pair<Float, Float>? {
+    if (fitWidth <= 0f || fitHeight <= 0f) return null
+    val vx = (at.x.toFloat() * fitWidth - fitWidth / 2f) * zoom + viewWidth / 2f + panX
+    val vy = (at.y.toFloat() * fitHeight - fitHeight / 2f) * zoom + viewHeight / 2f + panY
+    return vx to vy
+  }
+
+  /** Translates a relative trackpad swipe in view pixels into clamped normalized computer coordinates. */
+  fun moveCursor(
+    current: ScreenPoint,
+    dx: Float,
+    dy: Float,
+    sensitivity: Float = 1.35f,
+  ): ScreenPoint {
+    if (fitWidth <= 0f || fitHeight <= 0f) return current
+    val nx = (current.x + (dx * sensitivity / (fitWidth * zoom)).toDouble()).coerceIn(0.0, 1.0)
+    val ny = (current.y + (dy * sensitivity / (fitHeight * zoom)).toDouble()).coerceIn(0.0, 1.0)
+    return ScreenPoint(nx, ny)
+  }
+
   /** Pan that still keeps the zoomed view covering the window. */
   fun clamped(): ScreenMapper {
     fun limit(
@@ -103,5 +128,49 @@ data class ScreenMapper(
       size: Float,
     ) = max(0f, (zoom - 1f) * size / 2f).let { value.coerceIn(-it, it) }
     return copy(panX = limit(panX, viewWidth), panY = limit(panY, viewHeight))
+  }
+}
+
+/** Serializes remote computer actions while coalescing pointer moves so fast trackpad slides never lag clicks. */
+class PinkieInputQueue {
+  private val lock = Any()
+  private val actions = ArrayDeque<PinkieInput>()
+  private var pendingMove: ScreenPoint? = null
+  private val signal = Channel<Unit>(Channel.CONFLATED)
+
+  fun enqueue(input: PinkieInput) {
+    synchronized(lock) {
+      pendingMove = null
+      actions.addLast(input)
+    }
+    signal.trySend(Unit)
+  }
+
+  fun enqueueMove(at: ScreenPoint) {
+    synchronized(lock) {
+      pendingMove = ScreenPoint(at.x.coerceIn(0.0, 1.0), at.y.coerceIn(0.0, 1.0))
+    }
+    signal.trySend(Unit)
+  }
+
+  fun close() {
+    synchronized(lock) {
+      actions.clear()
+      pendingMove = null
+    }
+    signal.close()
+  }
+
+  suspend fun next(): PinkieInput? {
+    while (true) {
+      synchronized(lock) {
+        if (actions.isNotEmpty()) return actions.removeFirst()
+        pendingMove?.let {
+          pendingMove = null
+          return PinkieInput.move(it)
+        }
+      }
+      signal.receiveCatching().getOrNull() ?: return null
+    }
   }
 }
