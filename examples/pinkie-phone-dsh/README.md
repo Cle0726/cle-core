@@ -1,0 +1,64 @@
+# 手机通知 → 电脑 DSH（隔离示例，默认不安装）
+
+手机仍用原生界面，不要求手机安装 Node。这里**只**验证手机预览后发出的「整理活动文档」，不接管普通聊天或任意文件操作。单独检出示例不会修改网关配置。请勿在正在发版的实例上试用。
+
+## 先做无账号测试
+
+从仓库根目录运行，Node 24.15+（24.x）。普通模式不需要下载依赖：
+
+```powershell
+node --test examples/pinkie-phone-dsh/adapter.test.mjs
+```
+
+完整测试在仓库外的**独立、可信、空目录**中准备 SDK，安装与运行分开。不要复用工作区、用户的 DSH 主目录或全局安装。保留安装生成的锁文件以便复验。
+
+```powershell
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ("pinkie-sdk-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $testRoot | Out-Null
+Push-Location $testRoot
+try {
+  npm init -y
+  npm install --save-exact --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@0.3.0-rc.2" "debug@4.4.3" "ms@2.1.3" "@modelcontextprotocol/client@2.2.0" "@modelcontextprotocol/server@2.2.0"
+  $env:TEST_DSH = (Resolve-Path "./node_modules/@deepseek-ai/dsh").Path
+} finally {
+  Pop-Location
+}
+node --test --test-reporter=spec examples/pinkie-phone-dsh/adapter.test.mjs
+```
+
+已有同版本独立安装时只设 `TEST_DSH`。必须看到 **6 通过、0 跳过**，否则只跑了基础测试。最后一项用实际 stdio MCP 子进程和 DSH SDK 的 initialize → session/query → assistant/message → turn/end，**模拟网关和模型**。不读取登录凭据、不使用付费接口。测试从两个手机源文件核对发送模板，不是设备 UI 测试。
+
+## 仅供隔离开发网关联调
+
+这是有会话读取权限的本地代码。只在无私人对话的测试实例安装，检查插件及 SDK 目录的所有者，宿主需能直接用 Node 启动子进程；未验证打包后的桌面程序。SDK 根目录是 **包含该 SDK package.json 与 lib/bin.js 的目录**。加载路径指向本例的 plugin 子目录，不是 examples 根目录。以下是独立测试实例的配置片段，不要覆盖现有配置：
+
+```json
+{
+  "plugins": {
+    "load": { "paths": ["C:/dev/cle-core/examples/pinkie-phone-dsh/plugin"] },
+    "entries": {
+      "pinkie-phone-dsh": {
+        "enabled": true,
+        "hooks": { "allowConversationAccess": true, "timeouts": { "before_agent_reply": 80000 } },
+        "config": {
+          "enabled": true,
+          "sessionKey": "agent:main:pinkie-phone",
+          "sdkRoot": "C:/dev/pinkie-test-sdk/node_modules/@deepseek-ai/dsh",
+          "useLocalMcp": true
+        }
+      }
+    }
+  }
+}
+```
+
+- 如测试实例已有插件允许名单，需单独核准此插件。非内置插件未显式允许会话访问就不会收到此钩子。只接受指定手机会话、webchat 和用户消息。会话键是路由条件，不是设备身份证明；有权在该会话说话的人也能触发此格式。不要对公共会话启用。
+- 真网关会使用宿主默认模型及计费。只在默认智能体对应的测试会话且已批准模型用量时验证。不要为此扩大宿主的模型权限。未加载、会话不匹配、被更早的钩子接管或宿主钩子超时，均可能走原有电脑聊天；不能把普通回复当作 DSH 执行证据。
+- 手机直聊「＋」选文本或使用草稿，例如「读书会 / 2027年9月8日 下午3:00」。核对活动名和时间，点「交给电脑整理文档…」再次确认。在电脑工作目录检查新增的 notice-UUID.txt、星期和正文，在手机检查回执与附件。不要带私人原文。关闭时从隔离实例移除本例配置并停止实例，不影响手机本地待办。
+
+## 边界与验收
+
+- 手机只发固定要求、标题及开始时间。MCP 开启时由适配器调用本地只读星期核对工具，只收一个时刻；未开启按相同规则本地计算。不做时区换算，不读真实课表，不是通用插件市场。卡片数据不等于手机已渲染卡片。
+- 每份文档一个临时目录和一个 DSH 进程。只允许一次带随机凭据的回环模型调用；传入宿主的是固定提示与标题、时刻、星期，不转发 SDK 私有配置、系统提示或工具。拒绝 SDK 操作审批，文档由适配器在工作目录独占新建，不覆盖旧文件。这些限制不构成操作系统沙箱。
+- 同会话、工作目录和内容的并发请求合并。成功结果在本进程缓存 5 分钟，最多 32 份；不会自动重试。重启、换会话或过期后不保证去重。文档返回为 mediaUrl，另附受限纯文本预览；计量仅使用宿主实际提供的总量。不要将测试桩的计量视为真实费用。
+- 65 秒内部超时，网关关闭时中断。手机点停止只表示已请求停止，不能保证取消已在执行的插件钩子。真实联网、重连、后台、停止、输出附件的网关转发和双端打开仍需联调。

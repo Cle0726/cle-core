@@ -1,0 +1,27 @@
+{
+  "id": "pinkie-phone-dsh",
+  "name": "Pinkie Phone DSH",
+  "description": "Optional, single-session phone notice composer. No default model or tool access.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": false
+      },
+      "sessionKey": {
+        "type": "string",
+        "maxLength": 160
+      },
+      "sdkRoot": {
+        "type": "string",
+        "minLength": 1
+      },
+      "useLocalMcp": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}

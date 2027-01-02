@@ -1,0 +1,15 @@
+{
+  "name": "pinkie-phone-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Opt-in mobile handoff adapter for a separately installed DeepSeek Harness SDK",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.mjs"
+    ]
+  }
+}
