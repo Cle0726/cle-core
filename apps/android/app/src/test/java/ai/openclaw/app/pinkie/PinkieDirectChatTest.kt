@@ -369,4 +369,23 @@ class PinkieDirectChatTest {
       val restored = migrated.state.value.messages
       assertEquals(listOf("保留历史"), restored.map { it.text })
     }
+
+  @Test
+  fun onlyCompletedComputerTasksAreReportedAsDone() =
+    runTest {
+      val chat = PinkieDirectChat(File(folder.root, "ends.json"), { _, _ -> "" }, scope = this)
+      val cases =
+        listOf(
+          Triple(ComputerResult.STOPPED, "请求停止", "aborted"),
+          Triple(ComputerResult.OFFLINE, "电脑断开", "error"),
+          Triple(ComputerResult.FAILED, "电脑未完成", "error"),
+          Triple(ComputerResult.DONE, "电脑完成", "final"),
+        )
+      for ((result, label, ending) in cases) {
+        chat.appendComputerResult("写报告", "回执", result.name, result)
+        val state = chat.state.value
+        assertEquals("【$label · 写报告】\n回执", state.messages.last().text)
+        assertEquals(ending, state.lastEnding?.state)
+      }
+    }
 }

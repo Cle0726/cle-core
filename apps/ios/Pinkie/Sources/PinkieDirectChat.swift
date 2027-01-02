@@ -17,6 +17,21 @@ private struct StoredDirectChat: Codable {
     var messages: [DirectChatMessage]
 }
 
+enum ComputerResult: String {
+    case done = "电脑完成"
+    case stopped = "请求停止"
+    case offline = "电脑断开"
+    case failed = "电脑未完成"
+
+    var ending: String {
+        switch self {
+        case .done: "final"
+        case .stopped: "aborted"
+        case .offline, .failed: "error"
+        }
+    }
+}
+
 struct DirectRunEnding: Equatable, Sendable {
     var seq: Int
     var state: String
@@ -90,11 +105,11 @@ final class PinkieDirectChat {
     }
 
     /// Appends a finished computer-task result right back into the phone conversation (idempotent by `runKey`).
-    func appendComputerResult(title: String, text: String, runKey: String) {
+    func appendComputerResult(title: String, text: String, runKey: String, result: ComputerResult = .done) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         if !runKey.isEmpty, self.messages.contains(where: { $0.runKey == runKey }) { return }
-        let body = title.isEmpty ? clean : "【电脑完成 · \(title)】\n\(clean)"
+        let body = title.isEmpty ? clean : "【\(result.rawValue) · \(title)】\n\(clean)"
         self.messages.append(DirectChatMessage(
             id: UUID().uuidString,
             role: "assistant",
@@ -103,7 +118,7 @@ final class PinkieDirectChat {
             fromComputer: true,
             runKey: runKey
         ))
-        self.recordEnding("final")
+        self.recordEnding(result.ending)
         self.persist()
     }
 

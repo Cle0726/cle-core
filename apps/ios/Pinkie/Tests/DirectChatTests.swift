@@ -240,4 +240,17 @@ struct DirectChatTests {
         migrated.bind(username: "alice")
         #expect(migrated.messages.map(\.text) == ["保留历史"])
     }
+
+    @Test @MainActor func onlyCompletedComputerTasksAreReportedAsDone() {
+        let chat = PinkieDirectChat()
+        let cases: [(ComputerResult, String, String)] = [
+            (.stopped, "请求停止", "aborted"), (.offline, "电脑断开", "error"),
+            (.failed, "电脑未完成", "error"), (.done, "电脑完成", "final"),
+        ]
+        for (result, label, ending) in cases {
+            chat.appendComputerResult(title: "写报告", text: "回执", runKey: label, result: result)
+            #expect(chat.messages.last?.text == "【\(label) · 写报告】\n回执")
+            #expect(chat.lastEnding?.state == ending)
+        }
+    }
 }

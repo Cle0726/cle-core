@@ -72,6 +72,16 @@ private data class StoredDirectChat(
   val messages: List<DirectChatMessage> = emptyList(),
 )
 
+enum class ComputerResult(
+  val label: String,
+  val ending: String,
+) {
+  DONE("电脑完成", "final"),
+  STOPPED("请求停止", "aborted"),
+  OFFLINE("电脑断开", "error"),
+  FAILED("电脑未完成", "error"),
+}
+
 data class DirectRunEnding(
   val seq: Long,
   val state: String,
@@ -132,12 +142,13 @@ class PinkieDirectChat(
     title: String,
     text: String,
     runKey: String,
+    result: ComputerResult = ComputerResult.DONE,
   ) {
     val clean = text.trim()
     if (clean.isEmpty()) return
     val current = _state.value
     if (runKey.isNotEmpty() && current.messages.any { it.runKey == runKey }) return
-    val body = if (title.isBlank()) clean else "【电脑完成 · $title】\n$clean"
+    val body = if (title.isBlank()) clean else "【${result.label} · $title】\n$clean"
     val next =
       current.messages +
         DirectChatMessage(
@@ -148,7 +159,7 @@ class PinkieDirectChat(
           fromComputer = true,
           runKey = runKey,
         )
-    _state.value = current.copy(messages = next, lastEnding = nextEnding("final"))
+    _state.value = current.copy(messages = next, lastEnding = nextEnding(result.ending))
     persist(next)
   }
 

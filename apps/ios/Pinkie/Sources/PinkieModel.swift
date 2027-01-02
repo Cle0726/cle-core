@@ -153,8 +153,9 @@ final class PinkieModel {
             self.activeComputerTask = nil
             self.directChat.appendComputerResult(
                 title: task.title,
-                text: "已停止电脑上的任务。",
-                runKey: "\(task.id.uuidString):stopped"
+                text: "已向电脑请求停止任务。",
+                runKey: "\(task.id.uuidString):stopped",
+                result: .stopped
             )
         }
     }
@@ -191,7 +192,8 @@ final class PinkieModel {
                 self.directChat.appendComputerResult(
                     title: task.title,
                     text: "电脑执行未完成：\(error)",
-                    runKey: "\(task.id.uuidString):error"
+                    runKey: "\(task.id.uuidString):error",
+                    result: .failed
                 )
             }
         }
@@ -571,7 +573,8 @@ final class PinkieModel {
             self.directChat.appendComputerResult(
                 title: task.title,
                 text: "电脑连接断开了，任务暂未拿到结果，等电脑重新连上后再试。",
-                runKey: "\(task.id.uuidString):offline"
+                runKey: "\(task.id.uuidString):offline",
+                result: .offline
             )
         }
         self.cards.clear()

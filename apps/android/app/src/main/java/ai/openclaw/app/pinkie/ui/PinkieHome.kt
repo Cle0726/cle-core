@@ -3,6 +3,7 @@ package ai.openclaw.app.pinkie.ui
 import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
+import ai.openclaw.app.pinkie.ComputerResult
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.MemoryLoadState
 import ai.openclaw.app.pinkie.PhoneTodoBook
@@ -258,6 +259,7 @@ internal fun HomeScreen(
         title = task.title,
         text = "电脑连接断开了，任务暂未拿到结果，等电脑重新连上后再试。",
         runKey = "${task.id}:offline",
+        result = ComputerResult.OFFLINE,
       )
     }
   }
@@ -289,7 +291,7 @@ internal fun HomeScreen(
     } else if (task.sawRunning) {
       activeComputerTask = null
       if (!chatError.isNullOrBlank()) {
-        chat.appendComputerResult(title = task.title, text = "电脑执行未完成：$chatError", runKey = "${task.id}:error")
+        chat.appendComputerResult(title = task.title, text = "电脑执行未完成：$chatError", runKey = "${task.id}:error", result = ComputerResult.FAILED)
       }
     }
   }
@@ -392,7 +394,7 @@ internal fun HomeScreen(
               viewModel.abortChat()
               activeComputerTask?.let { task ->
                 activeComputerTask = null
-                chat.appendComputerResult(title = task.title, text = "已停止电脑上的任务。", runKey = "${task.id}:stopped")
+                chat.appendComputerResult(title = task.title, text = "已向电脑请求停止任务。", runKey = "${task.id}:stopped", result = ComputerResult.STOPPED)
               }
             },
             onSchedule = { app.timetable.shown.value = true },
