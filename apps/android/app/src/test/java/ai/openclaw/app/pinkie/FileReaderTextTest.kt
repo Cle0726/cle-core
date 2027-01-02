@@ -28,6 +28,51 @@ class FileReaderTextTest {
   }
 
   @Test
+  fun outlineRequiresOneReviewedPageAndAnAvailableComputer() =
+    runTest {
+      val calls = mutableListOf<List<DirectChatTurn>>()
+      val chat =
+        PinkieDirectChat(
+          file = File(folder.root, "outline.json"),
+          stream = { turns, _ ->
+            calls.add(turns)
+            "好。"
+          },
+          scope = this,
+        )
+      chat.bind("test")
+      var state = DirectComputer.OFFLINE
+      val requests = mutableListOf<ComputerTaskRequest>()
+      chat.setComputerBridge(availability = { state }, onDispatch = { requests.add(it) })
+      val page = "读书会\n第\"一\"页 📖"
+      assertEquals(DirectComputer.OFFLINE.blocked, chat.sendOutline(page))
+      state = DirectComputer.BUSY
+      assertEquals(DirectComputer.BUSY.blocked, chat.sendOutline(page))
+      state = DirectComputer.READY
+      for (bad in listOf(" ", "文".repeat(901), "不可见\u202e")) assertTrue(chat.sendOutline(bad) != null)
+      assertNull(chat.sendOutline(page))
+      val request = requests.single()
+      assertEquals("整理本页提纲", request.title)
+      assertEquals("\"读书会\\n第\\\"一\\\"页 📖\"", request.prompt.substringAfter('\n'))
+      assertTrue(calls.isEmpty())
+
+      val doc = "读书会提纲\n一、朗读\n"
+      val receipt = "本页提纲 · TXT\n\n$doc\n— 全文结束 —"
+      chat.appendComputerResult(request.title, receipt, "task", ComputerResult.forReply(receipt))
+      val row =
+        chat.state.value.messages
+          .single()
+      assertEquals(ComputerPaper("本页提纲", doc), row.computerPaper())
+      assertNull(row.copy(fromComputer = false).computerPaper())
+      assertNull(row.copy(runKey = "").computerPaper())
+      assertNull(row.copy(text = row.text.dropLast(1)).computerPaper())
+      assertNull(row.copy(text = row.text.replace("整理本页提纲", "整理活动文档")).computerPaper())
+      assertTrue(chat.send("下一轮", Timetable()))
+      advanceUntilIdle()
+      assertFalse(calls.single().any { it.content.contains("读书会") })
+    }
+
+  @Test
   fun onlyOneReviewedPageLeavesTheReaderAndTheAnswerCannotDispatch() =
     runTest {
       val file = File(folder.root, "reader.json")

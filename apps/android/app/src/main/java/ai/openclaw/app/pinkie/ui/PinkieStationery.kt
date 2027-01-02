@@ -89,6 +89,9 @@ internal val songti = FontFamily.Serif
 @Composable
 internal fun stationeryGold(): Color = if (isSystemInDarkTheme()) Color(0xFFD6AA6C) else Color(0xFFBB8547)
 
+@Composable
+internal fun stationeryRose(): Color = if (isSystemInDarkTheme()) Color(0xFFEFABC0) else Color(0xFF822744)
+
 private const val RIBBON =
   "M2 11C30 3 56 14 84 10c10-2 15-8 9-8s-3 9 7 9c11 0 14-9 7-9-6 0-2 7 12 9 26 4 44-7 68-4"
 private const val RIBBON_WIDTH = 190f

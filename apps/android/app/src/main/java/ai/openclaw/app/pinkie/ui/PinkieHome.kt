@@ -254,12 +254,14 @@ internal fun HomeScreen(
               .randomUUID()
               .toString()
           val room = viewModel.chatSessionKey.value
+          val startedAt = System.currentTimeMillis()
+          app.pinkiePlan.beginDirectTask(room, taskId, startedAt)
           activeComputerTask =
             DispatchedComputerTask(
               id = taskId,
               title = task.title,
               sessionKey = room,
-              startedAtMs = System.currentTimeMillis(),
+              startedAtMs = startedAt,
               baselineAssistantId = baseline,
             )
           dispatchScope.launch {
@@ -423,7 +425,12 @@ internal fun HomeScreen(
             cards = cards,
             answers = app.pinkieCards,
             approvals = approvals,
-            activePlan = activePlan,
+            activePlan =
+              app.pinkiePlan.directPlan(
+                activePlan,
+                activeComputerTask?.id ?: directState.messages.lastOrNull()?.runKey,
+                if (activeComputerTask == null) directState.messages.lastOrNull()?.timestampMs else null,
+              ),
             computerConnected = connection.isConnected,
             activeTask = activeComputerTask,
             computerStatus = if (activeComputerTask != null) toolStatusLabel(tools, if (connection.isConnected && live.control != null) liveLabel(live) else null) else null,

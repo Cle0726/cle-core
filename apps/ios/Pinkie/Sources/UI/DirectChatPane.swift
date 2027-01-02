@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Primary phone conversation: instant local chat & history, plus live computer-task progress,
 /// Work Plan Card, and approval cards whenever a task is dispatched to the connected computer.
@@ -187,9 +188,9 @@ struct DirectChatPane: View {
     }
 
     private var activeDirectPlan: PinkieWorkPlan? {
-        guard let p = self.plan?.plan, !p.items.isEmpty else { return nil }
-        if self.activeTask != nil || self.direct.messages.last?.fromComputer == true { return p }
-        return nil
+        if let task = self.activeTask { return self.plan?.directPlan(taskKey: task.id.uuidString) }
+        guard let last = self.direct.messages.last, last.fromComputer == true else { return nil }
+        return self.plan?.directPlan(taskKey: last.runKey, settledAt: last.timestampMs)
     }
 
     private func directPlanSlot(messages: [DirectChatMessage], activePlan: PinkieWorkPlan?) -> Int? {
@@ -213,7 +214,7 @@ struct DirectChatPane: View {
                 self.row(message)
             }
             if planSlot == messages.count, let activePlan {
-                MobilePlanCard(plan: activePlan, running: self.activeTask != nil)
+                MobilePlanCard(plan: activePlan, running: self.activeTask != nil, controls: self.taskControls)
             }
             if let live = self.direct.streamingText, !live.isEmpty {
                 Said(text: live, done: false)
@@ -226,7 +227,7 @@ struct DirectChatPane: View {
                 }
                 .bubbleRow(mine: false)
             }
-            if let task = self.activeTask {
+            if activePlan == nil, let task = self.activeTask {
                 self.computerTaskCard(task)
             }
         }
@@ -318,52 +319,27 @@ struct DirectChatPane: View {
         }
     }
 
+    private var taskControls: PlanTaskControls? {
+        guard let task = self.activeTask else { return nil }
+        return PlanTaskControls(
+            startedAt: task.startedAt,
+            status: self.computerStatus,
+            onOpenScreen: self.onOpenScreen,
+            onStop: self.onStopComputerTask
+        )
+    }
+
     private func computerTaskCard(_ task: DispatchedComputerTask) -> some View {
         ReplyPaper {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini).tint(Glass.accent)
-                    Text("电脑正在执行：\(task.title)")
+                    ProgressView().controlSize(.mini).tint(Glass.rose)
+                    Text(task.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Glass.ink)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
-                    TimelineView(.periodic(from: task.startedAt, by: 1)) { tick in
-                        let seconds = max(0, Int(tick.date.timeIntervalSince(task.startedAt)))
-                        if seconds >= 2 {
-                            Text(seconds < 60 ? "\(seconds)秒" : "\(seconds / 60)分\(seconds % 60)秒")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(Glass.inkSoft)
-                        }
-                    }
                 }
-                if let status = self.computerStatus, !status.isEmpty {
-                    Text(status)
-                        .font(.footnote)
-                        .foregroundStyle(Glass.inkSoft)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 8) {
-                    Button(action: self.onOpenScreen) {
-                        Text("看电脑")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Glass.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Glass.accent.opacity(0.12), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    Button(action: self.onStopComputerTask) {
-                        Text("停止")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Glass.inkSoft)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Glass.fill, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                }
+                self.taskControls
             }
         }
         .bubbleRow(mine: false)
@@ -376,6 +352,8 @@ struct DirectChatPane: View {
             MyWords(text: message.text)
                 .flightTarget(self.flights, row: message.id)
                 .bubbleRow(mine: true)
+        } else if let paper = message.computerPaper {
+            ComputerPaperRow(paper: paper)
         } else {
             Said(text: message.text, done: true)
         }
@@ -440,6 +418,66 @@ struct DirectChatPane: View {
             self.attachNote = nil
         } else {
             self.flights.cancel()
+        }
+    }
+}
+
+private struct PaperCopy: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+    let bytes: Data
+
+    init(_ paper: ComputerPaper) { self.bytes = Data(paper.content.utf8) }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.bytes = bytes
+    }
+    func fileWrapper(configuration _: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: self.bytes)
+    }
+}
+
+private struct ComputerPaperRow: View {
+    let paper: ComputerPaper
+    @State private var expanded = false
+    @State private var saving = false
+    @State private var note = ""
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(self.still ? nil : .easeOut(duration: 0.2)) { self.expanded.toggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(self.paper.name).font(.song(17, .semibold)).foregroundStyle(Glass.ink)
+                        Spacer()
+                        Text("TXT").font(.caption2)
+                        Image(systemName: self.expanded ? "chevron.up" : "chevron.down").font(.caption)
+                    }.frame(minHeight: 44)
+                    if !self.expanded {
+                        Text(verbatim: self.paper.content).font(.song(16, .regular)).lineLimit(2)
+                            .multilineTextAlignment(.leading).padding(.bottom, 8)
+                    }
+                }.foregroundStyle(Glass.inkSoft).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityHint(self.expanded ? "收起正文" : "展开正文")
+            if self.expanded {
+                Text(verbatim: self.paper.content.trimmingCharacters(in: .newlines))
+                    .font(.song(16, .regular)).lineSpacing(6).foregroundStyle(Glass.ink).textSelection(.enabled)
+                HStack {
+                    Text(self.note).font(.footnote).foregroundStyle(Glass.inkSoft)
+                    Spacer()
+                    Button("保存副本") { self.note = ""; self.saving = true }
+                        .buttonStyle(.plain).foregroundStyle(Glass.primary).frame(minHeight: 44)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).letterPaper()
+        .fileExporter(isPresented: self.$saving, document: PaperCopy(self.paper), contentType: .plainText, defaultFilename: self.paper.name + ".txt") { result in
+            switch result {
+            case .success: self.note = "已保存"
+            case .failure: self.note = "保存失败，请重试"
+            }
         }
     }
 }

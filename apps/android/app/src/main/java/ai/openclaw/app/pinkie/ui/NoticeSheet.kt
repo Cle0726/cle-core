@@ -17,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +71,7 @@ internal fun NoticeSheet(
   val scope = rememberCoroutineScope()
   var reading by remember { mutableStateOf(false) }
   var source by remember { mutableStateOf<String?>(null) }
+  var outline by remember { mutableStateOf<String?>(null) }
   var pages by remember { mutableStateOf(emptyList<String>()) }
   var needle by remember { mutableStateOf("") }
   var page by remember { mutableIntStateOf(0) }
@@ -122,9 +125,10 @@ internal fun NoticeSheet(
       }
     }
 
-  val reader = source == null && pages.isNotEmpty()
+  val reader = source == null && outline == null && pages.isNotEmpty()
   val heading =
     when {
+      outline != null -> "整理提纲"
       preview -> "整理成通知"
       sent -> "已提交"
       saved -> "待办"
@@ -137,6 +141,10 @@ internal fun NoticeSheet(
   fun back() {
     problem = null
     when {
+      outline != null -> {
+        outline = null
+        expanded = false
+      }
       preview -> {
         preview = false
         expanded = false
@@ -192,7 +200,31 @@ internal fun NoticeSheet(
       }
     }
     Column(wide.verticalScroll(scroll).animateContentSize(Motion.travel()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      if (reader) {
+      val selected = outline
+      if (selected != null) {
+        val prompt = remember(selected) { FileReaderText.outline(selected) }
+        SelectionContainer {
+          Text(selected, fontFamily = songti, fontSize = 16.sp, lineHeight = 30.sp, color = ink.ink)
+        }
+        if (prompt == null) {
+          Text("这页含有无法发送的字符。", color = ink.inkSoft)
+        } else {
+          TextButton(onClick = { expanded = !expanded }, modifier = wide) {
+            Text("仅本页 · 电脑与在线模型", Modifier.weight(1f))
+            Icon(if (expanded) PocketGlyph.KeyboardArrowUp else PocketGlyph.KeyboardArrowDown, null)
+          }
+          if (expanded) Text(prompt, color = ink.inkSoft)
+          MainPill("发送给电脑", wide) {
+            if (!sent && owner === app.phoneData) {
+              problem = app.directChat.sendOutline(selected)
+              if (problem == null) {
+                sent = true
+                onClose()
+              }
+            }
+          }
+        }
+      } else if (reader) {
         val matches = remember(pages, needle) { pages.indices.filter { pages[it].contains(needle.trim(), ignoreCase = true) } }
         if (searching) {
           GlassField(needle, {
@@ -259,9 +291,20 @@ internal fun NoticeSheet(
             }
             Text("本页发给在线模型 · 问答保留在聊天", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
           } else {
-            Row(wide, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              QuietPill("核对日程", Modifier.weight(1f)) { reviewPage(excerpt) }
-              MainPill("问碧琪", Modifier.weight(1f)) { asking = true }
+            BoxWithConstraints(wide) {
+              val compact = maxWidth < 268.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+              Column(wide, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(wide, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  QuietPill("日程", Modifier.weight(1f)) { reviewPage(excerpt) }
+                  QuietPill("提纲", Modifier.weight(1f), enabled = excerpt.isNotBlank()) {
+                    expanded = false
+                    problem = null
+                    outline = excerpt
+                  }
+                  if (!compact) MainPill("问碧琪", Modifier.weight(1.3f)) { asking = true }
+                }
+                if (compact) MainPill("问碧琪", wide) { asking = true }
+              }
             }
           }
         }

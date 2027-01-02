@@ -147,6 +147,40 @@ class PinkieWorkPlanStore(
   @Volatile
   private var epoch = 0L
 
+  // The gateway persists one plan per room, not per request. A new task can have no plan.
+  private data class Dispatch(
+    val id: String,
+    val startedAt: Long,
+    val previous: PinkieWorkPlan?,
+  )
+
+  private var dispatch: Dispatch? = null
+
+  @Synchronized
+  fun beginDirectTask(
+    sessionKey: String,
+    id: String,
+    startedAt: Long,
+  ) {
+    select(sessionKey)
+    epoch++
+    dispatch = Dispatch(id, startedAt, _plan.value)
+  }
+
+  @Synchronized
+  fun directPlan(
+    plan: PinkieWorkPlan?,
+    taskKey: String?,
+    settledAt: Long? = null,
+  ): PinkieWorkPlan? {
+    val task = dispatch ?: return null
+    if (taskKey?.substringBefore(':') != task.id || plan == null || plan == task.previous || plan != _plan.value) return null
+    if (plan.sessionKey != null && canonicalSessionKey(plan.sessionKey) != currentSession) return null
+    if (plan.runId == task.id) return plan
+    val stamp = plan.updatedAt ?: return null
+    return plan.takeIf { stamp >= task.startedAt && (settledAt == null || stamp <= settledAt) }
+  }
+
   fun canonicalSessionKey(key: String): String {
     val trimmed = key.trim()
     return if (trimmed == "main") "agent:main:main" else trimmed
@@ -158,6 +192,7 @@ class PinkieWorkPlanStore(
     if (canonical == currentSession) return
     epoch++
     currentSession = canonical
+    dispatch = null
     _plan.value = null
   }
 
@@ -165,10 +200,12 @@ class PinkieWorkPlanStore(
   fun clear() {
     epoch++
     currentSession = ""
+    dispatch = null
     supported = true
     _plan.value = null
   }
 
+  @Synchronized
   fun applyLiveToolCalls(
     calls: List<ChatPendingToolCall>,
     sessionKey: String,
@@ -177,22 +214,28 @@ class PinkieWorkPlanStore(
     if (canonical.isEmpty()) return
     if (canonical != currentSession) select(canonical)
     val latest = calls.lastOrNull { it.name == "plan_update" } ?: return
-    val parsed = planFromToolArgs(latest.args, canonical) ?: return
+    val parsed = planFromToolArgs(latest.args, canonical)?.copy(updatedAt = latest.startedAtMs) ?: return
+    epoch++ // An older in-flight snapshot must not rewind this live update.
     if (_plan.value != parsed) _plan.value = parsed
   }
 
   suspend fun refresh(sessionKey: String) {
     val canonical = canonicalSessionKey(sessionKey)
     if (canonical.isEmpty()) return
-    if (canonical != currentSession) select(canonical)
-    if (!supported) return
-    val askedEpoch = epoch
+    val askedEpoch =
+      synchronized(this) {
+        if (canonical != currentSession) select(canonical)
+        if (!supported) return
+        ++epoch
+      }
     try {
       val params = buildJsonObject { put("sessionKey", canonical) }.toString()
       val payload = request("pinkie.plan.get", params, PLAN_TIMEOUT_MS).ifBlank { "{}" }
       val decoded = normalizePlan(json.decodeFromString<PlanReply>(payload).plan)
       synchronized(this) {
         if (epoch != askedEpoch || currentSession != canonical) return
+        if (decoded?.sessionKey != null && canonicalSessionKey(decoded.sessionKey) != canonical) return
+        if (decoded?.updatedAt != null && decoded.updatedAt < (_plan.value?.updatedAt ?: 0)) return
         if (_plan.value != decoded) _plan.value = decoded
       }
     } catch (e: CancellationException) {

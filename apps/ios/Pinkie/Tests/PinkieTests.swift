@@ -867,6 +867,48 @@ struct PlanAndMobileUXTests {
         #expect(toolStatusLabel(name: "plan_update", args: nil) == "正在更新计划")
     }
 
+    @Test func noPreviousPlanOnFreshDispatchOrLateReceipt() async {
+        let room = "agent:main:pinkie-phone"
+        func snapshot(_ stamp: Int64, room: String = "agent:main:pinkie-phone") -> String {
+            """
+            {"plan":{"sessionKey":"\(room)","updatedAt":\(stamp),"items":[{"text":"任务 \(stamp)"}]}}
+            """
+        }
+        let pc = FakeComputer()
+        let store = PinkieWorkPlanStore(request: pc.request)
+        pc.answers["pinkie.plan.get"] = snapshot(100)
+        await store.refresh(sessionKey: room)
+        store.beginDirectTask(sessionKey: room, id: "task", startedAt: 200)
+        #expect(store.directPlan(taskKey: "task") == nil)
+        pc.answers["pinkie.plan.get"] = snapshot(150)
+        await store.refresh(sessionKey: room)
+        #expect(store.directPlan(taskKey: "task") == nil)
+        pc.answers["pinkie.plan.get"] = snapshot(201, room: "other")
+        await store.refresh(sessionKey: room)
+        #expect(store.directPlan(taskKey: "task") == nil)
+        pc.answers["pinkie.plan.get"] = snapshot(210)
+        await store.refresh(sessionKey: room)
+        #expect(store.directPlan(taskKey: "task") != nil)
+        #expect(store.directPlan(taskKey: "task:message", settledAt: 230) != nil)
+        #expect(store.directPlan(taskKey: "task2:message", settledAt: 230) == nil)
+        pc.answers["pinkie.plan.get"] = snapshot(250)
+        await store.refresh(sessionKey: room)
+        #expect(store.directPlan(taskKey: "task:message", settledAt: 230) == nil)
+        store.beginDirectTask(sessionKey: room, id: "next", startedAt: 240)
+        #expect(store.directPlan(taskKey: "next") == nil)
+    }
+
+    @Test func progressCountsOnlyCompletedStepsEvenWhenPausedOrEmpty() {
+        var plan = PinkieWorkPlan(items: [])
+        #expect(plan.progressFraction == 0 && !plan.isFinished)
+        plan.items = ["completed", "in_progress", "pending"].map {
+            PinkieWorkPlanItem(id: $0, text: $0, status: $0)
+        }
+        #expect(plan.progressFraction == 1.0 / 3.0 && !plan.isFinished)
+        for index in plan.items.indices { plan.items[index].status = "completed" }
+        #expect(plan.progressFraction == 1 && plan.isFinished)
+    }
+
     @Test func planStoreFetchesParsesLiveArgsAndHandlesUnsupportedGateway() async throws {
         let pc = FakeComputer()
         pc.answers["pinkie.plan.get"] = """
