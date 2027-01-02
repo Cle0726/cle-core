@@ -138,8 +138,9 @@ final class PinkieModel {
     }
 
     @discardableResult
-    func dispatchComputerTask(_ task: ComputerTaskRequest) -> Bool {
-        guard self.directComputer == .ready, let chat = self.chat else { return false }
+    func dispatchComputerTask(_ task: ComputerTaskRequest, resume: DshTicket? = nil) -> Bool {
+        guard self.activeComputerTask == nil, self.connection == .on,
+              let chat = self.chat, resume != nil || self.directComputer == .ready else { return false }
         let computer = self.computerId
         let request = self.localRequest
         let checked: PinkieRequest = { [weak self] method, params, timeout in
@@ -151,6 +152,20 @@ final class PinkieModel {
             return try await request(method, params, timeout)
         }
         let child = PhoneWorker(parent: chat.sessionKey, request: checked)
+        let document: DshJob?
+        if resume != nil || task.engine != nil {
+            guard let computer, !computer.isEmpty else { return false }
+            if let resume {
+                guard self.directChat.pendingDsh(computer) == resume else { return false }
+                document = DshJob(ticket: resume, resume: true)
+            } else {
+                let ticket = DshTicket(id: child.id.uuidString.lowercased(), host: computer, title: task.title)
+                guard self.directChat.reserveDsh(ticket) else { return false }
+                document = DshJob(ticket: ticket, resume: false)
+            }
+        } else {
+            document = nil
+        }
         let started = Date()
         let plans = PinkieWorkPlanStore(request: checked)
         plans.beginDirectTask(sessionKey: child.key, id: child.id.uuidString, startedAt: Int64(started.timeIntervalSince1970 * 1000))
@@ -158,11 +173,19 @@ final class PinkieModel {
         self.worker = child
         self.activeComputerTask = DispatchedComputerTask(id: child.id, title: task.title, startedAt: started, status: "正在派发")
         self.receiptCheck = Task { @MainActor [weak self] in
-            let receipt = try? await child.run(task.prompt) { [weak self] status in
-                guard self?.worker === child else { return }
-                self?.activeComputerTask?.status = status
-                if !child.stopping && (status == "电脑处理中" || status == "正在收取结果") {
-                    await plans.refresh(sessionKey: child.key)
+            let receipt: WorkReceipt?
+            if let document {
+                receipt = try? await document.run(child: child, task: task, request: checked) { [weak self] status in
+                    guard self?.worker === child else { return }
+                    self?.activeComputerTask?.status = status
+                }
+            } else {
+                receipt = try? await child.run(task.prompt) { [weak self] status in
+                    guard self?.worker === child else { return }
+                    self?.activeComputerTask?.status = status
+                    if !child.stopping && (status == "电脑处理中" || status == "正在收取结果") {
+                        await plans.refresh(sessionKey: child.key)
+                    }
                 }
             }
             guard let self, self.worker === child else { return }
@@ -170,6 +193,12 @@ final class PinkieModel {
             self.activeComputerTask = nil
             self.receiptCheck = nil
             guard self.computerId == computer, let receipt, !Task.isCancelled else { return }
+            if let document {
+                if self.directChat.receiveDsh(document.ticket, receipt), receipt.archived {
+                    await document.acknowledge(checked)
+                }
+                return
+            }
             self.directChat.appendComputerResult(
                 title: task.title, text: receipt.text, runKey: "\(child.id.uuidString):worker", result: receipt.result
             )
@@ -547,6 +576,9 @@ final class PinkieModel {
             let chat = OpenClawChatViewModel(sessionKey: phoneMain(self.mainKey), transport: IOSGatewayChatTransport(gateway: self.gateway, sendsThinkingLevel: false), keepsUnsentDraft: true)
             self.chat = chat
             chat.load()
+        }
+        if let computer = self.computerId, let ticket = self.directChat.pendingDsh(computer) {
+            self.dispatchComputerTask(ComputerTaskRequest(title: ticket.title, prompt: ""), resume: ticket)
         }
     }
 

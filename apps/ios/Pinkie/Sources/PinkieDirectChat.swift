@@ -15,6 +15,7 @@ struct DirectChatMessage: Codable, Hashable, Identifiable, Sendable {
 private struct StoredDirectChat: Codable {
     var username: String
     var messages: [DirectChatMessage]
+    var documents: [DshTicket]? = nil
 }
 
 enum DirectComputer {
@@ -86,6 +87,30 @@ final class PinkieDirectChat {
     @ObservationIgnored private var transport: Transport
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var owner: String?
+    @ObservationIgnored private var documents: [DshTicket] = []
+
+    func pendingDsh(_ host: String) -> DshTicket? {
+        self.documents.first { $0.host == host && $0.valid }
+    }
+
+    func reserveDsh(_ ticket: DshTicket) -> Bool {
+        guard self.owner != nil, self.pendingDsh(ticket.host) == nil else { return false }
+        let previous = self.documents
+        self.documents = self.documents.filter(\.valid) + [ticket]
+        if self.persist() { return true }
+        self.documents = previous
+        return false
+    }
+
+    func receiveDsh(_ ticket: DshTicket, _ receipt: WorkReceipt) -> Bool {
+        guard self.documents.contains(ticket) else { return false }
+        let previous = self.documents
+        if !receipt.pending { self.documents.removeAll { $0 == ticket } }
+        let key = ticket.id + (receipt.pending ? ":offline" : ":worker")
+        if self.appendComputerResult(title: ticket.title, text: receipt.text, runKey: key, result: receipt.result) { return true }
+        self.documents = previous
+        return false
+    }
     @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var endingSeq = 0
 
@@ -147,14 +172,17 @@ final class PinkieDirectChat {
     private func sendReviewedTask(_ task: ComputerTaskRequest) -> String? {
         if self.sending { return "请等当前回复结束后再试。" }
         if let blocked = self.computerState().blocked { return blocked }
-        return self.dispatchComputerTask?(task) == true ? nil : "未能提交，请检查电脑连接。"
+        var job = task
+        job.engine = "document"
+        return self.dispatchComputerTask?(job) == true ? nil : "未能提交，请检查电脑连接或待收文稿。"
     }
 
     /// Appends a finished computer-task result right back into the phone conversation (idempotent by `runKey`).
-    func appendComputerResult(title: String, text: String, runKey: String, result: ComputerResult = .done) {
+    @discardableResult
+    func appendComputerResult(title: String, text: String, runKey: String, result: ComputerResult = .done) -> Bool {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        if !runKey.isEmpty, self.messages.contains(where: { $0.runKey == runKey }) { return }
+        guard !clean.isEmpty else { return false }
+        if !runKey.isEmpty, self.messages.contains(where: { $0.runKey == runKey }) { return self.persist() }
         let body = title.isEmpty ? clean : "【\(result.rawValue) · \(title)】\n\(clean)"
         let receipt = DirectChatMessage(
             id: UUID().uuidString,
@@ -172,7 +200,7 @@ final class PinkieDirectChat {
             self.messages.append(receipt)
             self.recordEnding(result.ending)
         }
-        self.persist()
+        return self.persist()
     }
 
     /// Loads the saved conversation for `username`, preserving history across computer connect/disconnect
@@ -193,6 +221,7 @@ final class PinkieDirectChat {
         let stored = self.loadStored()
         let sameAccount = stored.map { $0.username == clean || $0.username.hasPrefix(clean + "|") } ?? false
         let kept = sameAccount ? (stored?.messages ?? []) : []
+        self.documents = sameAccount ? (stored?.documents ?? []).filter(\.valid) : []
         if let stored, !sameAccount {
             try? FileManager.default.removeItem(at: self.file)
         }
@@ -391,6 +420,7 @@ final class PinkieDirectChat {
 
     /// Starts a fresh conversation on this phone for the same signed-in account.
     func reset() {
+        self.documents = []
         self.local.cancel()
         self.generation += 1
         self.activeTask?.cancel()
@@ -406,6 +436,7 @@ final class PinkieDirectChat {
 
     /// Drops all state and deletes the saved file when the account signs out.
     func clear() {
+        self.documents = []
         self.local.cancel()
         self.generation += 1
         self.activeTask?.cancel()
@@ -431,8 +462,9 @@ final class PinkieDirectChat {
         return try? JSONDecoder().decode(StoredDirectChat.self, from: data)
     }
 
-    private func persist() {
-        guard let owner else { return }
+    @discardableResult
+    private func persist() -> Bool {
+        guard let owner else { return false }
         let dir = self.file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // An interrupted send is recoverable only by an explicit tap. Never persist shared text.
@@ -440,9 +472,11 @@ final class PinkieDirectChat {
         if self.sending, let last = saved.last, last.role == "user", last.shared != true {
             saved[saved.count - 1].failed = true
         }
-        if let data = try? JSONEncoder().encode(StoredDirectChat(username: owner, messages: saved)) {
-            try? data.write(to: self.file, options: .atomic)
-        }
+        do {
+            let data = try JSONEncoder().encode(StoredDirectChat(username: owner, messages: saved, documents: self.documents))
+            try data.write(to: self.file, options: .atomic)
+            return true
+        } catch { return false }
     }
 }
 
@@ -476,7 +510,7 @@ func buildDirectSystemPrompt(
     ]
     switch computer {
     case .ready:
-        lines.append("电脑连接状态：已在线。仅需派活时，先用一句话说准备做什么，不说已经派出或完成；末尾另起一行写 <computer_task>{\"title\":\"简短任务名\",\"prompt\":\"仅含本次任务所需的完整指令\"}</computer_task>。不要向用户提及这个标记。")
+        lines.append("电脑连接状态：已在线。仅需派活时，先用一句话说准备做什么，不说已经派出或完成；末尾另起一行写 <computer_task>{\"title\":\"简短任务名\",\"prompt\":\"仅含本次任务所需的完整指令\"}</computer_task>。明确要一份短纯文本文稿文件时，在 JSON 中追加 \"engine\":\"draft\"；不需要文件的短文案直接回答，其他任务不写 engine。不要向用户提及这个标记。")
     case .offline:
         lines.append("电脑连接状态：当前未连接。照常回答能答的问题。确需电脑时说明原因，不派新任务，不输出派活标记。")
     case .busy:

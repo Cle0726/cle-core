@@ -4,6 +4,7 @@ import ai.openclaw.app.MainViewModel
 import ai.openclaw.app.NodeApp
 import ai.openclaw.app.chat.ChatSessionEntry
 import ai.openclaw.app.pinkie.ComputerResult
+import ai.openclaw.app.pinkie.ComputerTaskRequest
 import ai.openclaw.app.pinkie.DirectChatState
 import ai.openclaw.app.pinkie.DirectComputer
 import ai.openclaw.app.pinkie.MemoryLoadState
@@ -244,6 +245,8 @@ internal fun HomeScreen(
           dispatch.start(
             task = task,
             parent = parentRoom.value,
+            host = gateway,
+            inbox = chat,
             connected = ::connected,
             request = { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) },
             reply = { id, receipt ->
@@ -260,6 +263,21 @@ internal fun HomeScreen(
       chat.dispatch.detach()
       if (task != null) {
         chat.appendComputerResult(task.title, "电脑已断开，未确认结果，没有自动重发。", task.id + ":offline", ComputerResult.OFFLINE)
+      }
+    } else {
+      val host = gateway ?: return@LaunchedEffect
+      val ticket = chat.pendingDsh(host) ?: return@LaunchedEffect
+      synchronized(chat) {
+        chat.dispatch.start(
+          task = ComputerTaskRequest(ticket.title, ""),
+          parent = viewModel.chatSessionKey.value,
+          host = host,
+          inbox = chat,
+          resume = ticket,
+          connected = { app.directChat === chat && viewModel.activeGatewayStableId.value == host && viewModel.gatewayConnectionDisplay.value.isConnected },
+          request = { method, params, timeout -> app.ensureRuntime().operatorRequest(method, params, timeout) },
+          reply = { _, _ -> },
+        )
       }
     }
   }

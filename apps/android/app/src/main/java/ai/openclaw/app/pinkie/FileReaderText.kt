@@ -78,6 +78,7 @@ internal fun DirectChatMessage.documentName(): String? {
     "【电脑回复 · 整理本页提纲】" -> "本页提纲"
     "【电脑回复 · 整理活动文档】" -> "活动通知"
     "【电脑回复 · 修改文档】" -> "修订稿"
+    "【电脑回复 · 整理文稿】" -> "文稿"
     else -> null
   }
 }

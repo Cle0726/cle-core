@@ -4,6 +4,7 @@ struct WorkReceipt {
     let text: String
     let result: ComputerResult
     var archived = false
+    var pending = false
 }
 
 /// One dispatch owns a fresh internal session. Never write to or archive the user room.
