@@ -124,6 +124,99 @@ export function formatAskAnswer(
   return lines.join("\n");
 }
 
+export type ParsedAskAnswer = {
+  metre: boolean;
+  question: string;
+  choices: string[];
+  note: string;
+};
+
+const CHOICE_LINE_RE = /^我的选择[：:]\s*(.*)$/;
+const NOTE_LINE_RE = /^(?:补充|我的想法)[：:]\s*(.*)$/;
+
+/** Parse a stored ask_user reply message so the chat bubble can hide the verbose
+ *  repeated question while keeping the full structured text in history for the model. */
+export function parseAskAnswer(raw: unknown): ParsedAskAnswer | null {
+  const text = String(raw ?? "")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!text) {
+    return null;
+  }
+  let metre = false;
+  let rest = "";
+  if (text.startsWith(ASK_ANSWER_PREFIX)) {
+    rest = text.slice(ASK_ANSWER_PREFIX.length);
+  } else if (text.startsWith(ASK_ANSWER_PREFIX_METRE)) {
+    metre = true;
+    rest = text.slice(ASK_ANSWER_PREFIX_METRE.length);
+  } else {
+    return null;
+  }
+
+  const lines = rest.split("\n");
+  const questionLines: string[] = [];
+  let choices: string[] = [];
+  const noteLines: string[] = [];
+  let inNote = false;
+  let sawAnswerLine = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (inNote) {
+      noteLines.push(line);
+      continue;
+    }
+    const choiceMatch = i > 0 ? CHOICE_LINE_RE.exec(line.trim()) : null;
+    if (choiceMatch && !sawAnswerLine) {
+      sawAnswerLine = true;
+      choices = choiceMatch[1]
+        .split("、")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      continue;
+    }
+    const noteMatch = i > 0 ? NOTE_LINE_RE.exec(line.trim()) : null;
+    if (noteMatch) {
+      sawAnswerLine = true;
+      inNote = true;
+      if (noteMatch[1]) {
+        noteLines.push(noteMatch[1]);
+      }
+      continue;
+    }
+    if (!sawAnswerLine) {
+      questionLines.push(line);
+    } else {
+      noteLines.push(line);
+    }
+  }
+
+  const note = noteLines.join("\n").trim();
+  if (!choices.length && !note) {
+    return null;
+  }
+  return {
+    metre,
+    question: questionLines.join("\n").trim(),
+    choices,
+    note,
+  };
+}
+
+/** Clean user-facing reply text for clipboard copy (omits Pinkie's repeated prompt). */
+export function askAnswerPlainCopyText(parsed: ParsedAskAnswer): string {
+  const parts: string[] = [];
+  if (parsed.choices.length) {
+    parts.push(parsed.choices.join("、"));
+  }
+  if (parsed.note) {
+    parts.push(parsed.note);
+  }
+  return parts.join("\n");
+}
+
 /**
  * Find the newest unanswered ask_user tool result in a chat.history listing.
  * Walks backwards: a real user message with visible text settles the question.

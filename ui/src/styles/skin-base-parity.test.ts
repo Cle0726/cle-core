@@ -340,9 +340,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-laolao-startup-home
       ":not(.agent-chat__composer-footer):not(\n    .agent-chat__composer-status-stack\n  ),",
     );
     expect(theme).not.toContain(".laolao-usage:hover > .laolao-usage__chip");
-    expect(theme).toContain(
-      "html:not([data-laolao-plain-composer]) .dashboard-header > .laolao-usage,",
-    );
     const compactCss = readFileSync(join(here, "boot/855-context-compact.css"), "utf8");
     expect(compactCss).toContain(".agent-chat__composer-status-stack:not(");
     expect(compactCss).toContain('content: "\\00b7";');

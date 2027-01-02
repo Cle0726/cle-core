@@ -32,6 +32,11 @@ import {
   type WhiteboardWindowBounds,
 } from "./chat-whiteboard.ts";
 import {
+  layoutWhiteboardMarkdown,
+  prepareMarkdownImportNotes,
+  type MdMatchPoint,
+} from "./whiteboard-markdown.ts";
+import {
   createWhiteboardDom,
   exportWhiteboardPng,
   getWhiteboardPalette,
@@ -44,11 +49,6 @@ import {
   type WhiteboardDomRefs,
   type WhiteboardDraft,
 } from "./whiteboard-render.ts";
-import {
-  layoutWhiteboardMarkdown,
-  prepareMarkdownImportNotes,
-  type MdMatchPoint,
-} from "./whiteboard-markdown.ts";
 import { onWorkspaceRailSync } from "./workspace-rail-entries.ts";
 
 export const WHITEBOARD_ENTRY_ID = "pinkie-whiteboard-entry";
@@ -667,7 +667,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     clone.rev = 0;
     clone.by = "user";
     if (clone.kind === "ink") {
-      clone.points = clone.points.map(([px, py]): Point => [roundToTenth(px + offset), roundToTenth(py + offset)]);
+      clone.points = clone.points.map(
+        ([px, py]): Point => [roundToTenth(px + offset), roundToTenth(py + offset)],
+      );
     } else {
       clone.x = roundToTenth(clone.x + offset);
       clone.y = roundToTenth(clone.y + offset);
@@ -683,7 +685,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (keywordMatchIndex < 0) {
       keywordMatchIndex = delta > 0 ? 0 : keywordMatches.length - 1;
     } else {
-      keywordMatchIndex = (keywordMatchIndex + delta + keywordMatches.length) % keywordMatches.length;
+      keywordMatchIndex =
+        (keywordMatchIndex + delta + keywordMatches.length) % keywordMatches.length;
     }
     const target = keywordMatches[keywordMatchIndex];
     if (!target) {
@@ -712,12 +715,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const wasEmpty = items.size === 0;
     const measure = styledMeasurer(doc);
     const rect = stage();
-    let cursorX = dropPoint
-      ? dropPoint[0]
-      : (rect.width / 2 - view.x) / view.z - 260;
-    let cursorY = dropPoint
-      ? dropPoint[1]
-      : (rect.height / 2 - view.y) / view.z - 180;
+    let cursorX = dropPoint ? dropPoint[0] : (rect.width / 2 - view.x) / view.z - 260;
+    let cursorY = dropPoint ? dropPoint[1] : (rect.height / 2 - view.y) / view.z - 180;
     if (!dropPoint && items.size > 0) {
       const boxes = [...items.values()].flatMap((it) => whiteboardBbox(it) ?? []);
       if (boxes.length) {
@@ -732,7 +731,11 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         await importArchiveFile(file);
         continue;
       }
-      if (!/\.(?:md|markdown|txt)$/i.test(file.name) && file.type && !file.type.startsWith("text/")) {
+      if (
+        !/\.(?:md|markdown|txt)$/i.test(file.name) &&
+        file.type &&
+        !file.type.startsWith("text/")
+      ) {
         continue;
       }
       try {
@@ -945,16 +948,17 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         btn.className = "pk-whiteboard__tab-btn";
         btn.textContent = page.title;
         btn.title = `${page.title}（双击可改名）`;
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (ev) => {
+          if (ev.detail >= 2) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            renamingTabId = page.id;
+            renderTabs();
+            return;
+          }
           if (page.id !== activePageId) {
             void switchToPage(page);
           }
-        });
-        btn.addEventListener("dblclick", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          renamingTabId = page.id;
-          renderTabs();
         });
         tab.append(btn);
         if (!page.primary) {
@@ -964,7 +968,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
           del.className = `pk-whiteboard__tab-close${confirming ? " is-confirm" : ""}`;
           del.textContent = confirming ? "删?" : "×";
           del.title = confirming ? "再点一次删除这个草稿页" : "删除草稿页";
-          del.setAttribute("aria-label", confirming ? `确认删除${page.title}` : `删除${page.title}`);
+          del.setAttribute(
+            "aria-label",
+            confirming ? `确认删除${page.title}` : `删除${page.title}`,
+          );
           del.addEventListener("click", (ev) => {
             ev.stopPropagation();
             if (pendingDeleteTabId === page.id) {
@@ -1303,7 +1310,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       const title = refs.archiveTitleInput.value.trim();
       const r = await rpc("pinkie.whiteboard.archive.save", { key, title });
       refs.archiveTitleInput.value = "";
-      const savedTitle = typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : title;
+      const savedTitle =
+        typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : title;
       say(`已存档「${savedTitle}」`);
       await refreshArchives();
     } catch (error) {
@@ -1341,12 +1349,17 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         fit();
       }
       setArchiveOpen(false);
-      const title = typeof asRecord(r.archive).title === "string" ? String(asRecord(r.archive).title) : "白板存档";
+      const title =
+        typeof asRecord(r.archive).title === "string"
+          ? String(asRecord(r.archive).title)
+          : "白板存档";
       if (mode === "append") {
         const added = typeof r.added === "number" ? r.added : 0;
         say(`已追加存档「${title}」（新增 ${added} 个元素）`);
       } else {
-        say(r.backupCreated ? `已载入存档「${title}」（原白板已自动备份）` : `已载入存档「${title}」`);
+        say(
+          r.backupCreated ? `已载入存档「${title}」（原白板已自动备份）` : `已载入存档「${title}」`,
+        );
       }
     } catch (error) {
       say(`载入存档失败：${errorText(error)}`);
@@ -1392,7 +1405,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     commitEdit();
     const live = [...items.values()]
       .filter((it) => !it.deleted)
-      .map((it) => Object.fromEntries(Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field))));
+      .map((it) =>
+        Object.fromEntries(Object.entries(it).filter(([field]) => !SERVER_FIELDS.has(field))),
+      );
     if (!live.length) {
       say("白板还是空的");
       return;
@@ -1797,7 +1812,11 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
       it.text = ta.value.slice(0, 20000);
       save(it.id);
       pushItemChangeHistory(before, structuredClone(it));
-    } else if ((it?.kind === "box" || it?.kind === "link") && !cancel && ta.value !== (it.label ?? "")) {
+    } else if (
+      (it?.kind === "box" || it?.kind === "link") &&
+      !cancel &&
+      ta.value !== (it.label ?? "")
+    ) {
       const before = structuredClone(it);
       it.label = ta.value.slice(0, 200);
       save(it.id);
@@ -1854,7 +1873,12 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     const handle = items.get(target?.closest("[data-handle]")?.getAttribute("data-handle") ?? "");
     const t = win.performance.now();
     const last = press;
-    press = { t, x: ev.clientX, y: ev.clientY, id: handle ? `handle:${handle.id}` : (item?.id ?? "") };
+    press = {
+      t,
+      x: ev.clientX,
+      y: ev.clientY,
+      id: handle ? `handle:${handle.id}` : (item?.id ?? ""),
+    };
     if (
       activeTool === "select" &&
       ev.button === 0 &&
@@ -2197,7 +2221,10 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
     if (
       !mod &&
       selected &&
-      (ev.key === "ArrowUp" || ev.key === "ArrowDown" || ev.key === "ArrowLeft" || ev.key === "ArrowRight")
+      (ev.key === "ArrowUp" ||
+        ev.key === "ArrowDown" ||
+        ev.key === "ArrowLeft" ||
+        ev.key === "ArrowRight")
     ) {
       const it = items.get(selected);
       if (it && it.kind !== "link") {
@@ -2207,7 +2234,9 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         const dy = ev.key === "ArrowUp" ? -step : ev.key === "ArrowDown" ? step : 0;
         const before = structuredClone(it);
         if (it.kind === "ink") {
-          it.points = it.points.map(([px, py]): Point => [roundToTenth(px + dx), roundToTenth(py + dy)]);
+          it.points = it.points.map(
+            ([px, py]): Point => [roundToTenth(px + dx), roundToTenth(py + dy)],
+          );
         } else {
           it.x = roundToTenth(it.x + dx);
           it.y = roundToTenth(it.y + dy);

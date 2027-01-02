@@ -599,3 +599,34 @@ it("matches relative markdown links to existing indexed artifacts by path resolu
     tabs.dispose();
   }
 });
+
+it("never displays raw agent session keys in the conversation tab pill", () => {
+  document.body.innerHTML =
+    '<div class="shell--chat"><div class="dashboard-header"></div><div class="session-row-host" data-session-key="agent:learning:1798866105"><span class="sidebar-recent-session__name">agent:learning:1798866105</span></div><div class="chat-main"><div class="chat-thread"></div></div></div>';
+  const pane = Object.assign(document.querySelector(".chat-main")!, {
+    state: {
+      sessionKey: "agent:learning:1798866105",
+      sessionsResult: {
+        sessions: [
+          {
+            key: "agent:learning:1798866105",
+            label: "agent:learning:1798866105",
+            displayName: "agent:learning:main",
+          },
+        ],
+      },
+    },
+  });
+  const tabs = createChatTabs(
+    createArtifactHostContext({ win: scope, doc: document }),
+    vi.fn(async () => {}),
+    () => ({ key: pane.state.sessionKey, items: [] }),
+    () => pane,
+  );
+  try {
+    tabs.sync();
+    expect(document.querySelector(".pinkie-tab-label")?.textContent?.trim()).toBe("新对话");
+  } finally {
+    tabs.dispose();
+  }
+});

@@ -31,6 +31,7 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       code: ${{ steps.m.outputs.code }}
+      ui: ${{ steps.m.outputs.ui }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +59,7 @@ jobs:
           full='[{"os":'"$lin"',"label":"linux"},{"os":"windows-latest","label":"windows"},{"os":"'"$mac"'","label":"macos"}]'
           m="$full"
           code=true
+          ui=false
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             files=$(git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(ui/|apps/(metre-web|android|ios)/|apps/shared/Pinkie|tools/pr-shots/|docs/)|\.md$'; then
@@ -68,9 +70,13 @@ jobs:
             if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(apps/(metre-web|android|ios)/|apps/shared/Pinkie|tools/pr-shots/|docs/)|\.md$'; then
               code=false
             fi
+            if printf '%s\n' "$files" | grep -qE '^(ui/|\.github/workflows/ci\.yml$)'; then
+              ui=true
+            fi
           fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "ui=$ui" >> "$GITHUB_OUTPUT"
           echo "legs: $m"
 
   # Unit tests named in pinkie-patches.json. Runs beside build-and-test (no build needed)
@@ -431,6 +437,60 @@ jobs:
             ${{ runner.temp }}/super-pinkie/tests/visual/diff
           if-no-files-found: ignore
           retention-days: 7
+
+  # Lag self-check (rules: AGENTS.md section 6). Pull requests that touch ui/ only, beside C7,
+  # so nothing waits for it; releases never run it. Only a measured slowdown turns it red:
+  # a broken machine or a timeout leaves a warning.
+  no-lag:
+    name: no-lag
+    needs: [scope, build-and-test]
+    if: github.event_name == 'pull_request' && needs.scope.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Setup Node.js 24.20.0
+        uses: actions/setup-node@v7
+        continue-on-error: true
+        with:
+          node-version: "24.20.0"
+
+      - name: Download Linux packed tarball artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: cle-core-pack-linux
+          path: ${{ runner.temp }}/cle-pack
+
+      - name: Get Super Pinkie (same-named branch, else main) and a browser
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          repo=https://github.com/Cle0726/super-pinkie.git
+          ref=main
+          if git ls-remote --exit-code --heads "$repo" "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
+          git clone --depth=1 --branch "$ref" "$repo" "$RUNNER_TEMP/super-pinkie"
+          echo "PINKIE_CORE=cle" >> "$GITHUB_ENV"
+          echo "PINKIE_CLE_CORE_TARBALL=$(ls "$RUNNER_TEMP"/cle-pack/*.tgz | head -n 1)" >> "$GITHUB_ENV"
+          deps="$RUNNER_TEMP/no-lag-deps"
+          version="$(node -p "require('$RUNNER_TEMP/super-pinkie/tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version"
+          "$deps/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+
+      - name: Measure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          check="$RUNNER_TEMP/super-pinkie/tools/perf/ci.sh"
+          if [ -f "$check" ]; then bash "$check"; else echo "::warning::Super Pinkie has no lag self-check yet; nothing measured."; fi
 
   publish-release:
     name: Publish Release Package

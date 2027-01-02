@@ -277,12 +277,13 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   grid-row: 1;
   overflow: auto;
   scrollbar-gutter: stable;
+  padding-bottom: 72px;
   scroll-padding-bottom: 112px;
 }
 .pk-eng-col {
   width: min(768px, calc(100% - 48px));
   margin: 0 auto;
-  padding: 28px 0 112px;
+  padding: 28px 0 40px;
 }
 .pk-eng-feed {
   display: grid;
@@ -947,6 +948,13 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   min-height: 36px;
   padding: 4px 2px 0;
 }
+.pk-eng-controls__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
 .pk-eng-controls__left,
 .pk-eng-controls__right {
   display: flex;
@@ -1044,7 +1052,13 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   background: var(--metre-hover, #f0eee6);
   color: var(--metre-text, #1f1e1d);
 }
-.pk-eng-menu__levels--effort {
+.pk-eng-menu__effort {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 6px 4px;
+  margin-top: 4px;
   border-top: 1px solid var(--metre-line, #e8e6dc);
 }
 .pk-eng-quota-card {

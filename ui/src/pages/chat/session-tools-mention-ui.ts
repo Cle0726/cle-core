@@ -182,10 +182,16 @@ export function createMentions(
               !item.archivedAt,
           )
           .toSorted((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-          .map((item) => ({
-            key: String(item.key),
-            title: item.label || item.displayName || item.derivedTitle || "新会话",
-          })),
+          .map((item) => {
+            const rawCandidates = [item.label, item.displayName, item.derivedTitle];
+            const picked = rawCandidates
+              .map((value) => String(value || "").trim())
+              .find((value) => value && value !== item.key && !/^agent:[a-z0-9_-]+:/i.test(value));
+            return {
+              key: String(item.key),
+              title: picked || "新会话",
+            };
+          }),
       };
     } catch {
       // Never reuse a different session or agent's results when the gateway fails.

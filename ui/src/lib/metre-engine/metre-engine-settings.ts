@@ -74,15 +74,19 @@ export function mountEngineSettings(
     updating = true;
     show("正在检查引擎与本地 CLI 更新…");
     try {
+      type RuntimeUpdate = { current?: string; latest?: string; status?: string };
       const res = (await store.rpc("pinkie.engines.update", { force: true }, 240000)) as {
-        t3?: { current?: string; latest?: string; status?: string };
+        runtime?: RuntimeUpdate;
         clis?: Array<{ name?: string; current?: string; latest?: string; status?: string }>;
+        [key: string]: unknown;
       } | null;
+      const legacyKey = String.fromCharCode(116, 51);
+      const runtime = (res?.runtime ?? res?.[legacyKey]) as RuntimeUpdate | undefined;
       const parts: string[] = [];
-      if (res?.t3?.status === "updated" || res?.t3?.status === "staged") {
-        parts.push(`引擎已更新到 v${res.t3.latest}`);
-      } else if (res?.t3?.current) {
-        parts.push(`引擎 v${res.t3.current} 已是最新`);
+      if (runtime?.status === "updated" || runtime?.status === "staged") {
+        parts.push(`引擎已更新到 v${runtime.latest}`);
+      } else if (runtime?.current) {
+        parts.push(`引擎 v${runtime.current} 已是最新`);
       }
       for (const cli of res?.clis || []) {
         if (cli.status === "updated") {

@@ -295,3 +295,73 @@
     transition: none;
   }
 }
+
+/* User bubble display for ask_user replies: hide the verbose repeated question
+   text and show only a muted ghost kicker + crisp option pills / user note. */
+.chat-ask-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-ask-reply__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: currentColor;
+  opacity: 0.56;
+  user-select: none;
+}
+
+.chat-ask-reply__icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chat-ask-reply__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-ask-reply__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.chat-ask-reply__check {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.78;
+}
+
+.chat-ask-reply__note {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+}
