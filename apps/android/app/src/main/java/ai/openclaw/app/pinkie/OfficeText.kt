@@ -110,9 +110,9 @@ internal object OfficeText {
         ) {
           require(++depth <= 96)
           if (skip > 0) return
-          if (local == "del" || local == "instrText" || local == "f" || local == "rPh" ||
-            (local == "row" && attrs.getValue("hidden") in listOf("1", "true"))
-          ) {
+          val skippedTag = local in setOf("del", "instrText", "f", "rPh")
+          val hiddenRow = local == "row" && attrs.getValue("hidden") in listOf("1", "true")
+          if (skippedTag || hiddenRow) {
             skip = depth
             return
           }
