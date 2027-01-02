@@ -385,7 +385,7 @@ struct DirectChatPane: View {
             }
             .foregroundStyle(Glass.ink)
             .accessibilityLabel("加图片或文件")
-            TextField("和碧琪聊聊…", text: self.$direct.draft, axis: .vertical)
+            TextField(self.activeTask == nil ? "和碧琪聊聊…" : "电脑在处理，可以继续聊…", text: self.$direct.draft, axis: .vertical)
                 .focused(self.$composing)
                 .lineLimit(1...6)
                 .padding(.vertical, 12)

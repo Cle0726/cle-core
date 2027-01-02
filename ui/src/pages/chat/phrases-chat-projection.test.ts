@@ -37,6 +37,9 @@ describe("internal recovery projection", () => {
     ["user", PROJECTION_TEXT.oversizedHistoryPlaceholder],
     ["user", "[pinkie-watchdog] synthetic control"],
     ["user", "[pinkie-tier-control] synthetic control"],
+    ["user", "【接着做】刚才电脑或碧琪重启了，这件事没有做完。\n\n原来的要求：\n继续"],
+    ["user", "【压缩续工恢复】继续当前未完成工作。"],
+    ["user", "Pre-compaction memory flush"],
     ["assistant", FENCE],
   ] as const)(
     "conceals %s internal payload %s with cascade priority, and reveals a reused node",

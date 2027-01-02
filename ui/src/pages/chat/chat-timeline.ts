@@ -142,19 +142,22 @@ export function isRuntimeNoticeMessage(value: unknown): boolean {
   );
 }
 
-/** Control rows (pending sends, watchdog / tier control, empty payloads) never
- * render as a user bubble. */
+const LEADING_ENVELOPE_TIMESTAMP_RE =
+  /^(?:\[(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+)?\d{4}-\d{2}-\d{2}[^\]\n]*\]\s*)+/u;
+
+const INTERNAL_USER_MESSAGE_RE =
+  /^(?:\[pinkie-(?:watchdog|tier-control|tier|integrity|marathon|session-wake|session-message)\]|(?:\[System\]\s*)?Your previous turn was interrupted by a gateway restart|Continue the OpenClaw runtime event\.?$|【接着做】刚才电脑或碧琪重启了|【自动续接保护】|【压缩续工恢复】|【全局交付真实性门禁】|【档位控制器】|【计划续跑】|Pre-compaction memory flush\b|Before accepting the previous final answer, apply this revision request|Read HEARTBEAT\.md if it exists)/iu;
+
+/** Control rows (pending sends, watchdog / tier control, auto-resume / compaction
+ * recovery prompts, empty payloads) never render as a user bubble. */
 export function isInternalUserMessage(value: unknown): boolean {
   const message = asLoose(value);
   const visible = userText(message).replace(ZERO_WIDTH_RE, "").trim();
   if (openclawMeta(message).kind === "pending-send") {
     return true;
   }
-  if (
-    /^(?:\[pinkie-(?:watchdog|tier-control|tier)\]|Continue the OpenClaw runtime event\.?$)/iu.test(
-      visible,
-    )
-  ) {
+  const normalized = visible.replace(LEADING_ENVELOPE_TIMESTAMP_RE, "").trimStart();
+  if (INTERNAL_USER_MESSAGE_RE.test(normalized)) {
     return true;
   }
   return !visible && !hasVisibleUserPayload(message);
