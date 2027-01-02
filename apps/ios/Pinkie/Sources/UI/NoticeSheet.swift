@@ -174,7 +174,7 @@ struct NoticeSheet: View {
             } label: {
                 Text("提前提醒").font(.song(14, .regular))
             }.pickerStyle(.segmented)
-            Text("只核对开始时刻。保存的待办会按现有设置同步。")
+            Text("“明天”等按手机今天的日期推算，请核对。只检查开始时刻，待办按现有设置同步。")
                 .font(.song(14, .regular, relativeTo: .footnote)).foregroundStyle(Glass.inkSoft)
             Button(action: self.save) {
                 Text(self.minutes == 0 ? "确认加入待办" : "确认添加 · 提前 \(self.minutes) 分钟提醒")

@@ -187,7 +187,7 @@ internal fun NoticeSheet(
               }
             }
           }
-          Text("只核对开始时刻。保存的待办会按现有设置同步。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
+          Text("“明天”等按手机今天的日期推算，请核对。只检查开始时刻，待办按现有设置同步。", style = MaterialTheme.typography.bodySmall, color = ink.inkSoft)
           MainPill(if (minutes == 0) "确认加入待办" else "确认添加 · 提前 $minutes 分钟提醒", wide, enabled = canUse) {
             if (!saved && review != null && owner === app.phoneData) {
               try {

@@ -5,6 +5,7 @@ import ai.openclaw.app.pinkie.todo.parseDue
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -14,7 +15,13 @@ import java.util.Locale
 internal object LocalNotice {
   const val LIMIT = 64 * 1024
   private val date = Regex("""(?<![0-9])([0-9]{4})[-/.年]([0-9]{1,2})[-/.月]([0-9]{1,2})日?(?![0-9])""")
-  private val time = Regex("""(?<![0-9])(?:(上午|下午|晚上|中午)\s*)?([0-9]{1,2})[:：]([0-9]{2})(?![0-9])""")
+  private val relative = Regex("""今天|明天|(?<!大)后天""")
+  private val hours = listOf("零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二")
+  private val time =
+    Regex(
+      """(?<![0-9零一二两三四五六七八九十])(?:(上午|下午|晚上|中午)\s*)?([0-9]{1,2}|十[一二]?|[一二两三四五六七八九])""" +
+        """(?:[:：]([0-9]{2})|点(半|[0-9]{1,2}分)?(?![零一二两三四五六七八九十半]))(?![0-9])""",
+    )
   private val stamp = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
 
   fun brief(
@@ -48,10 +55,28 @@ internal object LocalNotice {
   }
 
   // Multiple dates or times are ambiguous. Let the person enter one instead of guessing.
-  fun suggest(text: String): String {
-    val d = date.findAll(text).singleOrNull()?.groupValues ?: return ""
+  fun suggest(
+    text: String,
+    today: LocalDate = LocalDate.now(),
+  ): String {
+    val absolute = date.findAll(text).take(2).toList()
+    val days = relative.findAll(text).take(2).toList()
+    if (absolute.size + days.size != 1) return ""
+    val day =
+      if (absolute.isNotEmpty()) {
+        val d = absolute.single().groupValues
+        runCatching { LocalDate.of(d[1].toInt(), d[2].toInt(), d[3].toInt()) }.getOrNull() ?: return ""
+      } else {
+        today.plusDays(listOf("今天", "明天", "后天").indexOf(days.single().value).toLong())
+      }
     val t = time.findAll(text).singleOrNull()?.groupValues ?: return ""
-    val hour = t[2].toInt()
+    val hour = t[2].toIntOrNull() ?: hours.indexOf(t[2].replace('两', '二'))
+    val minute =
+      when (t[4]) {
+        "" -> t[3].toIntOrNull() ?: 0
+        "半" -> 30
+        else -> t[4].removeSuffix("分").toInt()
+      }
     val h =
       when (t[1]) {
         "" -> hour
@@ -59,7 +84,7 @@ internal object LocalNotice {
         "中午" -> if (hour == 12) hour else return ""
         else -> if (hour in 1..11) hour + 12 else return ""
       }
-    val at = runCatching { LocalDateTime.of(d[1].toInt(), d[2].toInt(), d[3].toInt(), h, t[3].toInt()) }.getOrNull() ?: return ""
+    val at = runCatching { day.atTime(h, minute) }.getOrNull() ?: return ""
     return at.format(stamp)
   }
 

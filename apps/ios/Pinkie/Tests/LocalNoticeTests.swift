@@ -3,6 +3,16 @@ import Testing
 @testable import Pinkie
 
 struct LocalNoticeTests {
+    @Test func relativeTimesRollOverButAmbiguousNoticesStayBlank() throws {
+        let today = try #require(Day(year: 2027, month: 12, day: 31))
+        #expect(LocalNotice.suggest("明天下午三点半到场", today: today) == "2028-01-01 15:30")
+        #expect(LocalNotice.suggest("后天下午两点05分", today: today) == "2028-01-02 14:05")
+        #expect(LocalNotice.suggest("今天上午9点", today: today) == "2027-12-31 09:00")
+        for text in ["今天或明天上午9点", "明天上午十点或十一点", "明天 2027-12-31 10:00", "大后天15:00", "明天3点一刻"] {
+            #expect(LocalNotice.suggest(text, today: today).isEmpty)
+        }
+    }
+
     @Test func aReplyIsNotProofThatAFileWasDelivered() {
         #expect(ComputerResult.forReply(" 文档未确认：没有提交。") == .failed)
         #expect(ComputerResult.forReply("请先核对。") == .replied)
