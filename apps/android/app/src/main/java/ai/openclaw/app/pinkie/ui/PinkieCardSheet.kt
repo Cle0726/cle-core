@@ -1,8 +1,10 @@
 package ai.openclaw.app.pinkie.ui
 
 import ai.openclaw.app.GatewayExecApprovalSummary
+import ai.openclaw.app.R
 import ai.openclaw.app.pinkie.PinkieCard
 import ai.openclaw.app.pinkie.PinkieCards
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +56,33 @@ internal fun cardPaperAlpha(progress: Float): Float = (progress / 0.32f).coerceI
 
 internal fun cardPreviewAlpha(progress: Float): Float = (1f - (progress - 0.12f) / 0.2f).coerceIn(0f, 1f)
 
+/** The app icon marks prompts only. Keep the pointer and the live title independent. */
+@Composable
+private fun PromptMark() {
+  Image(
+    painter = painterResource(R.drawable.pinkie_portrait),
+    contentDescription = null,
+    modifier = Modifier.size(30.dp),
+  )
+}
+
+@Composable
+private fun PromptHeading(
+  card: PinkieCard,
+  modifier: Modifier = Modifier,
+) {
+  val kind =
+    when {
+      card.isNotice -> "Pinkie 告诉你"
+      card.isQuestion -> "Pinkie 想问你"
+      else -> "等你确认"
+    }
+  Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    PromptMark()
+    Text(kind, fontFamily = songti, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+  }
+}
+
 /** The card that waits above the composer. A single choice is answered right here. */
 @Composable
 internal fun CardPreview(
@@ -68,12 +98,6 @@ internal fun CardPreview(
   val corner = with(LocalDensity.current) { Radii.PAPER.toPx() }
   val preview = remember(card.id) { mutableFloatStateOf(1f) }
   val grow: () -> Unit = { if (!opened) onOpen(GrowFrom(place, corner, preview)) }
-  val kind =
-    when {
-      card.isNotice -> "Pinkie 告诉你"
-      card.isQuestion -> "Pinkie 想问你"
-      else -> "等你确认"
-    }
   // Several choices need ticking and a send button, so they open the full page.
   val quick = card.isQuestion && !card.multiSelect
   val action = rememberAction()
@@ -94,9 +118,7 @@ internal fun CardPreview(
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(kind, fontFamily = songti, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-      }
+      PromptHeading(card, Modifier.padding(bottom = 4.dp))
       Text(card.title.ifBlank { card.body }, fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = if (quick) 4 else 2, overflow = TextOverflow.Ellipsis)
     }
     if (quick) {
@@ -197,7 +219,8 @@ internal fun CardSheet(
         onClose()
       }
     }
-  GlassSheet(behind = behind, onClose = onClose, title = if (card.isNotice) "Pinkie 告诉你" else "等你确认", letter = true) {
+  GlassSheet(behind = behind, onClose = onClose, title = "", letter = true) {
+    PromptHeading(card, Modifier.padding(bottom = Space.S))
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       if (card.title.isNotBlank()) Text(card.title, fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, color = colors.ink)
       val editing = card.editable && !refusing
@@ -288,7 +311,8 @@ private fun QuestionSheet(
         else -> listOf(label)
       }
   }
-  GlassSheet(behind = behind, onClose = onClose, title = "Pinkie 想问你", letter = true) {
+  GlassSheet(behind = behind, onClose = onClose, title = "", letter = true) {
+    PromptHeading(card, Modifier.padding(bottom = Space.S))
     Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       if (card.title.isNotBlank()) Text(card.title, fontFamily = songti, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
       if (card.body.isNotBlank()) SelectionContainer { Text(card.body, fontFamily = songti, modifier = Modifier.padding(horizontal = Space.XS)) }
@@ -371,7 +395,10 @@ internal fun CommandCard(
         .padding(Space.L),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Text("想运行这条命令", fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      PromptMark()
+      Text("想运行这条命令", fontFamily = songti, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
     SelectionContainer { Text(request.commandText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = command) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       QuietPill(text = "不允许", enabled = idle, busy = request.resolvingDecision == "deny", modifier = Modifier.weight(1f)) { onAnswer("deny") }

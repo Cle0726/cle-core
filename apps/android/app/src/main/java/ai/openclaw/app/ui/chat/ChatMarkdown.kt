@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -138,9 +139,15 @@ fun ChatMarkdown(
   val blocks = remember(text, isStreaming) { segmentChatMarkdown(text, isStreaming) }
   val paper = LocalChatPaper.current
   val inlineStyles =
-    InlineStyles(inlineCodeBg = paper?.code ?: mobileCodeBg, inlineCodeColor = paper?.ink ?: mobileCodeText, linkColor = paper?.link ?: mobileAccent, baseCallout = mobileCallout, roomLink = LocalChatRoomLinks.current)
+    InlineStyles(
+      inlineCodeBg = paper?.code ?: mobileCodeBg,
+      inlineCodeColor = paper?.ink ?: mobileCodeText,
+      linkColor = paper?.link ?: mobileAccent,
+      baseCallout = if (paper == null) mobileCallout else mobileCallout.copy(fontSize = 16.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal),
+      roomLink = LocalChatRoomLinks.current,
+    )
 
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(if (paper == null) 10.dp else 13.dp)) {
     for (block in blocks) {
       when (block) {
         is ChatMarkdownSourceBlock.Markdown -> {
@@ -180,7 +187,8 @@ private fun RenderMarkdownBlocks(
         Text(
           text = headingText,
           style = headingStyle(current.level, inlineStyles.baseCallout),
-          color = textColor,
+          color = LocalChatPaper.current?.link ?: textColor,
+          modifier = if (LocalChatPaper.current != null && current.previous != null) Modifier.padding(top = 4.dp) else Modifier,
         )
       }
       is FencedCodeBlock -> {
@@ -323,8 +331,8 @@ private fun RenderBulletList(
   isStreaming: Boolean,
 ) {
   Column(
-    modifier = Modifier.padding(start = (LIST_INDENT_DP * listDepth).dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = if (LocalChatPaper.current == null) Modifier.padding(start = (LIST_INDENT_DP * listDepth).dp) else Modifier,
+    verticalArrangement = Arrangement.spacedBy(if (LocalChatPaper.current == null) 6.dp else 9.dp),
   ) {
     var item = list.firstChild
     while (item != null) {
@@ -352,8 +360,8 @@ private fun RenderOrderedList(
   isStreaming: Boolean,
 ) {
   Column(
-    modifier = Modifier.padding(start = (LIST_INDENT_DP * listDepth).dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = if (LocalChatPaper.current == null) Modifier.padding(start = (LIST_INDENT_DP * listDepth).dp) else Modifier,
+    verticalArrangement = Arrangement.spacedBy(if (LocalChatPaper.current == null) 6.dp else 9.dp),
   ) {
     var index = list.markerStartNumber ?: 1
     var item = list.firstChild
@@ -399,8 +407,9 @@ private fun RenderListItem(
     Text(
       text = marker,
       style = inlineStyles.baseCallout.copy(fontWeight = FontWeight.SemiBold),
-      color = textColor,
-      modifier = Modifier.width(24.dp),
+      color = LocalChatPaper.current?.link ?: textColor,
+      // The parent row already indents nested items. Allow wider numbers at large font scales.
+      modifier = if (LocalChatPaper.current == null) Modifier.width(24.dp) else Modifier.widthIn(min = if (marker == "•") 10.dp else 16.dp),
     )
 
     Column(

@@ -372,7 +372,7 @@ struct DirectChatPane: View {
                 self.direct.sendRevision(PaperEntry(id: message.id, paper: paper), request: change)
             }
         } else {
-            Said(text: message.text, done: true)
+            Said(text: message.text, done: true, fromComputer: message.fromComputer == true)
         }
     }
 

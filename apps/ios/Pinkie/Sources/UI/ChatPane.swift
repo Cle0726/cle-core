@@ -733,11 +733,20 @@ private struct MessageRow: View {
 struct Said: View {
     let text: String
     let done: Bool
+    var fromComputer = false
 
     var body: some View {
+        let reading = ReplyReading(self.text, fromComputer: self.fromComputer, streaming: !self.done)
         ReplyPaper {
-            PinkieMarkdown(text: self.text, color: Glass.ink, isComplete: self.done)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 8) {
+                if let caption = reading.caption {
+                    Text(verbatim: caption)
+                        .font(.song(13, .semibold, relativeTo: .footnote))
+                        .foregroundStyle(Glass.inkSoft)
+                }
+                PinkieMarkdown(text: reading.markdown, color: Glass.ink, isComplete: self.done, accent: Glass.rose)
+                    .textSelection(.enabled)
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             if !self.done { HandoffMark().frame(width: 23, height: 23).offset(x: 8, y: 6) }
