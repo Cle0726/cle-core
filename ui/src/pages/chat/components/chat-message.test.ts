@@ -3163,12 +3163,8 @@ describe("grouped chat rendering", () => {
 
     renderWithToken(null);
     await flushAssistantAttachmentAvailabilityChecks();
-    expect(container.querySelector(".chat-assistant-attachment-badge")?.textContent?.trim()).toBe(
-      "Unavailable",
-    );
-    expect(
-      container.querySelector(".chat-assistant-attachment-card__reason")?.textContent?.trim(),
-    ).toBe("Attachment unavailable");
+    expect(container.querySelector(".chat-assistant-attachment-card--blocked")).toBeNull();
+    expect(container.querySelector(".chat-message-image")).toBeNull();
 
     renderWithToken("fresh-token");
     await flushAssistantAttachmentAvailabilityChecks();
@@ -3221,7 +3217,7 @@ describe("grouped chat rendering", () => {
     expect(container.querySelector(".chat-assistant-attachment-card--blocked")).toBeNull();
   });
 
-  it("renders blocked local assistant files as unavailable with a reason", () => {
+  it("suppresses blocked local assistant files instead of rendering dead unavailable cards", () => {
     resetAssistantAttachmentAvailabilityCacheForTest();
     const container = document.createElement("div");
     renderAssistantMessage(
@@ -3240,17 +3236,35 @@ describe("grouped chat rendering", () => {
     );
 
     expect(container.querySelector(".chat-assistant-attachment-card__link")).toBeNull();
-    const blockedCard = container.querySelector(".chat-assistant-attachment-card--blocked");
-    expect(blockedCard?.querySelector(".chat-assistant-attachment-card__title")?.textContent).toBe(
-      "private.pdf",
-    );
-    expect(blockedCard?.querySelector(".chat-assistant-attachment-badge")?.textContent).toBe(
-      "Unavailable",
-    );
-    expect(
-      blockedCard?.querySelector(".chat-assistant-attachment-card__reason")?.textContent?.trim(),
-    ).toBe("Outside allowed folders");
+    expect(container.querySelector(".chat-assistant-attachment-card--blocked")).toBeNull();
+    expect(container.querySelector(".chat-assistant-attachments")).toBeNull();
     expect(container.querySelector(".chat-text")?.textContent?.trim()).toBe("Blocked\nDone");
+  });
+
+  it("hands mounted external volume deliverables (/Volumes/...) to Pinkie's native delivery card", () => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        id: "assistant-volume-media",
+        role: "assistant",
+        content: "Done\nMEDIA:/Volumes/w w w/U盘整理记录-20270101.md",
+        timestamp: Date.now(),
+      },
+      {
+        showToolCalls: false,
+        basePath: "/openclaw",
+        localMediaPreviewRoots: ["/tmp/openclaw"],
+      },
+    );
+
+    const card = container.querySelector<HTMLElement>(".laolao-delivery-card");
+    expect(card?.getAttribute("data-laolao-material-path")).toBe(
+      "/Volumes/w w w/U盘整理记录-20270101.md",
+    );
+    expect(container.querySelector(".chat-assistant-attachment-card--blocked")).toBeNull();
+    expect(container.querySelector(".chat-text")?.textContent?.trim()).toBe("Done");
   });
 
   it("allows platform-specific local assistant attachments inside preview roots", async () => {
@@ -3382,12 +3396,8 @@ describe("grouped chat rendering", () => {
     renderMessage();
     await flushAssistantAttachmentAvailabilityChecks();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".chat-assistant-attachment-badge")?.textContent?.trim()).toBe(
-      "Unavailable",
-    );
-    expect(
-      container.querySelector(".chat-assistant-attachment-card__reason")?.textContent?.trim(),
-    ).toBe("Attachment unavailable");
+    expect(container.querySelector(".chat-assistant-attachment-card--blocked")).toBeNull();
+    expect(container.querySelector(".chat-message-image")).toBeNull();
 
     vi.advanceTimersByTime(5_001);
     renderMessage();
