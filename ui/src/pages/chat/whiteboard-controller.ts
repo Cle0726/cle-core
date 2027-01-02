@@ -1985,8 +1985,8 @@ export function createWhiteboardController(deps: WhiteboardControllerDeps): Whit
         say("已按文字高度自动展开便签");
         return;
       }
-      if (!handle) {
-        openEditor(item ?? newNote(world));
+      if (!handle && item) {
+        openEditor(item);
       }
       return;
     }

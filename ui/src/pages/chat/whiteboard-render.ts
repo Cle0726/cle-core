@@ -376,7 +376,7 @@ export function createWhiteboardDom(
     doc,
     "p",
     "pk-whiteboard__empty",
-    "白板是空的。选「便签」点一下放一张，选「手写」直接写；双击空白处也能放便签。",
+    "白板是空的。选「便签」点一下放一张，选「手写」直接写，拖空白处可平移画布。",
   );
   empty.hidden = true;
   const archivePanel = htmlEl(doc, "aside", "pk-whiteboard__archives");

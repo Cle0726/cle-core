@@ -303,3 +303,35 @@ it("formats flat cramped notes into structured Markdown, prevents overlaps, and 
   await vi.waitFor(() => expect(writes).toHaveLength(2));
   expect(Number(node("wide01").querySelector("rect")?.getAttribute("width"))).toBe(960);
 });
+
+it("never spawns a sticky note when clicking or double-clicking blank canvas in select mode", async () => {
+  const { dialog, writes } = await fixture([]);
+  const svg = dialog.querySelector("svg")!;
+  const bg = dialog.querySelector("rect")!;
+  for (let i = 0; i < 2; i++) {
+    bg.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 200,
+        clientY: 160,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    svg.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        clientX: 200,
+        clientY: 160,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+  }
+  await Promise.resolve();
+  expect(writes).toHaveLength(0);
+  expect(dialog.querySelectorAll("[data-id]")).toHaveLength(0);
+  expect(dialog.querySelector<HTMLTextAreaElement>(".pk-whiteboard__edit")?.hidden).toBe(true);
+});
