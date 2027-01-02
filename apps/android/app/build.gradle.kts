@@ -78,6 +78,12 @@ android {
   }
 
   sourceSets {
+    // Host-only: Windows File.renameTo cannot replace an existing file as Android rename(2) does.
+    if (File.separatorChar == '\\') {
+      getByName("test") {
+        resources.directories.add("src/testWindows/resources")
+      }
+    }
     getByName("main") {
       assets.directories.add("../../shared/OpenClawKit/Sources/OpenClawKit/Resources")
       assets.directories.add(thirdPartyLicensesDir.path)
